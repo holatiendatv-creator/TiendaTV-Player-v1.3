@@ -14,6 +14,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.upstream.DefaultAllocator
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -167,6 +168,7 @@ class TiendaPlayerController(
 
         val renderersFactory = DefaultRenderersFactory(context)
             .setEnableDecoderFallback(true)
+            .forceEnableMediaCodecAsynchronousQueueing()
             .setExtensionRendererMode(
                 if (preferSoftwareDecoder) {
                     DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
@@ -175,8 +177,9 @@ class TiendaPlayerController(
                 }
             )
 
+        // Time-prioritized LoadControl without artificial byte cap so HD/4K VOD streams build a full 30-90s cushion
         val loadControl = DefaultLoadControl.Builder()
-            .setAllocator(DefaultAllocator(true, 64 * 1024))
+            .setAllocator(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
             .setBufferDurationsMs(
                 bufferPreset.minBufferMs,
                 bufferPreset.maxBufferMs,
@@ -184,26 +187,29 @@ class TiendaPlayerController(
                 bufferPreset.bufferForPlaybackAfterRebufferMs
             )
             .setBackBuffer(0, false)
-            .setTargetBufferBytes(24 * 1024 * 1024)
-            .setPrioritizeTimeOverSizeThresholds(false)
+            .setTargetBufferBytes(C.LENGTH_UNSET)
+            .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
-        // Native HttpURLConnection DataSource (matches TiviMate): zero OkHttp gzip/redirect stalls on Xtream CDN 302s
+        // Native HttpURLConnection DataSource (matches TiviMate): generous timeouts + silent retries on Xtream CDN hiccups
         val dataSourceFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(AppConfig.STREAM_USER_AGENT)
             .setAllowCrossProtocolRedirects(true)
             .setKeepPostFor302Redirects(true)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(30_000)
+            .setConnectTimeoutMs(20_000)
+            .setReadTimeoutMs(45_000)
 
         val extractorsFactory = DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
+
+        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
+            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(8))
 
         exoPlayer = ExoPlayer.Builder(context)
             .setRenderersFactory(renderersFactory)
             .setLoadControl(loadControl)
             .setTrackSelector(trackSelector)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory))
+            .setMediaSourceFactory(mediaSourceFactory)
             .build()
 
         exoPlayer.setWakeMode(C.WAKE_MODE_NETWORK)

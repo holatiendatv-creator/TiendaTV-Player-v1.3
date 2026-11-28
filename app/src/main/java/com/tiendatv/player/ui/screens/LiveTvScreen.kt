@@ -5,6 +5,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,11 +34,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -75,7 +82,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(UnstableApi::class)
+@OptIn(UnstableApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun LiveTvScreen(
     categories: List<CategoryEntity>,
@@ -197,11 +204,20 @@ fun LiveTvScreen(
                         }
                 }
 
+                val lastFocusedChannelFocus = remember { FocusRequester() }
+                var isLastChannelComposed by remember(selectedCategoryId) { mutableStateOf(false) }
+
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
                         .weight(1.25f)
-                        .fillMaxHeight(),
+                        .fillMaxHeight()
+                        .focusGroup()
+                        .focusProperties {
+                            enter = {
+                                if (isLastChannelComposed) lastFocusedChannelFocus else FocusRequester.Default
+                            }
+                        },
                     contentPadding = PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -209,6 +225,12 @@ fun LiveTvScreen(
                         val key = channel.epgChannelId.ifBlank { channel.streamId }
                         val nowProg = currentPrograms[key]
                         val isSelected = target?.uid == channel.uid
+                        if (isSelected) {
+                            DisposableEffect(target?.uid) {
+                                isLastChannelComposed = true
+                                onDispose { isLastChannelComposed = false }
+                            }
+                        }
                         val shape = RoundedCornerShape(14.dp)
                         val rowBg by animateColorAsState(
                             targetValue = if (isSelected) c.accentSoft else Color.Transparent,
@@ -217,7 +239,7 @@ fun LiveTvScreen(
                         )
 
                         Row(
-                            modifier = Modifier
+                            modifier = (if (isSelected) Modifier.focusRequester(lastFocusedChannelFocus) else Modifier)
                                 .fillMaxWidth()
                                 .tvFocusable(
                                     shape = shape,

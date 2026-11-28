@@ -4,6 +4,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,9 +43,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
@@ -85,6 +89,7 @@ import java.util.Locale
  * - Top Right: Cinematic Hero Detail of the focused Movie/Series (title, rating, year, plot, artwork)
  * - Bottom Right: Dense 5-column poster grid with category title & count
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun CatalogGridScreen(
     categories: List<CategoryEntity>,
@@ -512,8 +517,12 @@ fun CatalogGridScreen(
                 )
             }
 
-            // Bottom Dense Poster Grid (5+ columns, smooth scrolling)
+            // Bottom Dense Poster Grid (5+ columns, smooth scrolling + focus memory when returning from Categories)
             val gridState = rememberLazyGridState()
+            var lastFocusedMediaUid by remember(selectedCategoryId) { mutableStateOf<String?>(null) }
+            val lastFocusedPosterFocus = remember { FocusRequester() }
+            var isLastPosterComposed by remember(selectedCategoryId) { mutableStateOf(false) }
+
             LaunchedEffect(selectedCategoryId) {
                 gridState.scrollToItem(0)
             }
@@ -535,13 +544,30 @@ fun CatalogGridScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    .focusGroup()
+                    .focusProperties {
+                        enter = {
+                            if (isLastPosterComposed) lastFocusedPosterFocus else FocusRequester.Default
+                        }
+                    }
             ) {
                 items(items, key = { it.uid }) { media ->
+                    val isLastFocused = media.uid == lastFocusedMediaUid
+                    if (isLastFocused) {
+                        DisposableEffect(lastFocusedMediaUid) {
+                            isLastPosterComposed = true
+                            onDispose { isLastPosterComposed = false }
+                        }
+                    }
                     PosterMediaCard(
                         item = media,
                         isFavorite = favoriteUids.contains(media.uid),
                         cardWidth = 136.dp,
-                        onFocused = { pendingFocusedItem = media },
+                        modifier = if (isLastFocused) Modifier.focusRequester(lastFocusedPosterFocus) else Modifier,
+                        onFocused = {
+                            lastFocusedMediaUid = media.uid
+                            pendingFocusedItem = media
+                        },
                         onClick = { onOpenItem(media) },
                         onToggleFavorite = { onToggleFavorite(media) }
                     )

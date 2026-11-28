@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -19,11 +21,14 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,10 +37,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.tiendatv.player.config.AppConfig
 import com.tiendatv.player.data.local.AppLanguage
 import com.tiendatv.player.data.local.ProfileEntity
@@ -74,6 +83,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showChangePinDialog by remember { mutableStateOf(false) }
+    var profilePendingDelete by remember { mutableStateOf<ProfileEntity?>(null) }
     var updateState by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
 
     LazyColumn(
@@ -492,7 +502,7 @@ fun SettingsScreen(
                                     text = strings.deleteProfile,
                                     horizontalPadding = 12.dp,
                                     verticalPadding = 7.dp,
-                                    onClick = { onDeleteProfile(profile) }
+                                    onClick = { profilePendingDelete = profile }
                                 )
                             }
                         }
@@ -512,6 +522,69 @@ fun SettingsScreen(
             },
             onDismiss = { showChangePinDialog = false }
         )
+    }
+
+    val pendingDelete = profilePendingDelete
+    if (pendingDelete != null) {
+        val cancelFocus = remember { FocusRequester() }
+        LaunchedEffect(pendingDelete.id) {
+            runCatching { cancelFocus.requestFocus() }
+        }
+        Dialog(onDismissRequest = { profilePendingDelete = null }) {
+            GlassCard(
+                modifier = Modifier.width(440.dp),
+                elevated = true
+            ) {
+                Column(
+                    modifier = Modifier.padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Warning,
+                            contentDescription = null,
+                            tint = Color(0xFFFF6B5B),
+                            modifier = Modifier.size(26.dp)
+                        )
+                        Text(
+                            text = strings.deleteProfileWarningTitle,
+                            color = c.textPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                    Text(
+                        text = "${pendingDelete.name}: ${strings.deleteProfileWarningBody}",
+                        color = c.textSecondary,
+                        fontSize = 13.5.sp,
+                        lineHeight = 19.sp
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)
+                    ) {
+                        GlassPillButton(
+                            text = strings.cancel,
+                            primary = true,
+                            modifier = Modifier.focusRequester(cancelFocus),
+                            onClick = { profilePendingDelete = null }
+                        )
+                        GlassPillButton(
+                            text = strings.deleteProfile,
+                            icon = Icons.Rounded.Delete,
+                            onClick = {
+                                val target = pendingDelete
+                                profilePendingDelete = null
+                                onDeleteProfile(target)
+                            }
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

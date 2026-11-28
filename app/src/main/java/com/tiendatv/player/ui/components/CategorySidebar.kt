@@ -118,24 +118,7 @@ fun CategorySidebar(
                     onClick = { onSelectCategory("") }
                 )
             }
-            // 2. Continue Watching (renamed from History)
-            item(key = "cat_history") {
-                val isSelected = selectedCategoryId == CatalogRepository.CAT_HISTORY
-                if (isSelected) {
-                    DisposableEffect(selectedCategoryId) {
-                        isSelectedComposed = true
-                        onDispose { isSelectedComposed = false }
-                    }
-                }
-                CategorySidebarRow(
-                    label = strings.continueWatching,
-                    icon = Icons.Rounded.PlayCircle,
-                    selected = isSelected,
-                    modifier = if (isSelected) Modifier.focusRequester(selectedCatFocus) else Modifier,
-                    onClick = { onSelectCategory(CatalogRepository.CAT_HISTORY) }
-                )
-            }
-            // 3. Favorites
+            // 2. Favorites (directly under All)
             item(key = "cat_favorites") {
                 val isSelected = selectedCategoryId == CatalogRepository.CAT_FAVORITES
                 if (isSelected) {
@@ -150,6 +133,23 @@ fun CategorySidebar(
                     selected = isSelected,
                     modifier = if (isSelected) Modifier.focusRequester(selectedCatFocus) else Modifier,
                     onClick = { onSelectCategory(CatalogRepository.CAT_FAVORITES) }
+                )
+            }
+            // 3. Continue Watching (renamed from History)
+            item(key = "cat_history") {
+                val isSelected = selectedCategoryId == CatalogRepository.CAT_HISTORY
+                if (isSelected) {
+                    DisposableEffect(selectedCategoryId) {
+                        isSelectedComposed = true
+                        onDispose { isSelectedComposed = false }
+                    }
+                }
+                CategorySidebarRow(
+                    label = strings.continueWatching,
+                    icon = Icons.Rounded.PlayCircle,
+                    selected = isSelected,
+                    modifier = if (isSelected) Modifier.focusRequester(selectedCatFocus) else Modifier,
+                    onClick = { onSelectCategory(CatalogRepository.CAT_HISTORY) }
                 )
             }
             // 4. Recently Added (Top 30)
