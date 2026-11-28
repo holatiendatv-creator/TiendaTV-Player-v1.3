@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -158,6 +159,7 @@ fun PlayerScreen(
     val playPauseFocus = remember { FocusRequester() }
     val audioButtonFocus = remember { FocusRequester() }
     val overlayFocus = remember { FocusRequester() }
+    val errorRetryFocus = remember { FocusRequester() }
 
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -242,6 +244,15 @@ fun PlayerScreen(
         }
     }
 
+    LaunchedEffect(state.errorMessage) {
+        if (state.errorMessage != null) {
+            controlsVisible = false
+            showZapBanner = false
+            delay(60L)
+            runCatching { errorRetryFocus.requestFocus() }
+        }
+    }
+
     // TiviMate-style Back behavior:
     // 1st Back on Live TV opens the translucent channel browser overlay while video keeps playing!
     // 2nd Back (or Back on VOD) exits the player.
@@ -271,7 +282,7 @@ fun PlayerScreen(
             .background(Color.Black)
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown) {
-                    if (showChannelOverlay) {
+                    if (showChannelOverlay || state.errorMessage != null) {
                         if (event.key == Key.DirectionRight && !controlsVisible) {
                             // Allow normal D-pad navigation inside overlay; only handled by overlay items
                             false
@@ -465,6 +476,7 @@ fun PlayerScreen(
                     PlayerActionPill(
                         label = strings.retry,
                         icon = Icons.Rounded.Refresh,
+                        modifier = Modifier.focusRequester(errorRetryFocus),
                         onClick = { controller.retryManual() }
                     )
                     PlayerActionPill(
@@ -895,6 +907,15 @@ fun PlayerScreen(
                         }
                         if (!request.isLive) {
                             PlayerIconButton(
+                                icon = Icons.Rounded.RestartAlt,
+                                contentDescription = strings.startOver,
+                                onClick = {
+                                    pokeControls()
+                                    controller.seekTo(0L)
+                                    if (!state.isPlaying) controller.togglePlayPause()
+                                }
+                            )
+                            PlayerIconButton(
                                 icon = Icons.Rounded.Replay10,
                                 contentDescription = "-10s",
                                 onClick = {
@@ -1025,6 +1046,17 @@ fun PlayerScreen(
                                     controller.cycleAspectMode()
                                 }
                             )
+                            if (!request.isLive) {
+                                PlayerActionPill(
+                                    label = strings.startOver,
+                                    icon = Icons.Rounded.RestartAlt,
+                                    onClick = {
+                                        pokeControls()
+                                        controller.seekTo(0L)
+                                        if (!state.isPlaying) controller.togglePlayPause()
+                                    }
+                                )
+                            }
                         }
                     }
                 }

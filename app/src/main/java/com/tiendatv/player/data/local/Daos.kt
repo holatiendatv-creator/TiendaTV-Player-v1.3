@@ -250,6 +250,9 @@ interface WatchHistoryDao {
     @Query("DELETE FROM watch_history WHERE uid = :uid")
     suspend fun deleteByUid(uid: String)
 
+    @Query("DELETE FROM watch_history WHERE profileId = :profileId AND mediaUid = :mediaUid")
+    suspend fun deleteByMediaUid(profileId: Long, mediaUid: String)
+
     @Query("SELECT * FROM watch_history WHERE profileId = :profileId AND mediaUid = :mediaUid ORDER BY lastWatchedAt DESC")
     suspend fun getSeriesHistory(profileId: Long, mediaUid: String): List<WatchHistoryEntity>
 }

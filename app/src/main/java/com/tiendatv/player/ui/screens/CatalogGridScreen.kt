@@ -29,6 +29,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.SwapVert
@@ -67,6 +69,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
 import com.tiendatv.player.data.local.CategoryEntity
 import com.tiendatv.player.data.local.MediaItemEntity
@@ -74,6 +77,7 @@ import com.tiendatv.player.data.repository.CatalogRepository
 import com.tiendatv.player.data.repository.SortMode
 import com.tiendatv.player.ui.components.CatalogTopBar
 import com.tiendatv.player.ui.components.CategorySidebar
+import com.tiendatv.player.ui.components.GlassCard
 import com.tiendatv.player.ui.components.GlassPillButton
 import com.tiendatv.player.ui.components.PosterMediaCard
 import com.tiendatv.player.ui.components.tvFocusable
@@ -106,7 +110,8 @@ fun CatalogGridScreen(
     onCycleSort: () -> Unit,
     onLoadMore: () -> Unit,
     onOpenItem: (MediaItemEntity) -> Unit,
-    onToggleFavorite: (MediaItemEntity) -> Unit
+    onToggleFavorite: (MediaItemEntity) -> Unit,
+    onRemoveFromHistory: (MediaItemEntity) -> Unit = {}
 ) {
     val c = LocalTiendaColors.current
     val useCategorySidebar = LocalConfiguration.current.screenWidthDp >= 640
@@ -518,11 +523,13 @@ fun CatalogGridScreen(
                 )
             }
 
-            // Bottom Dense Poster Grid (5+ columns, smooth scrolling + focus memory when returning from Categories)
+            // Bottom Dense Poster Grid (smooth scrolling + race-free focus memory when returning from Categories)
             val gridState = rememberLazyGridState()
             var lastFocusedMediaUid by remember(selectedCategoryId) { mutableStateOf<String?>(null) }
             val lastFocusedPosterFocus = remember { FocusRequester() }
-            var isLastPosterComposed by remember(selectedCategoryId) { mutableStateOf(false) }
+            var composedPosterUid by remember(selectedCategoryId) { mutableStateOf<String?>(null) }
+            var historyActionItem by remember { mutableStateOf<MediaItemEntity?>(null) }
+            var historyDialogOpenedAtMs by remember { mutableStateOf(0L) }
 
             LaunchedEffect(selectedCategoryId) {
                 gridState.scrollToItem(0)
@@ -548,16 +555,22 @@ fun CatalogGridScreen(
                     .focusGroup()
                     .focusProperties {
                         enter = {
-                            if (isLastPosterComposed) lastFocusedPosterFocus else FocusRequester.Default
+                            if (lastFocusedMediaUid != null && composedPosterUid == lastFocusedMediaUid) {
+                                lastFocusedPosterFocus
+                            } else {
+                                FocusRequester.Default
+                            }
                         }
                     }
             ) {
                 items(items, key = { it.uid }) { media ->
                     val isLastFocused = media.uid == lastFocusedMediaUid
                     if (isLastFocused) {
-                        DisposableEffect(lastFocusedMediaUid) {
-                            isLastPosterComposed = true
-                            onDispose { isLastPosterComposed = false }
+                        DisposableEffect(media.uid) {
+                            composedPosterUid = media.uid
+                            onDispose {
+                                if (composedPosterUid == media.uid) composedPosterUid = null
+                            }
                         }
                     }
                     PosterMediaCard(
@@ -570,7 +583,14 @@ fun CatalogGridScreen(
                             pendingFocusedItem = media
                         },
                         onClick = { onOpenItem(media) },
-                        onToggleFavorite = { onToggleFavorite(media) }
+                        onToggleFavorite = {
+                            if (selectedCategoryId == CatalogRepository.CAT_HISTORY) {
+                                historyDialogOpenedAtMs = System.currentTimeMillis()
+                                historyActionItem = media
+                            } else {
+                                onToggleFavorite(media)
+                            }
+                        }
                     )
                 }
 
@@ -586,6 +606,72 @@ fun CatalogGridScreen(
                                 text = strings.loadMore,
                                 primary = true,
                                 onClick = onLoadMore
+                            )
+                        }
+                    }
+                }
+            }
+
+            val targetHistoryMedia = historyActionItem
+            if (targetHistoryMedia != null) {
+                val removeFocus = remember { FocusRequester() }
+                val isFav = favoriteUids.contains(targetHistoryMedia.uid)
+                LaunchedEffect(targetHistoryMedia.uid) {
+                    delay(60L)
+                    runCatching { removeFocus.requestFocus() }
+                }
+                Dialog(onDismissRequest = { historyActionItem = null }) {
+                    GlassCard(
+                        modifier = Modifier.width(380.dp),
+                        elevated = true
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(22.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                text = targetHistoryMedia.name,
+                                color = c.textPrimary,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            GlassPillButton(
+                                text = strings.removeFromContinueWatching,
+                                icon = Icons.Rounded.Delete,
+                                primary = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(removeFocus),
+                                onClick = {
+                                    if (System.currentTimeMillis() - historyDialogOpenedAtMs >= 450L) {
+                                        val item = targetHistoryMedia
+                                        historyActionItem = null
+                                        onRemoveFromHistory(item)
+                                    }
+                                }
+                            )
+                            GlassPillButton(
+                                text = if (isFav) strings.removeFromMyList else strings.addToMyList,
+                                icon = Icons.Rounded.Favorite,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    if (System.currentTimeMillis() - historyDialogOpenedAtMs >= 450L) {
+                                        val item = targetHistoryMedia
+                                        historyActionItem = null
+                                        onToggleFavorite(item)
+                                    }
+                                }
+                            )
+                            GlassPillButton(
+                                text = strings.cancel,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    if (System.currentTimeMillis() - historyDialogOpenedAtMs >= 450L) {
+                                        historyActionItem = null
+                                    }
+                                }
                             )
                         }
                     }

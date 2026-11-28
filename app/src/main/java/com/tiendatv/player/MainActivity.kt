@@ -350,7 +350,8 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         onCycleSort = { viewModel.cycleSliceSort(MediaType.MOVIE) },
                                                         onLoadMore = { viewModel.loadMoreSlice(MediaType.MOVIE) },
                                                         onOpenItem = { viewModel.openMedia(it) },
-                                                        onToggleFavorite = { viewModel.toggleFavorite(it) }
+                                                        onToggleFavorite = { viewModel.toggleFavorite(it) },
+                                                        onRemoveFromHistory = { viewModel.removeMediaFromHistory(it) }
                                                     )
 
                                                     NavTab.SERIES -> CatalogGridScreen(
@@ -368,7 +369,8 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         onCycleSort = { viewModel.cycleSliceSort(MediaType.SERIES) },
                                                         onLoadMore = { viewModel.loadMoreSlice(MediaType.SERIES) },
                                                         onOpenItem = { viewModel.openMedia(it) },
-                                                        onToggleFavorite = { viewModel.toggleFavorite(it) }
+                                                        onToggleFavorite = { viewModel.toggleFavorite(it) },
+                                                        onRemoveFromHistory = { viewModel.removeMediaFromHistory(it) }
                                                     )
 
                                                     NavTab.SEARCH -> SearchScreen(

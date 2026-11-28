@@ -52,9 +52,9 @@ import com.tiendatv.player.ui.theme.LocalTiendaColors
 
 /**
  * Floating frosted-glass pill Categories sidebar:
- * - "All / Todas" at the very top, followed by "Continue Watching", "Favorites", "Recently Added", and all categories
- * - Uses focusGroup + focusProperties(enter) so moving D-pad Left from content back into the sidebar
- *   ALWAYS lands cleanly on the active selected category without scrolling/jumping.
+ * - Order: All -> Favorites / My List -> Continue Watching -> Recently Added -> Xtream categories
+ * - Race-free focusGroup + focusProperties(enter) so moving D-pad Left from content back into the sidebar
+ *   ALWAYS lands cleanly on the active selected category (including My List / Continue Watching) without scrolling.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -69,7 +69,8 @@ fun CategorySidebar(
     val c = LocalTiendaColors.current
     val listState = rememberLazyListState()
     val selectedCatFocus = remember { FocusRequester() }
-    var isSelectedComposed by remember { mutableStateOf(false) }
+    var composedSelectedKey by remember { mutableStateOf<String?>(null) }
+    val normalizedSelectedKey = selectedCategoryId.ifBlank { "" }
 
     Column(
         modifier = modifier
@@ -98,17 +99,19 @@ fun CategorySidebar(
                 .focusGroup()
                 .focusProperties {
                     enter = {
-                        if (isSelectedComposed) selectedCatFocus else FocusRequester.Default
+                        if (composedSelectedKey == normalizedSelectedKey) selectedCatFocus else FocusRequester.Default
                     }
                 }
         ) {
             // 1. All / Todas at the very top
             item(key = "all_categories") {
-                val isSelected = selectedCategoryId.isBlank()
+                val isSelected = normalizedSelectedKey == ""
                 if (isSelected) {
-                    DisposableEffect(selectedCategoryId) {
-                        isSelectedComposed = true
-                        onDispose { isSelectedComposed = false }
+                    DisposableEffect(Unit) {
+                        composedSelectedKey = ""
+                        onDispose {
+                            if (composedSelectedKey == "") composedSelectedKey = null
+                        }
                     }
                 }
                 CategorySidebarRow(
@@ -119,13 +122,15 @@ fun CategorySidebar(
                     onClick = { onSelectCategory("") }
                 )
             }
-            // 2. Favorites (directly under All)
+            // 2. Favorites / My List (directly under All)
             item(key = "cat_favorites") {
-                val isSelected = selectedCategoryId == CatalogRepository.CAT_FAVORITES
+                val isSelected = normalizedSelectedKey == CatalogRepository.CAT_FAVORITES
                 if (isSelected) {
-                    DisposableEffect(selectedCategoryId) {
-                        isSelectedComposed = true
-                        onDispose { isSelectedComposed = false }
+                    DisposableEffect(Unit) {
+                        composedSelectedKey = CatalogRepository.CAT_FAVORITES
+                        onDispose {
+                            if (composedSelectedKey == CatalogRepository.CAT_FAVORITES) composedSelectedKey = null
+                        }
                     }
                 }
                 CategorySidebarRow(
@@ -136,13 +141,15 @@ fun CategorySidebar(
                     onClick = { onSelectCategory(CatalogRepository.CAT_FAVORITES) }
                 )
             }
-            // 3. Continue Watching (renamed from History)
+            // 3. Continue Watching
             item(key = "cat_history") {
-                val isSelected = selectedCategoryId == CatalogRepository.CAT_HISTORY
+                val isSelected = normalizedSelectedKey == CatalogRepository.CAT_HISTORY
                 if (isSelected) {
-                    DisposableEffect(selectedCategoryId) {
-                        isSelectedComposed = true
-                        onDispose { isSelectedComposed = false }
+                    DisposableEffect(Unit) {
+                        composedSelectedKey = CatalogRepository.CAT_HISTORY
+                        onDispose {
+                            if (composedSelectedKey == CatalogRepository.CAT_HISTORY) composedSelectedKey = null
+                        }
                     }
                 }
                 CategorySidebarRow(
@@ -155,11 +162,13 @@ fun CategorySidebar(
             }
             // 4. Recently Added (Top 30)
             item(key = "cat_recent") {
-                val isSelected = selectedCategoryId == CatalogRepository.CAT_RECENTLY_ADDED
+                val isSelected = normalizedSelectedKey == CatalogRepository.CAT_RECENTLY_ADDED
                 if (isSelected) {
-                    DisposableEffect(selectedCategoryId) {
-                        isSelectedComposed = true
-                        onDispose { isSelectedComposed = false }
+                    DisposableEffect(Unit) {
+                        composedSelectedKey = CatalogRepository.CAT_RECENTLY_ADDED
+                        onDispose {
+                            if (composedSelectedKey == CatalogRepository.CAT_RECENTLY_ADDED) composedSelectedKey = null
+                        }
                     }
                 }
                 CategorySidebarRow(
@@ -172,11 +181,13 @@ fun CategorySidebar(
             }
             // 5. All Xtream/M3U Categories
             items(categories, key = { it.uid }) { cat ->
-                val isSelected = cat.categoryId == selectedCategoryId
+                val isSelected = cat.categoryId == normalizedSelectedKey
                 if (isSelected) {
-                    DisposableEffect(selectedCategoryId) {
-                        isSelectedComposed = true
-                        onDispose { isSelectedComposed = false }
+                    DisposableEffect(cat.categoryId) {
+                        composedSelectedKey = cat.categoryId
+                        onDispose {
+                            if (composedSelectedKey == cat.categoryId) composedSelectedKey = null
+                        }
                     }
                 }
                 CategorySidebarRow(

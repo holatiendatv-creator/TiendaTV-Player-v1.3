@@ -657,6 +657,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repo.removeHistoryItem(uid) }
     }
 
+    fun removeMediaFromHistory(media: MediaItemEntity) {
+        val profile = _state.value.activeProfile ?: return
+        viewModelScope.launch {
+            repo.removeMediaFromHistory(profile.id, media.uid)
+            reloadCatalogSlice(media.type, resetOffset = true)
+        }
+    }
+
     private fun prioritizeCategoriesByLanguage(
         categories: List<CategoryEntity>,
         language: AppLanguage

@@ -356,6 +356,10 @@ class CatalogRepository(
         historyDao.deleteByUid(uid)
     }
 
+    suspend fun removeMediaFromHistory(profileId: Long, mediaUid: String) = withContext(Dispatchers.IO) {
+        historyDao.deleteByMediaUid(profileId, mediaUid)
+    }
+
     suspend fun getSeriesHistory(profileId: Long, mediaUid: String): List<WatchHistoryEntity> = withContext(Dispatchers.IO) {
         historyDao.getSeriesHistory(profileId, mediaUid)
     }
