@@ -85,8 +85,9 @@ fun TiendaNavigationRail(
     val c = LocalTiendaColors.current
     var isRailFocused by remember { mutableStateOf(false) }
 
+    val isExpanded = isRailFocused || selectedTab == NavTab.SETTINGS
     val railWidth by animateDpAsState(
-        targetValue = if (isRailFocused) 144.dp else 56.dp,
+        targetValue = if (isExpanded) 144.dp else 56.dp,
         animationSpec = tween(durationMillis = 130),
         label = "railWidth"
     )
@@ -142,7 +143,7 @@ fun TiendaNavigationRail(
                     .size(36.dp)
                     .clip(CircleShape)
             )
-            if (isRailFocused) {
+            if (isExpanded) {
                 Text(
                     text = buildAnnotatedString {
                         withStyle(SpanStyle(color = c.textPrimary)) { append("Tienda") }
@@ -208,7 +209,7 @@ fun TiendaNavigationRail(
                     tint = if (c.isDark) tint else if (selected) c.accent else c.textSecondary,
                     modifier = Modifier.size(20.dp)
                 )
-                if (isRailFocused) {
+                if (isExpanded) {
                     Text(
                         text = label,
                         color = if (c.isDark) tint else if (selected) c.accent else c.textPrimary,

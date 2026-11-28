@@ -85,6 +85,28 @@ fun SettingsScreen(
     var showChangePinDialog by remember { mutableStateOf(false) }
     var profilePendingDelete by remember { mutableStateOf<ProfileEntity?>(null) }
     var updateState by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
+    var showUpdateConfirmDialog by remember { mutableStateOf(false) }
+
+    fun startUpdateDownload(apkUrl: String) {
+        scope.launch {
+            updateState = UpdateState.Downloading(0f)
+            val res = AppUpdater.downloadApk(context, apkUrl) { frac ->
+                updateState = UpdateState.Downloading(frac)
+            }
+            updateState = res.fold(
+                onSuccess = { file ->
+                    if (AppUpdater.installApk(context, file)) {
+                        UpdateState.ReadyToInstall(file)
+                    } else {
+                        UpdateState.PermissionRequired(file)
+                    }
+                },
+                onFailure = { err ->
+                    UpdateState.Error(err.localizedMessage ?: "Download failed")
+                }
+            )
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -140,26 +162,7 @@ fun SettingsScreen(
                                     text = strings.downloadAndInstall,
                                     icon = Icons.Rounded.SystemUpdate,
                                     primary = true,
-                                    onClick = {
-                                        scope.launch {
-                                            updateState = UpdateState.Downloading(0f)
-                                            val res = AppUpdater.downloadApk(context, st.apkUrl) { frac ->
-                                                updateState = UpdateState.Downloading(frac)
-                                            }
-                                            updateState = res.fold(
-                                                onSuccess = { file ->
-                                                    if (AppUpdater.installApk(context, file)) {
-                                                        UpdateState.ReadyToInstall(file)
-                                                    } else {
-                                                        UpdateState.PermissionRequired(file)
-                                                    }
-                                                },
-                                                onFailure = { err ->
-                                                    UpdateState.Error(err.localizedMessage ?: "Download failed")
-                                                }
-                                            )
-                                        }
-                                    }
+                                    onClick = { startUpdateDownload(st.apkUrl) }
                                 )
                             }
                             is UpdateState.ReadyToInstall -> {
@@ -195,7 +198,11 @@ fun SettingsScreen(
                                     onClick = {
                                         scope.launch {
                                             updateState = UpdateState.Checking
-                                            updateState = AppUpdater.checkForUpdate()
+                                            val result = AppUpdater.checkForUpdate()
+                                            updateState = result
+                                            if (result is UpdateState.Available) {
+                                                showUpdateConfirmDialog = true
+                                            }
                                         }
                                     }
                                 )
@@ -579,6 +586,68 @@ fun SettingsScreen(
                                 val target = pendingDelete
                                 profilePendingDelete = null
                                 onDeleteProfile(target)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val availableUpdate = updateState as? UpdateState.Available
+    if (showUpdateConfirmDialog && availableUpdate != null) {
+        val yesFocus = remember { FocusRequester() }
+        LaunchedEffect(availableUpdate.versionName) {
+            runCatching { yesFocus.requestFocus() }
+        }
+        Dialog(onDismissRequest = { showUpdateConfirmDialog = false }) {
+            GlassCard(
+                modifier = Modifier.width(420.dp),
+                elevated = true
+            ) {
+                Column(
+                    modifier = Modifier.padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SystemUpdate,
+                            contentDescription = null,
+                            tint = c.accent,
+                            modifier = Modifier.size(26.dp)
+                        )
+                        Text(
+                            text = "${strings.updateAvailable} v${availableUpdate.versionName}",
+                            color = c.textPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                    Text(
+                        text = strings.installUpdatePrompt,
+                        color = c.textSecondary,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)
+                    ) {
+                        GlassPillButton(
+                            text = strings.noLabel,
+                            onClick = { showUpdateConfirmDialog = false }
+                        )
+                        GlassPillButton(
+                            text = strings.yesLabel,
+                            icon = Icons.Rounded.SystemUpdate,
+                            primary = true,
+                            modifier = Modifier.focusRequester(yesFocus),
+                            onClick = {
+                                showUpdateConfirmDialog = false
+                                startUpdateDownload(availableUpdate.apkUrl)
                             }
                         )
                     }
