@@ -332,7 +332,8 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         onFocusChannel = { viewModel.focusLiveChannel(it) },
                                                         onPlayChannel = { viewModel.openMedia(it) },
                                                         onToggleFavorite = { viewModel.toggleFavorite(it) },
-                                                        onRefreshEpg = { viewModel.refreshEpg() }
+                                                        onRefreshEpg = { viewModel.refreshEpg() },
+                                                        onRemoveFromHistory = { viewModel.removeMediaFromHistory(it) }
                                                     )
 
                                                     NavTab.MOVIES -> CatalogGridScreen(

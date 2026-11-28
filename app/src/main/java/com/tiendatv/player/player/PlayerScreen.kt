@@ -14,6 +14,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -70,9 +71,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -108,7 +111,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(UnstableApi::class)
+@androidx.annotation.OptIn(UnstableApi::class)
+@kotlin.OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun PlayerScreen(
     request: PlaybackRequest,
@@ -158,6 +162,7 @@ fun PlayerScreen(
     var showChannelOverlay by remember { mutableStateOf(false) }
     var showZapBanner by remember { mutableStateOf(false) }
     var lastInteractionMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var overlayLastInteractionMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var showToolsDrawer by remember { mutableStateOf(false) }
     var showAudioDialog by remember { mutableStateOf(false) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
@@ -241,11 +246,20 @@ fun PlayerScreen(
         if (showChannelOverlay) {
             controlsVisible = false
             showZapBanner = false
+            overlayLastInteractionMs = System.currentTimeMillis()
             delay(80L)
             try {
                 overlayFocus.requestFocus()
             } catch (_: Exception) {
             }
+        }
+    }
+
+    // Auto-hide the live channel overlay after 12s of inactivity so it never stays stuck on screen
+    LaunchedEffect(showChannelOverlay, overlayLastInteractionMs) {
+        if (showChannelOverlay) {
+            delay(12_000L)
+            showChannelOverlay = false
         }
     }
 
@@ -265,7 +279,7 @@ fun PlayerScreen(
         when {
             showAudioDialog -> showAudioDialog = false
             showSubtitleDialog -> showSubtitleDialog = false
-            showChannelOverlay -> onClose()
+            showChannelOverlay -> showChannelOverlay = false
             request.isLive && liveChannels.isNotEmpty() -> {
                 controlsVisible = false
                 showZapBanner = false
@@ -288,12 +302,10 @@ fun PlayerScreen(
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown) {
                     if (showChannelOverlay || state.errorMessage != null) {
-                        if (event.key == Key.DirectionRight && !controlsVisible) {
-                            // Allow normal D-pad navigation inside overlay; only handled by overlay items
-                            false
-                        } else {
-                            false
+                        if (showChannelOverlay) {
+                            overlayLastInteractionMs = System.currentTimeMillis()
                         }
+                        false
                     } else {
                         when (event.key) {
                             Key.MediaPlayPause, Key.Spacebar -> {
@@ -576,10 +588,16 @@ fun PlayerScreen(
                         )
                     )
             ) {
-                // Column 1: Categories
+                val overlayCatFocus = remember { FocusRequester() }
+                var composedOverlayCatKey by remember { mutableStateOf<String?>(null) }
+                val normalizedOverlayCat = selectedLiveCategoryId.ifBlank { "" }
+                var lastOverlayChannelUid by remember(selectedLiveCategoryId) { mutableStateOf<String?>(request.uid) }
+                var composedOverlayChUid by remember(selectedLiveCategoryId) { mutableStateOf<String?>(null) }
+
+                // Column 1: Categories (remembers active category when moving Left from Channels)
                 Column(
                     modifier = Modifier
-                        .width(210.dp)
+                        .width(218.dp)
                         .fillMaxHeight()
                         .background(Color(0xD90B0D11))
                         .padding(top = 20.dp, bottom = 16.dp, start = 12.dp, end = 10.dp),
@@ -596,19 +614,50 @@ fun PlayerScreen(
                     LazyColumn(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                         contentPadding = PaddingValues(bottom = 16.dp),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusGroup()
+                            .focusProperties {
+                                enter = {
+                                    if (composedOverlayCatKey == normalizedOverlayCat) {
+                                        overlayCatFocus
+                                    } else {
+                                        FocusRequester.Default
+                                    }
+                                }
+                            }
                     ) {
                         item(key = "overlay_all") {
+                            val isSelected = normalizedOverlayCat == ""
+                            if (isSelected) {
+                                DisposableEffect(Unit) {
+                                    composedOverlayCatKey = ""
+                                    onDispose {
+                                        if (composedOverlayCatKey == "") composedOverlayCatKey = null
+                                    }
+                                }
+                            }
                             OverlayCategoryRow(
                                 label = strings.allCategories,
-                                selected = selectedLiveCategoryId.isBlank(),
+                                selected = isSelected,
+                                modifier = if (isSelected) Modifier.focusRequester(overlayCatFocus) else Modifier,
                                 onClick = { onSelectLiveCategory("") }
                             )
                         }
                         items(liveCategories, key = { it.uid }) { cat ->
+                            val isSelected = cat.categoryId == normalizedOverlayCat
+                            if (isSelected) {
+                                DisposableEffect(cat.categoryId) {
+                                    composedOverlayCatKey = cat.categoryId
+                                    onDispose {
+                                        if (composedOverlayCatKey == cat.categoryId) composedOverlayCatKey = null
+                                    }
+                                }
+                            }
                             OverlayCategoryRow(
                                 label = cat.name,
-                                selected = cat.categoryId == selectedLiveCategoryId,
+                                selected = isSelected,
+                                modifier = if (isSelected) Modifier.focusRequester(overlayCatFocus) else Modifier,
                                 onClick = { onSelectLiveCategory(cat.categoryId) }
                             )
                         }
@@ -628,7 +677,7 @@ fun PlayerScreen(
                         .background(Color(0x26FFFFFF))
                 )
 
-                // Column 2: Channels
+                // Column 2: Channels (remembers last focused channel + pressing Right closes overlay back to fullscreen!)
                 Column(
                     modifier = Modifier
                         .width(300.dp)
@@ -661,14 +710,40 @@ fun PlayerScreen(
                     LazyColumn(
                         verticalArrangement = Arrangement.spacedBy(5.dp),
                         contentPadding = PaddingValues(bottom = 20.dp),
-                        modifier = Modifier.fillMaxHeight()
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .focusGroup()
+                            .focusProperties {
+                                enter = {
+                                    if (lastOverlayChannelUid != null && composedOverlayChUid == lastOverlayChannelUid) {
+                                        overlayFocus
+                                    } else {
+                                        FocusRequester.Default
+                                    }
+                                }
+                            }
+                            .onKeyEvent { ev ->
+                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionRight) {
+                                    showChannelOverlay = false
+                                    true
+                                } else false
+                            }
                     ) {
                         items(liveChannels, key = { it.uid }) { ch ->
                             val isPlayingNow = ch.uid == request.uid
+                            val isTargetCh = ch.uid == (lastOverlayChannelUid ?: request.uid)
+                            if (isTargetCh) {
+                                DisposableEffect(ch.uid) {
+                                    composedOverlayChUid = ch.uid
+                                    onDispose {
+                                        if (composedOverlayChUid == ch.uid) composedOverlayChUid = null
+                                    }
+                                }
+                            }
                             val key = ch.epgChannelId.ifBlank { ch.streamId }
                             val prog = currentPrograms[key]
                             val shape = RoundedCornerShape(12.dp)
-                            val itemMod = if (isPlayingNow) {
+                            val itemMod = if (isTargetCh) {
                                 Modifier.focusRequester(overlayFocus)
                             } else {
                                 Modifier
@@ -681,6 +756,10 @@ fun PlayerScreen(
                                         shape = shape,
                                         focusScale = 1.02f,
                                         focusBorderColor = Color(0xFFFF5A1F),
+                                        onFocused = {
+                                            lastOverlayChannelUid = ch.uid
+                                            overlayLastInteractionMs = System.currentTimeMillis()
+                                        },
                                         onClick = {
                                             if (isPlayingNow) {
                                                 showChannelOverlay = false
@@ -1306,11 +1385,12 @@ private fun TvTimelineScrubber(
 private fun OverlayCategoryRow(
     label: String,
     selected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val shape = RoundedCornerShape(10.dp)
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .tvFocusable(
                 shape = shape,

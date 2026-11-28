@@ -190,7 +190,7 @@ class TiendaPlayerController(
         val loadControl = if (isLiveMode) {
             DefaultLoadControl.Builder()
                 .setAllocator(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
-                .setBufferDurationsMs(10_000, 25_000, 1_500, 3_000)
+                .setBufferDurationsMs(12_000, 12_000, 1_500, 3_000)
                 .setBackBuffer(0, false)
                 .setTargetBufferBytes(C.LENGTH_UNSET)
                 .setPrioritizeTimeOverSizeThresholds(true)
@@ -213,6 +213,12 @@ class TiendaPlayerController(
         // Native HttpURLConnection DataSource (matches TiviMate): generous timeouts + silent retries on Xtream CDN hiccups
         val dataSourceFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(AppConfig.STREAM_USER_AGENT)
+            .setDefaultRequestProperties(
+                mapOf(
+                    "Connection" to "keep-alive",
+                    "Accept" to "*/*"
+                )
+            )
             .setAllowCrossProtocolRedirects(true)
             .setKeepPostFor302Redirects(true)
             .setConnectTimeoutMs(20_000)

@@ -19,11 +19,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -53,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -69,6 +72,7 @@ import coil.compose.AsyncImage
 import com.tiendatv.player.data.local.CategoryEntity
 import com.tiendatv.player.data.local.EpgProgramEntity
 import com.tiendatv.player.data.local.MediaItemEntity
+import com.tiendatv.player.data.repository.CatalogRepository
 import com.tiendatv.player.data.repository.SortMode
 import com.tiendatv.player.ui.components.CatalogTopBar
 import com.tiendatv.player.ui.components.CategorySidebar
@@ -105,7 +109,8 @@ fun LiveTvScreen(
     onFocusChannel: (MediaItemEntity) -> Unit,
     onPlayChannel: (MediaItemEntity) -> Unit,
     onToggleFavorite: (MediaItemEntity) -> Unit,
-    onRefreshEpg: () -> Unit
+    onRefreshEpg: () -> Unit,
+    onRemoveFromHistory: (MediaItemEntity) -> Unit = {}
 ) {
     val c = LocalTiendaColors.current
     val context = LocalContext.current
@@ -113,6 +118,8 @@ fun LiveTvScreen(
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val useCategorySidebar = LocalConfiguration.current.screenWidthDp >= 640
     val target = focusedChannel ?: channels.firstOrNull()
+    var historyActionChannel by remember { mutableStateOf<MediaItemEntity?>(null) }
+    var historyDialogOpenedAtMs by remember { mutableStateOf(0L) }
 
     // Lightweight TiviMate-style live preview player, strictly released on dispose/background
     val previewPlayer = remember(context) {
@@ -206,7 +213,7 @@ fun LiveTvScreen(
                 }
 
                 val lastFocusedChannelFocus = remember { FocusRequester() }
-                var isLastChannelComposed by remember(selectedCategoryId) { mutableStateOf(false) }
+                var composedChannelUid by remember(selectedCategoryId) { mutableStateOf<String?>(null) }
 
                 LazyColumn(
                     state = listState,
@@ -216,7 +223,11 @@ fun LiveTvScreen(
                         .focusGroup()
                         .focusProperties {
                             enter = {
-                                if (isLastChannelComposed) lastFocusedChannelFocus else FocusRequester.Default
+                                if (target?.uid != null && composedChannelUid == target.uid) {
+                                    lastFocusedChannelFocus
+                                } else {
+                                    FocusRequester.Default
+                                }
                             }
                         },
                     contentPadding = PaddingValues(bottom = 24.dp),
@@ -227,9 +238,11 @@ fun LiveTvScreen(
                         val nowProg = currentPrograms[key]
                         val isSelected = target?.uid == channel.uid
                         if (isSelected) {
-                            DisposableEffect(target?.uid) {
-                                isLastChannelComposed = true
-                                onDispose { isLastChannelComposed = false }
+                            DisposableEffect(channel.uid) {
+                                composedChannelUid = channel.uid
+                                onDispose {
+                                    if (composedChannelUid == channel.uid) composedChannelUid = null
+                                }
                             }
                         }
                         val shape = RoundedCornerShape(14.dp)
@@ -246,7 +259,14 @@ fun LiveTvScreen(
                                     shape = shape,
                                     focusScale = 1.015f,
                                     onFocused = { onFocusChannel(channel) },
-                                    onLongClick = { onToggleFavorite(channel) },
+                                    onLongClick = {
+                                        if (selectedCategoryId == CatalogRepository.CAT_HISTORY) {
+                                            historyDialogOpenedAtMs = System.currentTimeMillis()
+                                            historyActionChannel = channel
+                                        } else {
+                                            onToggleFavorite(channel)
+                                        }
+                                    },
                                     onClick = {
                                         previewPlayer.stop()
                                         previewPlayer.clearMediaItems()
@@ -518,6 +538,72 @@ fun LiveTvScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    val targetHistoryCh = historyActionChannel
+    if (targetHistoryCh != null) {
+        val removeFocus = remember { FocusRequester() }
+        val isFav = favoriteUids.contains(targetHistoryCh.uid)
+        LaunchedEffect(targetHistoryCh.uid) {
+            delay(60L)
+            runCatching { removeFocus.requestFocus() }
+        }
+        Dialog(onDismissRequest = { historyActionChannel = null }) {
+            GlassCard(
+                modifier = Modifier.width(380.dp),
+                elevated = true
+            ) {
+                Column(
+                    modifier = Modifier.padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = targetHistoryCh.name,
+                        color = c.textPrimary,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    GlassPillButton(
+                        text = strings.removeFromContinueWatching,
+                        icon = Icons.Rounded.Delete,
+                        primary = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(removeFocus),
+                        onClick = {
+                            if (System.currentTimeMillis() - historyDialogOpenedAtMs >= 450L) {
+                                val ch = targetHistoryCh
+                                historyActionChannel = null
+                                onRemoveFromHistory(ch)
+                            }
+                        }
+                    )
+                    GlassPillButton(
+                        text = if (isFav) strings.favorited else strings.favorite,
+                        icon = Icons.Rounded.Favorite,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            if (System.currentTimeMillis() - historyDialogOpenedAtMs >= 450L) {
+                                val ch = targetHistoryCh
+                                historyActionChannel = null
+                                onToggleFavorite(ch)
+                            }
+                        }
+                    )
+                    GlassPillButton(
+                        text = strings.cancel,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            if (System.currentTimeMillis() - historyDialogOpenedAtMs >= 450L) {
+                                historyActionChannel = null
+                            }
+                        }
+                    )
                 }
             }
         }
