@@ -16,6 +16,7 @@ import com.tiendatv.player.data.local.WatchHistoryEntity
 import com.tiendatv.player.data.network.SeriesDetails
 import com.tiendatv.player.data.network.SeriesEpisode
 import com.tiendatv.player.data.repository.CatalogCounts
+import com.tiendatv.player.data.repository.CatalogRepository
 import com.tiendatv.player.data.repository.SortMode
 import com.tiendatv.player.data.repository.SyncProgress
 import com.tiendatv.player.player.BufferPreset
@@ -203,7 +204,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (mediaType != null) {
             val profile = _state.value.activeProfile ?: return
-            val includeAdult = !_state.value.settings.parentalEnabled || _state.value.adultUnlocked
+            val includeAdult = includeAdultContent()
             viewModelScope.launch {
                 val (histCount, _) = repo.queryCatalog(
                     profileId = profile.id,
