@@ -10,7 +10,8 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -19,7 +20,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import com.tiendatv.player.config.AppConfig
 import com.tiendatv.player.data.local.AppLanguage
-import com.tiendatv.player.data.network.NetworkModule
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -183,18 +183,26 @@ class TiendaPlayerController(
                 bufferPreset.bufferForPlaybackMs,
                 bufferPreset.bufferForPlaybackAfterRebufferMs
             )
-            .setBackBuffer(15_000, true)
+            .setBackBuffer(0, false)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
-        val dataSourceFactory = OkHttpDataSource.Factory(NetworkModule.streamClient)
+        // Native HttpURLConnection DataSource (matches TiviMate): zero OkHttp gzip/redirect stalls on Xtream CDN 302s
+        val dataSourceFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(AppConfig.STREAM_USER_AGENT)
+            .setAllowCrossProtocolRedirects(true)
+            .setKeepPostFor302Redirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(30_000)
+
+        val extractorsFactory = DefaultExtractorsFactory()
+            .setConstantBitrateSeekingEnabled(true)
 
         exoPlayer = ExoPlayer.Builder(context)
             .setRenderersFactory(renderersFactory)
             .setLoadControl(loadControl)
             .setTrackSelector(trackSelector)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory))
             .build()
 
         exoPlayer.playWhenReady = true

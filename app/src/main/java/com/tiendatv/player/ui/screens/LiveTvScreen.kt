@@ -52,7 +52,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import com.tiendatv.player.config.AppConfig
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -61,7 +62,6 @@ import coil.compose.AsyncImage
 import com.tiendatv.player.data.local.CategoryEntity
 import com.tiendatv.player.data.local.EpgProgramEntity
 import com.tiendatv.player.data.local.MediaItemEntity
-import com.tiendatv.player.data.network.NetworkModule
 import com.tiendatv.player.data.repository.SortMode
 import com.tiendatv.player.ui.components.CatalogTopBar
 import com.tiendatv.player.ui.components.CategorySidebar
@@ -108,7 +108,11 @@ fun LiveTvScreen(
 
     // Lightweight TiviMate-style live preview player, strictly released on dispose/background
     val previewPlayer = remember(context) {
-        val dsFactory = OkHttpDataSource.Factory(NetworkModule.streamClient)
+        val dsFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent(AppConfig.STREAM_USER_AGENT)
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(12_000)
+            .setReadTimeoutMs(20_000)
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dsFactory))
             .build()

@@ -12,28 +12,28 @@ enum class BufferPreset(
     val bufferForPlaybackAfterRebufferMs: Int
 ) {
     LOW(
-        minBufferMs = 4_000,
-        maxBufferMs = 12_000,
+        minBufferMs = 8_000,
+        maxBufferMs = 20_000,
         bufferForPlaybackMs = 1_000,
-        bufferForPlaybackAfterRebufferMs = 2_000
+        bufferForPlaybackAfterRebufferMs = 1_500
     ),
     BALANCED(
-        minBufferMs = 12_000,
-        maxBufferMs = 35_000,
-        bufferForPlaybackMs = 2_000,
-        bufferForPlaybackAfterRebufferMs = 4_000
+        minBufferMs = 20_000,
+        maxBufferMs = 50_000,
+        bufferForPlaybackMs = 1_500,
+        bufferForPlaybackAfterRebufferMs = 2_500
     ),
     HIGH(
-        minBufferMs = 25_000,
-        maxBufferMs = 60_000,
-        bufferForPlaybackMs = 3_500,
-        bufferForPlaybackAfterRebufferMs = 6_000
+        minBufferMs = 35_000,
+        maxBufferMs = 75_000,
+        bufferForPlaybackMs = 2_500,
+        bufferForPlaybackAfterRebufferMs = 4_000
     ),
     MAX(
-        minBufferMs = 40_000,
-        maxBufferMs = 90_000,
-        bufferForPlaybackMs = 5_000,
-        bufferForPlaybackAfterRebufferMs = 8_000
+        minBufferMs = 50_000,
+        maxBufferMs = 110_000,
+        bufferForPlaybackMs = 3_500,
+        bufferForPlaybackAfterRebufferMs = 5_000
     );
 
     companion object {
