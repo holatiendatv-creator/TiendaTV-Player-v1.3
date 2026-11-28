@@ -27,6 +27,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.delay
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -85,6 +89,16 @@ fun SeriesDetailScreen(
                 ?: seasonNumbers.firstOrNull()
                 ?: 1
         )
+    }
+    val resumeButtonFocus = remember { FocusRequester() }
+    LaunchedEffect(isLoading, resumeTargetEpisode?.id) {
+        if (!isLoading && resumeTargetEpisode != null) {
+            delay(80L)
+            try {
+                resumeButtonFocus.requestFocus()
+            } catch (_: Exception) {
+            }
+        }
     }
 
     Column(
@@ -150,6 +164,7 @@ fun SeriesDetailScreen(
                             text = label,
                             icon = Icons.Rounded.PlayArrow,
                             primary = true,
+                            modifier = Modifier.focusRequester(resumeButtonFocus),
                             onClick = { onPlayEpisode(quickEp) },
                             horizontalPadding = 16.dp,
                             verticalPadding = 8.dp
@@ -241,9 +256,14 @@ fun SeriesDetailScreen(
                                 .background(c.pillBackground),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (ep.thumbnailUrl.isNotBlank()) {
+                            val epImg = ep.thumbnailUrl
+                                .ifBlank { details?.backdropUrl.orEmpty() }
+                                .ifBlank { details?.coverUrl.orEmpty() }
+                                .ifBlank { series.backdropUrl }
+                                .ifBlank { series.logoUrl }
+                            if (epImg.isNotBlank()) {
                                 AsyncImage(
-                                    model = ep.thumbnailUrl,
+                                    model = epImg,
                                     contentDescription = ep.title,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()

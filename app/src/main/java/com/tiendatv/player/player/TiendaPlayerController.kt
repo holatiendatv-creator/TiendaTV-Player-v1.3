@@ -171,7 +171,7 @@ class TiendaPlayerController(
                 if (preferSoftwareDecoder) {
                     DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
                 } else {
-                    DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+                    DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
                 }
             )
 
@@ -184,7 +184,8 @@ class TiendaPlayerController(
                 bufferPreset.bufferForPlaybackAfterRebufferMs
             )
             .setBackBuffer(0, false)
-            .setPrioritizeTimeOverSizeThresholds(true)
+            .setTargetBufferBytes(24 * 1024 * 1024)
+            .setPrioritizeTimeOverSizeThresholds(false)
             .build()
 
         // Native HttpURLConnection DataSource (matches TiviMate): zero OkHttp gzip/redirect stalls on Xtream CDN 302s
@@ -205,6 +206,8 @@ class TiendaPlayerController(
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory))
             .build()
 
+        exoPlayer.setWakeMode(C.WAKE_MODE_NETWORK)
+        exoPlayer.setHandleAudioBecomingNoisy(true)
         exoPlayer.playWhenReady = true
         exoPlayer.addListener(playerListener)
         startPositionTicker()

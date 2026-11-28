@@ -24,6 +24,8 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
@@ -41,14 +43,23 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -108,7 +119,7 @@ fun CatalogGridScreen(
         when (selectedCategoryId) {
             "" -> strings.allCategories
             CatalogRepository.CAT_FAVORITES -> strings.favorites
-            CatalogRepository.CAT_HISTORY -> strings.historyCategory
+            CatalogRepository.CAT_HISTORY -> strings.continueWatching
             CatalogRepository.CAT_RECENTLY_ADDED -> strings.recentlyAddedCategory
             else -> categories.firstOrNull { it.categoryId == selectedCategoryId }?.name ?: strings.allCategories
         }
@@ -328,62 +339,128 @@ fun CatalogGridScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        var isSearchFocused by remember { mutableStateOf(false) }
-                        Row(
-                            modifier = Modifier
-                                .width(200.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xB3000000))
-                                .border(
-                                    width = if (isSearchFocused) 2.dp else 1.dp,
-                                    color = if (isSearchFocused) c.accent else c.glassBorder,
-                                    shape = RoundedCornerShape(12.dp)
-                                )
-                                .onFocusChanged { isSearchFocused = it.hasFocus }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = null,
-                                tint = c.textSecondary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Box(modifier = Modifier.weight(1f)) {
-                                if (searchQuery.isEmpty()) {
-                                    Text(
-                                        text = strings.searchPlaceholder,
-                                        color = c.textSecondary,
-                                        fontSize = 12.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                        var isEditingSearch by remember { mutableStateOf(false) }
+                        var hadEditFocus by remember { mutableStateOf(false) }
+                        val searchFieldFocus = remember { FocusRequester() }
+                        val keyboardController = LocalSoftwareKeyboardController.current
+                        LaunchedEffect(isEditingSearch) {
+                            if (isEditingSearch) {
+                                hadEditFocus = false
+                                delay(40L)
+                                runCatching { searchFieldFocus.requestFocus() }
+                                keyboardController?.show()
+                            } else {
+                                keyboardController?.hide()
+                            }
+                        }
+                        if (!isEditingSearch) {
+                            Row(
+                                modifier = Modifier
+                                    .width(200.dp)
+                                    .tvFocusable(
+                                        shape = RoundedCornerShape(12.dp),
+                                        focusScale = 1.02f,
+                                        onClick = { isEditingSearch = true }
                                     )
-                                }
-                                BasicTextField(
-                                    value = searchQuery,
-                                    onValueChange = onSearchQueryChange,
-                                    singleLine = true,
-                                    textStyle = TextStyle(color = Color.White, fontSize = 12.sp),
-                                    cursorBrush = SolidColor(c.accent),
-                                    modifier = Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xB3000000))
+                                    .border(1.dp, c.glassBorder, RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = null,
+                                    tint = c.textSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = searchQuery.ifEmpty { strings.searchPlaceholder },
+                                    color = if (searchQuery.isEmpty()) c.textSecondary else Color.White,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
-                            if (searchQuery.isNotEmpty()) {
-                                Box(
-                                    modifier = Modifier
-                                        .tvFocusable(
-                                            shape = RoundedCornerShape(6.dp),
-                                            onClick = { onSearchQueryChange("") }
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .width(200.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xCC000000))
+                                    .border(2.dp, c.accent, RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = null,
+                                    tint = c.accent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Box(modifier = Modifier.weight(1f)) {
+                                    if (searchQuery.isEmpty()) {
+                                        Text(
+                                            text = strings.searchPlaceholder,
+                                            color = c.textSecondary,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
-                                        .padding(2.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Clear",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(14.dp)
+                                    }
+                                    BasicTextField(
+                                        value = searchQuery,
+                                        onValueChange = onSearchQueryChange,
+                                        singleLine = true,
+                                        textStyle = TextStyle(color = Color.White, fontSize = 12.sp),
+                                        cursorBrush = SolidColor(c.accent),
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                        keyboardActions = KeyboardActions(
+                                            onSearch = {
+                                                keyboardController?.hide()
+                                                isEditingSearch = false
+                                            }
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .focusRequester(searchFieldFocus)
+                                            .onFocusChanged { state ->
+                                                if (state.isFocused) {
+                                                    hadEditFocus = true
+                                                } else if (hadEditFocus) {
+                                                    isEditingSearch = false
+                                                }
+                                            }
+                                            .onPreviewKeyEvent { ev ->
+                                                if (ev.type == KeyEventType.KeyDown &&
+                                                    (ev.key == Key.DirectionDown || ev.key == Key.Back)
+                                                ) {
+                                                    keyboardController?.hide()
+                                                    isEditingSearch = false
+                                                    ev.key == Key.Back
+                                                } else false
+                                            }
                                     )
+                                }
+                                if (searchQuery.isNotEmpty()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .tvFocusable(
+                                                shape = RoundedCornerShape(6.dp),
+                                                onClick = { onSearchQueryChange("") }
+                                            )
+                                            .padding(2.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Clear",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
                                 }
                             }
                         }

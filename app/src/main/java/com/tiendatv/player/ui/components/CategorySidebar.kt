@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,15 +22,23 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.NewReleases
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -42,9 +51,12 @@ import com.tiendatv.player.ui.i18n.AppStrings
 import com.tiendatv.player.ui.theme.LocalTiendaColors
 
 /**
- * Floating frosted-glass pill Categories sidebar matching HomeScreen's open glass aesthetic:
- * No solid vertical slate slab or hard divider line—pills float cleanly over the ambient backdrop.
+ * Floating frosted-glass pill Categories sidebar:
+ * - "All / Todas" at the very top, followed by "Continue Watching", "Favorites", "Recently Added", and all categories
+ * - Uses focusGroup + focusProperties(enter) so moving D-pad Left from content back into the sidebar
+ *   ALWAYS lands cleanly on the active selected category without scrolling/jumping.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun CategorySidebar(
     categories: List<CategoryEntity>,
@@ -55,6 +67,8 @@ fun CategorySidebar(
 ) {
     val c = LocalTiendaColors.current
     val listState = rememberLazyListState()
+    val selectedCatFocus = remember { FocusRequester() }
+    var isSelectedComposed by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -78,46 +92,97 @@ fun CategorySidebar(
             state = listState,
             verticalArrangement = Arrangement.spacedBy(6.dp),
             contentPadding = PaddingValues(bottom = 20.dp),
-            modifier = Modifier.fillMaxHeight()
+            modifier = Modifier
+                .fillMaxHeight()
+                .focusGroup()
+                .focusProperties {
+                    enter = {
+                        if (isSelectedComposed) selectedCatFocus else FocusRequester.Default
+                    }
+                }
         ) {
-            item(key = "cat_favorites") {
-                CategorySidebarRow(
-                    label = strings.favorites,
-                    icon = Icons.Rounded.Favorite,
-                    selected = selectedCategoryId == CatalogRepository.CAT_FAVORITES,
-                    onClick = { onSelectCategory(CatalogRepository.CAT_FAVORITES) }
-                )
-            }
-            item(key = "cat_history") {
-                CategorySidebarRow(
-                    label = strings.historyCategory,
-                    icon = Icons.Rounded.History,
-                    selected = selectedCategoryId == CatalogRepository.CAT_HISTORY,
-                    onClick = { onSelectCategory(CatalogRepository.CAT_HISTORY) }
-                )
-            }
-            item(key = "cat_recent") {
-                CategorySidebarRow(
-                    label = strings.recentlyAddedCategory,
-                    icon = Icons.Rounded.NewReleases,
-                    selected = selectedCategoryId == CatalogRepository.CAT_RECENTLY_ADDED,
-                    onClick = { onSelectCategory(CatalogRepository.CAT_RECENTLY_ADDED) }
-                )
-            }
+            // 1. All / Todas at the very top
             item(key = "all_categories") {
+                val isSelected = selectedCategoryId.isBlank()
+                if (isSelected) {
+                    DisposableEffect(selectedCategoryId) {
+                        isSelectedComposed = true
+                        onDispose { isSelectedComposed = false }
+                    }
+                }
                 CategorySidebarRow(
                     label = strings.allCategories,
-                    icon = if (selectedCategoryId.isBlank()) Icons.Rounded.FolderOpen else Icons.Rounded.Folder,
-                    selected = selectedCategoryId.isBlank(),
+                    icon = if (isSelected) Icons.Rounded.FolderOpen else Icons.Rounded.Folder,
+                    selected = isSelected,
+                    modifier = if (isSelected) Modifier.focusRequester(selectedCatFocus) else Modifier,
                     onClick = { onSelectCategory("") }
                 )
             }
+            // 2. Continue Watching (renamed from History)
+            item(key = "cat_history") {
+                val isSelected = selectedCategoryId == CatalogRepository.CAT_HISTORY
+                if (isSelected) {
+                    DisposableEffect(selectedCategoryId) {
+                        isSelectedComposed = true
+                        onDispose { isSelectedComposed = false }
+                    }
+                }
+                CategorySidebarRow(
+                    label = strings.continueWatching,
+                    icon = Icons.Rounded.PlayCircle,
+                    selected = isSelected,
+                    modifier = if (isSelected) Modifier.focusRequester(selectedCatFocus) else Modifier,
+                    onClick = { onSelectCategory(CatalogRepository.CAT_HISTORY) }
+                )
+            }
+            // 3. Favorites
+            item(key = "cat_favorites") {
+                val isSelected = selectedCategoryId == CatalogRepository.CAT_FAVORITES
+                if (isSelected) {
+                    DisposableEffect(selectedCategoryId) {
+                        isSelectedComposed = true
+                        onDispose { isSelectedComposed = false }
+                    }
+                }
+                CategorySidebarRow(
+                    label = strings.favorites,
+                    icon = Icons.Rounded.Favorite,
+                    selected = isSelected,
+                    modifier = if (isSelected) Modifier.focusRequester(selectedCatFocus) else Modifier,
+                    onClick = { onSelectCategory(CatalogRepository.CAT_FAVORITES) }
+                )
+            }
+            // 4. Recently Added (Top 30)
+            item(key = "cat_recent") {
+                val isSelected = selectedCategoryId == CatalogRepository.CAT_RECENTLY_ADDED
+                if (isSelected) {
+                    DisposableEffect(selectedCategoryId) {
+                        isSelectedComposed = true
+                        onDispose { isSelectedComposed = false }
+                    }
+                }
+                CategorySidebarRow(
+                    label = strings.recentlyAddedCategory,
+                    icon = Icons.Rounded.NewReleases,
+                    selected = isSelected,
+                    modifier = if (isSelected) Modifier.focusRequester(selectedCatFocus) else Modifier,
+                    onClick = { onSelectCategory(CatalogRepository.CAT_RECENTLY_ADDED) }
+                )
+            }
+            // 5. All Xtream/M3U Categories
             items(categories, key = { it.uid }) { cat ->
                 val isSelected = cat.categoryId == selectedCategoryId
+                if (isSelected) {
+                    DisposableEffect(selectedCategoryId) {
+                        isSelectedComposed = true
+                        onDispose { isSelectedComposed = false }
+                    }
+                }
                 CategorySidebarRow(
                     label = cat.name,
                     icon = if (isSelected) Icons.Rounded.FolderOpen else Icons.Rounded.Folder,
                     selected = isSelected,
+                    modifier = if (isSelected) Modifier.focusRequester(selectedCatFocus) else Modifier,
                     onClick = { onSelectCategory(cat.categoryId) }
                 )
             }
@@ -130,7 +195,8 @@ private fun CategorySidebarRow(
     label: String,
     icon: ImageVector,
     selected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val c = LocalTiendaColors.current
     val shape = RoundedCornerShape(12.dp)
@@ -155,7 +221,7 @@ private fun CategorySidebarRow(
     )
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .tvFocusable(
                 shape = shape,

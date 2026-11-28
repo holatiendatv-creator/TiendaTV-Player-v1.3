@@ -361,6 +361,9 @@ class XtreamApiClient(
                                 val plot = epInfo?.get("plot")?.safeString().orEmpty()
                                 val duration = epInfo?.get("duration")?.safeString().orEmpty()
                                 val thumb = epInfo?.get("movie_image")?.safeString().orEmpty()
+                                    .ifBlank { epInfo?.get("cover_big")?.safeString().orEmpty() }
+                                    .ifBlank { epInfo?.get("cover")?.safeString().orEmpty() }
+                                    .ifBlank { ep.get("cover")?.safeString().orEmpty() }
                                 if (epId.isNotBlank()) {
                                     list.add(
                                         SeriesEpisode(

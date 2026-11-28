@@ -18,10 +18,10 @@ enum class BufferPreset(
         bufferForPlaybackAfterRebufferMs = 1_500
     ),
     BALANCED(
-        minBufferMs = 20_000,
-        maxBufferMs = 50_000,
-        bufferForPlaybackMs = 1_500,
-        bufferForPlaybackAfterRebufferMs = 2_500
+        minBufferMs = 15_000,
+        maxBufferMs = 30_000,
+        bufferForPlaybackMs = 1_000,
+        bufferForPlaybackAfterRebufferMs = 1_500
     ),
     HIGH(
         minBufferMs = 35_000,
