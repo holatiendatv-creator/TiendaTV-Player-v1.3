@@ -196,6 +196,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectTab(tab: NavTab) {
         _state.update { it.copy(selectedTab = tab, activeSeries = null) }
+        val mediaType = when (tab) {
+            NavTab.MOVIES -> MediaType.MOVIE
+            NavTab.SERIES -> MediaType.SERIES
+            else -> null
+        }
+        if (mediaType != null) {
+            val profile = _state.value.activeProfile ?: return
+            val includeAdult = !_state.value.settings.parentalEnabled || _state.value.adultUnlocked
+            viewModelScope.launch {
+                val (histCount, _) = repo.queryCatalog(
+                    profileId = profile.id,
+                    type = mediaType,
+                    categoryId = CatalogRepository.CAT_HISTORY,
+                    query = "",
+                    sortMode = SortMode.RECENT,
+                    includeAdult = includeAdult,
+                    offset = 0,
+                    limit = 1
+                )
+                val targetCat = if (histCount > 0) CatalogRepository.CAT_HISTORY else ""
+                updateSliceCategory(mediaType, targetCat)
+            }
+        }
     }
 
     fun openAddProfileModal(show: Boolean) {
