@@ -63,7 +63,8 @@ fun CategorySidebar(
     selectedCategoryId: String,
     strings: AppStrings,
     onSelectCategory: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    favoritesLabel: String = strings.favorites
 ) {
     val c = LocalTiendaColors.current
     val listState = rememberLazyListState()
@@ -73,7 +74,7 @@ fun CategorySidebar(
     Column(
         modifier = modifier
             .fillMaxHeight()
-            .width(184.dp)
+            .width(228.dp)
             .background(if (c.isDark) Color.Transparent else c.glassRail)
             .padding(top = 18.dp, bottom = 12.dp, start = 6.dp, end = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -128,7 +129,7 @@ fun CategorySidebar(
                     }
                 }
                 CategorySidebarRow(
-                    label = strings.favorites,
+                    label = favoritesLabel,
                     icon = Icons.Rounded.Favorite,
                     selected = isSelected,
                     modifier = if (isSelected) Modifier.focusRequester(selectedCatFocus) else Modifier,

@@ -123,7 +123,7 @@ fun CatalogGridScreen(
     val selectedCatName = remember(categories, selectedCategoryId, strings) {
         when (selectedCategoryId) {
             "" -> strings.allCategories
-            CatalogRepository.CAT_FAVORITES -> strings.favorites
+            CatalogRepository.CAT_FAVORITES -> strings.myList
             CatalogRepository.CAT_HISTORY -> strings.continueWatching
             CatalogRepository.CAT_RECENTLY_ADDED -> strings.recentlyAddedCategory
             else -> categories.firstOrNull { it.categoryId == selectedCategoryId }?.name ?: strings.allCategories
@@ -182,7 +182,8 @@ fun CatalogGridScreen(
                 categories = categories,
                 selectedCategoryId = selectedCategoryId,
                 strings = strings,
-                onSelectCategory = onSelectCategory
+                onSelectCategory = onSelectCategory,
+                favoritesLabel = strings.myList
             )
         }
 
@@ -537,10 +538,10 @@ fun CatalogGridScreen(
 
             LazyVerticalGrid(
                 state = gridState,
-                columns = GridCells.Adaptive(minSize = 136.dp),
-                contentPadding = PaddingValues(start = 22.dp, end = 22.dp, bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                columns = GridCells.Adaptive(minSize = 116.dp),
+                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -562,7 +563,7 @@ fun CatalogGridScreen(
                     PosterMediaCard(
                         item = media,
                         isFavorite = favoriteUids.contains(media.uid),
-                        cardWidth = 136.dp,
+                        cardWidth = 116.dp,
                         modifier = if (isLastFocused) Modifier.focusRequester(lastFocusedPosterFocus) else Modifier,
                         onFocused = {
                             lastFocusedMediaUid = media.uid

@@ -246,6 +246,7 @@ fun LiveTvScreen(
                                     shape = shape,
                                     focusScale = 1.015f,
                                     onFocused = { onFocusChannel(channel) },
+                                    onLongClick = { onToggleFavorite(channel) },
                                     onClick = {
                                         previewPlayer.stop()
                                         previewPlayer.clearMediaItems()

@@ -80,6 +80,7 @@ fun PosterMediaCard(
                     shape = posterShape,
                     focusScale = 1.035f,
                     onFocused = onFocused,
+                    onLongClick = onToggleFavorite,
                     onClick = onClick
                 )
                 .clip(posterShape)
