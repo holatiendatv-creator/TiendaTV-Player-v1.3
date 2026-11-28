@@ -164,6 +164,7 @@ class TiendaPlayerController(
 
         trackSelector.parameters = trackSelector.buildUponParameters()
             .setPreferredAudioLanguages(*preferredAudioCodes)
+            .setExceedAudioConstraintsIfNecessary(true)
             .build()
 
         val renderersFactory = DefaultRenderersFactory(context)
@@ -186,7 +187,7 @@ class TiendaPlayerController(
                 bufferPreset.bufferForPlaybackMs,
                 bufferPreset.bufferForPlaybackAfterRebufferMs
             )
-            .setBackBuffer(0, false)
+            .setBackBuffer(5_000, true)
             .setTargetBufferBytes(C.LENGTH_UNSET)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
@@ -283,11 +284,9 @@ class TiendaPlayerController(
             .setUri(request.streamUrl)
             .build()
 
-        exoPlayer.setMediaItem(mediaItem)
+        val startPos = if (!request.isLive && request.resumePositionMs > 5_000L) request.resumePositionMs else C.TIME_UNSET
+        exoPlayer.setMediaItem(mediaItem, startPos)
         exoPlayer.prepare()
-        if (!request.isLive && request.resumePositionMs > 5_000L) {
-            exoPlayer.seekTo(request.resumePositionMs)
-        }
         exoPlayer.playWhenReady = true
     }
 
@@ -342,11 +341,9 @@ class TiendaPlayerController(
             if (isReleased) return@launch
             val resumeAt = if (req.isLive) 0L else exoPlayer.currentPosition.coerceAtLeast(req.resumePositionMs)
             val mediaItem = MediaItem.Builder().setUri(req.streamUrl).build()
-            exoPlayer.setMediaItem(mediaItem)
+            val startPos = if (!req.isLive && resumeAt > 5_000L) resumeAt else C.TIME_UNSET
+            exoPlayer.setMediaItem(mediaItem, startPos)
             exoPlayer.prepare()
-            if (!req.isLive && resumeAt > 5_000L) {
-                exoPlayer.seekTo(resumeAt)
-            }
             exoPlayer.playWhenReady = true
         }
     }
@@ -387,17 +384,13 @@ class TiendaPlayerController(
         if (isReleased) return
         val group = option.trackGroup ?: return
         val wasPlaying = exoPlayer.isPlaying
-        val currentPos = exoPlayer.currentPosition.coerceAtLeast(0L)
         val override = TrackSelectionOverride(group, option.trackIndex)
+        // Switch audio track directly from the active RAM buffer (no seekTo flush / no HTTP reconnect)
         exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
             .buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
             .setOverrideForType(override)
             .build()
-        // Cleanly resync audio renderer on VOD streams so switching tracks never stutters or stalls
-        if (currentRequest?.isLive != true && currentPos > 0L) {
-            exoPlayer.seekTo(currentPos)
-        }
         if (wasPlaying) {
             exoPlayer.play()
         }
