@@ -2,6 +2,7 @@ package com.tiendatv.player.player
 
 import android.content.Context
 import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -12,6 +13,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ts.TsExtractor
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
@@ -49,6 +51,7 @@ class TiendaPlayerController(
     private val preferSoftwareDecoder: Boolean,
     private val preferredLanguage: AppLanguage,
     initialAspectMode: VideoAspectMode,
+    private val isLiveMode: Boolean = false,
     private val onProgressPersist: (positionMs: Long, durationMs: Long) -> Unit
 ) {
     companion object {
@@ -82,6 +85,9 @@ class TiendaPlayerController(
 
     @Volatile
     private var isReleased = false
+
+    @Volatile
+    private var hudVisible = true
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -178,19 +184,31 @@ class TiendaPlayerController(
                 }
             )
 
-        // Time-prioritized LoadControl without artificial byte cap so HD/4K VOD streams build a full 30-90s cushion
-        val loadControl = DefaultLoadControl.Builder()
-            .setAllocator(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
-            .setBufferDurationsMs(
-                bufferPreset.minBufferMs,
-                bufferPreset.maxBufferMs,
-                bufferPreset.bufferForPlaybackMs,
-                bufferPreset.bufferForPlaybackAfterRebufferMs
-            )
-            .setBackBuffer(5_000, true)
-            .setTargetBufferBytes(C.LENGTH_UNSET)
-            .setPrioritizeTimeOverSizeThresholds(true)
-            .build()
+        // Dedicated Live TV vs. VOD buffer profiles:
+        // - Live TV: fast channel zapping & low live-edge drift
+        // - VOD (Movies/Series): deep time-prioritized cushion + 5s back-buffer for instant in-RAM audio switching
+        val loadControl = if (isLiveMode) {
+            DefaultLoadControl.Builder()
+                .setAllocator(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
+                .setBufferDurationsMs(10_000, 25_000, 1_500, 3_000)
+                .setBackBuffer(0, false)
+                .setTargetBufferBytes(C.LENGTH_UNSET)
+                .setPrioritizeTimeOverSizeThresholds(true)
+                .build()
+        } else {
+            DefaultLoadControl.Builder()
+                .setAllocator(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
+                .setBufferDurationsMs(
+                    bufferPreset.minBufferMs,
+                    bufferPreset.maxBufferMs,
+                    bufferPreset.bufferForPlaybackMs,
+                    bufferPreset.bufferForPlaybackAfterRebufferMs
+                )
+                .setBackBuffer(5_000, true)
+                .setTargetBufferBytes(C.LENGTH_UNSET)
+                .setPrioritizeTimeOverSizeThresholds(true)
+                .build()
+        }
 
         // Native HttpURLConnection DataSource (matches TiviMate): generous timeouts + silent retries on Xtream CDN hiccups
         val dataSourceFactory = DefaultHttpDataSource.Factory()
@@ -202,6 +220,7 @@ class TiendaPlayerController(
 
         val extractorsFactory = DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
+            .setTsExtractorTimestampSearchBytes(TsExtractor.DEFAULT_TIMESTAMP_SEARCH_BYTES * 2)
 
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
             .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(8))
@@ -213,6 +232,11 @@ class TiendaPlayerController(
             .setMediaSourceFactory(mediaSourceFactory)
             .build()
 
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.CONTENT_TYPE_MOVIE)
+            .build()
+        exoPlayer.setAudioAttributes(audioAttributes, true)
         exoPlayer.setWakeMode(C.WAKE_MODE_NETWORK)
         exoPlayer.setHandleAudioBecomingNoisy(true)
         exoPlayer.playWhenReady = true
@@ -474,17 +498,29 @@ class TiendaPlayerController(
         }
     }
 
+    fun setHudVisible(visible: Boolean) {
+        hudVisible = visible
+        if (visible && !isReleased) {
+            val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+            val dur = exoPlayer.duration.coerceAtLeast(0L)
+            _uiState.update { it.copy(currentPositionMs = pos, durationMs = dur) }
+        }
+    }
+
     private fun startPositionTicker() {
         tickerJob?.cancel()
         tickerJob = scope.launch {
             while (!isReleased) {
                 val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
                 val dur = exoPlayer.duration.coerceAtLeast(0L)
-                _uiState.update {
-                    it.copy(currentPositionMs = pos, durationMs = dur)
+                // Only emit UI position updates while HUD is visible (eliminates ~1,800 hidden-HUD recompositions per 30 min)
+                if (hudVisible) {
+                    _uiState.update {
+                        it.copy(currentPositionMs = pos, durationMs = dur)
+                    }
                 }
                 val now = System.currentTimeMillis()
-                if (exoPlayer.isPlaying && now - lastSavedAtMs >= 10_000L) {
+                if (exoPlayer.isPlaying && now - lastSavedAtMs >= 15_000L) {
                     lastSavedAtMs = now
                     onProgressPersist(pos, dur)
                 }

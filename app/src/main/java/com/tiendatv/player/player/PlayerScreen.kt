@@ -93,6 +93,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import coil.imageLoader
 import com.tiendatv.player.data.local.CategoryEntity
 import com.tiendatv.player.data.local.EpgProgramEntity
 import com.tiendatv.player.data.local.MediaItemEntity
@@ -128,7 +129,12 @@ fun PlayerScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    val controller = remember(settings.bufferPreset, settings.preferSoftwareDecoder, settings.language) {
+    // Free in-memory poster/backdrop cache while watching fullscreen video (disk cache stays intact)
+    LaunchedEffect(Unit) {
+        runCatching { context.imageLoader.memoryCache?.clear() }
+    }
+
+    val controller = remember(settings.bufferPreset, settings.preferSoftwareDecoder, settings.language, request.isLive) {
         TiendaPlayerController(
             context = context,
             scope = scope,
@@ -136,6 +142,7 @@ fun PlayerScreen(
             preferSoftwareDecoder = settings.preferSoftwareDecoder,
             preferredLanguage = settings.language,
             initialAspectMode = settings.defaultAspectMode,
+            isLiveMode = request.isLive,
             onProgressPersist = onSaveProgress
         )
     }
@@ -202,6 +209,7 @@ fun PlayerScreen(
     }
 
     LaunchedEffect(controlsVisible) {
+        controller.setHudVisible(controlsVisible)
         if (controlsVisible && !showChannelOverlay) {
             try {
                 playPauseFocus.requestFocus()
