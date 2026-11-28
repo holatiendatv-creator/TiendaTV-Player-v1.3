@@ -39,6 +39,8 @@ import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Pause
@@ -102,6 +104,9 @@ import com.tiendatv.player.data.local.UserSettings
 import com.tiendatv.player.ui.components.tvFocusable
 import com.tiendatv.player.ui.i18n.AppStrings
 import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -774,25 +779,61 @@ fun PlayerScreen(
                     )
                     .padding(24.dp)
             ) {
-                // Top Bar: Back + Title + Live/HD Badge
+                // Top-Right: Clean Date & Time Clock (+ HD/4K badge if available)
+                val clockText = remember(lastInteractionMs, controlsVisible) {
+                    SimpleDateFormat("EEE, MMM d, h:mm a", Locale.getDefault()).format(Date())
+                }
                 Row(
                     modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                        .align(Alignment.TopEnd)
+                        .padding(top = 4.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    PlayerIconButton(
-                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = strings.back,
-                        onClick = onClose
+                    if (state.videoInfoBadge.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(0x38FFFFFF))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = state.videoInfoBadge,
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    Text(
+                        text = clockText,
+                        color = Color(0xE6FFFFFF),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Column(modifier = Modifier.weight(1f)) {
+                }
+
+                // Bottom Cinema Controls Layout:
+                // 1. Title & Subtitle directly above full-width progress bar
+                // 2. Full-width orange progress scrubber
+                // 3. 3-zone row: [Timecode / Live]  ---  [Prev | Rew | Play/Pause | Fwd | Next]  ---  [Start Over]
+                // 4. Centered chevron (D-pad Down -> Audio / Subtitles / Aspect drawer)
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 6.dp)
+                    ) {
                         Text(
                             text = request.title,
                             color = Color.White,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -807,56 +848,7 @@ fun PlayerScreen(
                             )
                         }
                     }
-                    if (request.isLive) {
-                        if (liveChannels.isNotEmpty()) {
-                            PlayerActionPill(
-                                label = strings.channelsHeader,
-                                icon = Icons.Rounded.LiveTv,
-                                onClick = {
-                                    controlsVisible = false
-                                    showChannelOverlay = true
-                                }
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFFEF4444))
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = strings.liveBadge,
-                                color = Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                    }
-                    if (state.videoInfoBadge.isNotBlank()) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0x44FFFFFF))
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = state.videoInfoBadge,
-                                color = Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                }
 
-                // Bottom Controls: D-pad Focusable Seekbar (VOD) + Transport + Audio/Subtitles/Aspect
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                ) {
                     if (!request.isLive && state.durationMs > 0L) {
                         TvTimelineScrubber(
                             positionMs = state.currentPositionMs,
@@ -867,11 +859,20 @@ fun PlayerScreen(
                                 controller.seekTo(targetMs)
                             }
                         )
+                        Spacer(modifier = Modifier.height(6.dp))
+                    } else if (request.isLive) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(Color(0xFFFF5A1F))
+                        )
                         Spacer(modifier = Modifier.height(10.dp))
                     }
 
-                    // Centered Playback Controls (TiviMate style)
-                    Row(
+                    // 3-Zone Transport Row: Left Timecode | Center 5-Button Transport | Right Start Over
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .onKeyEvent { event ->
@@ -882,86 +883,137 @@ fun PlayerScreen(
                                 } else {
                                     false
                                 }
-                            },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally)
-                    ) {
-                        if (request.isLive && hasPrevChannel) {
-                            PlayerIconButton(
-                                icon = Icons.Rounded.SkipPrevious,
-                                contentDescription = strings.prevChannel,
-                                onClick = {
-                                    pokeControls()
-                                    onPrevChannel()
-                                }
-                            )
-                        } else if (!request.isLive && hasPrevEpisode) {
-                            PlayerIconButton(
-                                icon = Icons.Rounded.SkipPrevious,
-                                contentDescription = strings.prevEpisode,
-                                onClick = {
-                                    pokeControls()
-                                    onPrevEpisode()
-                                }
-                            )
-                        }
-                        if (!request.isLive) {
-                            PlayerIconButton(
-                                icon = Icons.Rounded.RestartAlt,
-                                contentDescription = strings.startOver,
-                                onClick = {
-                                    pokeControls()
-                                    controller.seekTo(0L)
-                                    if (!state.isPlaying) controller.togglePlayPause()
-                                }
-                            )
-                            PlayerIconButton(
-                                icon = Icons.Rounded.Replay10,
-                                contentDescription = "-10s",
-                                onClick = {
-                                    pokeControls()
-                                    controller.seekBy(-10_000L)
-                                }
-                            )
-                        }
-                        PlayerIconButton(
-                            icon = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = strings.playPause,
-                            modifier = Modifier.focusRequester(playPauseFocus),
-                            emphasized = true,
-                            onClick = {
-                                pokeControls()
-                                controller.togglePlayPause()
                             }
-                        )
-                        if (!request.isLive) {
-                            PlayerIconButton(
-                                icon = Icons.Rounded.Forward10,
-                                contentDescription = "+10s",
-                                onClick = {
-                                    pokeControls()
-                                    controller.seekBy(10_000L)
+                    ) {
+                        // Far Left: Timecode (VOD) or LIVE Badge + Channels (Live TV)
+                        Row(
+                            modifier = Modifier.align(Alignment.CenterStart),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (!request.isLive && state.durationMs > 0L) {
+                                Text(
+                                    text = "${formatDuration(state.currentPositionMs)} / ${formatDuration(state.durationMs)}",
+                                    color = Color(0xE6FFFFFF),
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            } else if (request.isLive) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color(0xFFEF4444))
+                                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = strings.liveBadge,
+                                        color = Color.White,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
-                            )
+                                if (liveChannels.isNotEmpty()) {
+                                    PlayerActionPill(
+                                        label = strings.channelsHeader,
+                                        icon = Icons.Rounded.LiveTv,
+                                        onClick = {
+                                            controlsVisible = false
+                                            showChannelOverlay = true
+                                        }
+                                    )
+                                }
+                            }
                         }
-                        if (request.isLive && hasNextChannel) {
+
+                        // Dead Center: [Prev] [Rew] [Play/Pause] [Fwd] [Next]
+                        Row(
+                            modifier = Modifier.align(Alignment.Center),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            if (request.isLive && hasPrevChannel) {
+                                PlayerIconButton(
+                                    icon = Icons.Rounded.SkipPrevious,
+                                    contentDescription = strings.prevChannel,
+                                    onClick = {
+                                        pokeControls()
+                                        onPrevChannel()
+                                    }
+                                )
+                            } else if (!request.isLive && hasPrevEpisode) {
+                                PlayerIconButton(
+                                    icon = Icons.Rounded.SkipPrevious,
+                                    contentDescription = strings.prevEpisode,
+                                    onClick = {
+                                        pokeControls()
+                                        onPrevEpisode()
+                                    }
+                                )
+                            }
+                            if (!request.isLive) {
+                                PlayerIconButton(
+                                    icon = Icons.Rounded.FastRewind,
+                                    contentDescription = "-10s",
+                                    onClick = {
+                                        pokeControls()
+                                        controller.seekBy(-10_000L)
+                                    }
+                                )
+                            }
                             PlayerIconButton(
-                                icon = Icons.Rounded.SkipNext,
-                                contentDescription = strings.nextChannel,
+                                icon = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = strings.playPause,
+                                modifier = Modifier.focusRequester(playPauseFocus),
+                                emphasized = true,
                                 onClick = {
                                     pokeControls()
-                                    onNextChannel()
+                                    controller.togglePlayPause()
                                 }
                             )
-                        } else if (!request.isLive && hasNextEpisode) {
-                            PlayerIconButton(
-                                icon = Icons.Rounded.SkipNext,
-                                contentDescription = strings.nextEpisode,
-                                onClick = {
-                                    pokeControls()
-                                    onNextEpisode()
-                                }
-                            )
+                            if (!request.isLive) {
+                                PlayerIconButton(
+                                    icon = Icons.Rounded.FastForward,
+                                    contentDescription = "+10s",
+                                    onClick = {
+                                        pokeControls()
+                                        controller.seekBy(10_000L)
+                                    }
+                                )
+                            }
+                            if (request.isLive && hasNextChannel) {
+                                PlayerIconButton(
+                                    icon = Icons.Rounded.SkipNext,
+                                    contentDescription = strings.nextChannel,
+                                    onClick = {
+                                        pokeControls()
+                                        onNextChannel()
+                                    }
+                                )
+                            } else if (!request.isLive && hasNextEpisode) {
+                                PlayerIconButton(
+                                    icon = Icons.Rounded.SkipNext,
+                                    contentDescription = strings.nextEpisode,
+                                    onClick = {
+                                        pokeControls()
+                                        onNextEpisode()
+                                    }
+                                )
+                            }
+                        }
+
+                        // Far Right: Start Over (Restart from 0:00) for VOD
+                        if (!request.isLive) {
+                            Box(modifier = Modifier.align(Alignment.CenterEnd)) {
+                                PlayerIconButton(
+                                    icon = Icons.Rounded.RestartAlt,
+                                    contentDescription = strings.startOver,
+                                    onClick = {
+                                        pokeControls()
+                                        controller.seekTo(0L)
+                                        if (!state.isPlaying) controller.togglePlayPause()
+                                    }
+                                )
+                            }
                         }
                     }
 
@@ -1235,29 +1287,16 @@ private fun TvTimelineScrubber(
                 .padding(horizontal = 10.dp, vertical = barPadding),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = formatDuration(positionMs),
-                color = Color.White,
-                fontSize = 12.sp,
-                fontWeight = if (isBarFocused) FontWeight.Bold else FontWeight.Normal
-            )
             Slider(
                 value = positionMs.toFloat().coerceIn(0f, durationMs.toFloat().coerceAtLeast(1f)),
                 onValueChange = { onSeekTo(it.toLong()) },
                 valueRange = 0f..durationMs.toFloat().coerceAtLeast(1f),
                 colors = SliderDefaults.colors(
-                    thumbColor = Color(0xFFFF5A1F),
+                    thumbColor = Color.White,
                     activeTrackColor = Color(0xFFFF5A1F),
                     inactiveTrackColor = Color(0x55FFFFFF)
                 ),
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 12.dp)
-            )
-            Text(
-                text = formatDuration(durationMs),
-                color = Color(0xCCFFFFFF),
-                fontSize = 12.sp
+                modifier = Modifier.fillMaxWidth()
             )
         }
     }
