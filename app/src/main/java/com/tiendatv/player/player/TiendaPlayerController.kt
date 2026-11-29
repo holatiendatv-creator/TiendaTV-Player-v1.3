@@ -9,9 +9,19 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import android.net.Uri
+import androidx.media3.common.Format
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.TransferListener
+import androidx.media3.exoplayer.DecoderReuseEvaluation
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.source.LoadEventInfo
+import androidx.media3.exoplayer.source.MediaLoadData
+import java.io.IOException
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.TsExtractor
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -89,6 +99,96 @@ class TiendaPlayerController(
     @Volatile
     private var hudVisible = true
 
+    // Forensic rolling throughput & stall tracking
+    private var hasReachedReadyOnce = false
+    private var stallStartedAtMs = 0L
+    private var bytesWindowCount = 0L
+    private var bytesWindowStartMs = 0L
+    @Volatile
+    private var latestSpeedMbps = 0.0
+
+    private val transferListener = object : TransferListener {
+        override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+
+        override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+            if (!isNetwork) return
+            val host = dataSpec.uri.host.orEmpty()
+            if (host.isNotBlank()) StreamDiagnostics.updateHost(host)
+            bytesWindowStartMs = System.currentTimeMillis()
+            bytesWindowCount = 0L
+        }
+
+        override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) {
+            if (!isNetwork || bytesTransferred <= 0) return
+            bytesWindowCount += bytesTransferred
+            val now = System.currentTimeMillis()
+            val elapsed = now - bytesWindowStartMs
+            if (elapsed >= 1_000L) {
+                val mbps = (bytesWindowCount * 8.0) / (elapsed * 1000.0)
+                latestSpeedMbps = mbps
+                StreamDiagnostics.updateSpeed(mbps)
+                bytesWindowStartMs = now
+                bytesWindowCount = 0L
+            }
+        }
+
+        override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+    }
+
+    private val analyticsListener = object : AnalyticsListener {
+        override fun onVideoInputFormatChanged(
+            eventTime: AnalyticsListener.EventTime,
+            format: Format,
+            decoderReuseEvaluation: DecoderReuseEvaluation?
+        ) {
+            val mime = format.sampleMimeType?.substringAfter("/")?.uppercase(Locale.ROOT) ?: "?"
+            val fps = if (format.frameRate > 0f) " ${format.frameRate.toInt()}fps" else ""
+            val br = if (format.bitrate > 0) String.format(Locale.US, " %.1fMbps", format.bitrate / 1_000_000.0) else ""
+            StreamDiagnostics.updateVideoInfo("$mime ${format.width}x${format.height}$fps$br")
+        }
+
+        override fun onAudioInputFormatChanged(
+            eventTime: AnalyticsListener.EventTime,
+            format: Format,
+            decoderReuseEvaluation: DecoderReuseEvaluation?
+        ) {
+            val mime = format.sampleMimeType?.substringAfter("/")?.uppercase(Locale.ROOT) ?: "?"
+            val ch = if (format.channelCount > 0) " ${format.channelCount}ch" else ""
+            val sr = if (format.sampleRate > 0) " ${format.sampleRate / 1000}kHz" else ""
+            StreamDiagnostics.updateAudioInfo("$mime$ch$sr")
+        }
+
+        override fun onVideoDecoderInitialized(
+            eventTime: AnalyticsListener.EventTime,
+            decoderName: String,
+            initializedTimestampMs: Long,
+            initializationDurationMs: Long
+        ) {
+            StreamDiagnostics.updateDecoder(decoderName)
+        }
+
+        override fun onDroppedVideoFrames(
+            eventTime: AnalyticsListener.EventTime,
+            droppedFrames: Int,
+            elapsedMs: Long
+        ) {
+            StreamDiagnostics.addDroppedFrames(droppedFrames)
+        }
+
+        override fun onLoadError(
+            eventTime: AnalyticsListener.EventTime,
+            loadEventInfo: LoadEventInfo,
+            mediaLoadData: MediaLoadData,
+            error: IOException,
+            wasCanceled: Boolean
+        ) {
+            if (!wasCanceled) {
+                val msg = "${error.javaClass.simpleName}: ${error.message?.take(60).orEmpty()}"
+                StreamDiagnostics.recordLoadError(exoPlayer.currentPosition, msg)
+            }
+        }
+    }
+
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isReleased) return
@@ -100,8 +200,22 @@ class TiendaPlayerController(
             when (playbackState) {
                 Player.STATE_BUFFERING -> {
                     _uiState.update { it.copy(isBuffering = true) }
+                    if (hasReachedReadyOnce && stallStartedAtMs == 0L) {
+                        stallStartedAtMs = System.currentTimeMillis()
+                        val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                        val bufSec = ((exoPlayer.bufferedPosition - pos).coerceAtLeast(0L) / 1000L).toInt()
+                        StreamDiagnostics.recordStall(pos, bufSec, latestSpeedMbps)
+                    }
                 }
                 Player.STATE_READY -> {
+                    hasReachedReadyOnce = true
+                    if (stallStartedAtMs > 0L) {
+                        val stallMs = System.currentTimeMillis() - stallStartedAtMs
+                        stallStartedAtMs = 0L
+                        val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                        val bufSec = ((exoPlayer.bufferedPosition - pos).coerceAtLeast(0L) / 1000L).toInt()
+                        StreamDiagnostics.recordRecovered(pos, stallMs, bufSec, latestSpeedMbps)
+                    }
                     retryCount = 0
                     retryJob?.cancel()
                     _uiState.update {
@@ -223,6 +337,7 @@ class TiendaPlayerController(
             .setKeepPostFor302Redirects(true)
             .setConnectTimeoutMs(20_000)
             .setReadTimeoutMs(45_000)
+            .setTransferListener(transferListener)
 
         val extractorsFactory = DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
@@ -247,6 +362,7 @@ class TiendaPlayerController(
         exoPlayer.setHandleAudioBecomingNoisy(true)
         exoPlayer.playWhenReady = true
         exoPlayer.addListener(playerListener)
+        exoPlayer.addAnalyticsListener(analyticsListener)
         startPositionTicker()
     }
 
@@ -289,6 +405,11 @@ class TiendaPlayerController(
         currentRequest = request
         retryCount = 0
         appliedAutoAudioForCurrentItem = false
+        hasReachedReadyOnce = false
+        stallStartedAtMs = 0L
+        latestSpeedMbps = 0.0
+        val initHost = runCatching { Uri.parse(request.streamUrl).host.orEmpty() }.getOrDefault("")
+        StreamDiagnostics.startSession(request.title, request.isLive, bufferPreset.name, initHost)
         retryJob?.cancel()
 
         // Cleanly stop previous stream before loading the new one
@@ -551,6 +672,7 @@ class TiendaPlayerController(
         tickerJob?.cancel()
         try {
             exoPlayer.removeListener(playerListener)
+            exoPlayer.removeAnalyticsListener(analyticsListener)
             exoPlayer.playWhenReady = false
             exoPlayer.stop()
             exoPlayer.clearMediaItems()

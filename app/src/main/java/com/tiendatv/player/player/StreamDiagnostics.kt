@@ -1,0 +1,142 @@
+package com.tiendatv.player.player
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import java.util.Locale
+
+data class StreamDiagSnapshot(
+    val title: String = "",
+    val isLive: Boolean = false,
+    val bufferPreset: String = "",
+    val serverHost: String = "",
+    val videoInfo: String = "",
+    val audioInfo: String = "",
+    val decoderName: String = "",
+    val lastSpeedMbps: Double = 0.0,
+    val peakSpeedMbps: Double = 0.0,
+    val droppedFrames: Int = 0,
+    val stallCount: Int = 0,
+    val loadErrorCount: Int = 0,
+    val heapUsedMb: Int = 0,
+    val heapMaxMb: Int = 0,
+    val events: List<String> = emptyList()
+)
+
+/**
+ * Lightweight in-memory forensic stream diagnostics recorder (zero disk bloat, no credentials logged).
+ * Captures exact download Mbps, video/audio codecs, HW/SW decoder, buffer seconds at each stall,
+ * dropped frames, HTTP/TCP errors, and Firestick heap RAM usage.
+ */
+object StreamDiagnostics {
+    private val _snapshot = MutableStateFlow(StreamDiagSnapshot())
+    val snapshot: StateFlow<StreamDiagSnapshot> = _snapshot.asStateFlow()
+
+    @Synchronized
+    fun startSession(title: String, isLive: Boolean, bufferPreset: String, host: String) {
+        val rt = Runtime.getRuntime()
+        val usedMb = ((rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L)).toInt()
+        val maxMb = (rt.maxMemory() / (1024L * 1024L)).toInt()
+        _snapshot.value = StreamDiagSnapshot(
+            title = title,
+            isLive = isLive,
+            bufferPreset = bufferPreset,
+            serverHost = host,
+            heapUsedMb = usedMb,
+            heapMaxMb = maxMb,
+            events = listOf("[00:00] START (${if (isLive) "LIVE" else "VOD"} / $bufferPreset) host=$host")
+        )
+    }
+
+    @Synchronized
+    fun updateHost(host: String) {
+        if (host.isBlank()) return
+        val prev = _snapshot.value.serverHost
+        if (prev != host) {
+            _snapshot.update { it.copy(serverHost = host) }
+            addEvent(0L, "REDIRECT host=$host")
+        }
+    }
+
+    @Synchronized
+    fun updateVideoInfo(info: String) {
+        _snapshot.update { it.copy(videoInfo = info) }
+    }
+
+    @Synchronized
+    fun updateAudioInfo(info: String) {
+        _snapshot.update { it.copy(audioInfo = info) }
+    }
+
+    @Synchronized
+    fun updateDecoder(name: String) {
+        _snapshot.update { it.copy(decoderName = name) }
+    }
+
+    @Synchronized
+    fun updateSpeed(mbps: Double) {
+        _snapshot.update { cur ->
+            cur.copy(
+                lastSpeedMbps = mbps,
+                peakSpeedMbps = maxOf(cur.peakSpeedMbps, mbps)
+            )
+        }
+    }
+
+    @Synchronized
+    fun addDroppedFrames(count: Int) {
+        if (count <= 0) return
+        _snapshot.update { it.copy(droppedFrames = it.droppedFrames + count) }
+    }
+
+    @Synchronized
+    fun recordStall(positionMs: Long, bufferedSec: Int, speedMbps: Double) {
+        val rt = Runtime.getRuntime()
+        val usedMb = ((rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L)).toInt()
+        val maxMb = (rt.maxMemory() / (1024L * 1024L)).toInt()
+        val nextCount = _snapshot.value.stallCount + 1
+        val drop = _snapshot.value.droppedFrames
+        val spd = String.format(Locale.US, "%.1f", speedMbps)
+        _snapshot.update {
+            it.copy(
+                stallCount = nextCount,
+                heapUsedMb = usedMb,
+                heapMaxMb = maxMb
+            )
+        }
+        addEvent(
+            positionMs,
+            "STALL #$nextCount | buf=${bufferedSec}s | net=${spd}Mbps | drop=$drop | ram=${usedMb}/${maxMb}MB"
+        )
+    }
+
+    @Synchronized
+    fun recordRecovered(positionMs: Long, stallDurationMs: Long, bufferedSec: Int, speedMbps: Double) {
+        val durS = String.format(Locale.US, "%.1f", stallDurationMs / 1000.0)
+        val spd = String.format(Locale.US, "%.1f", speedMbps)
+        addEvent(positionMs, "RECOVERED (${durS}s) | buf=${bufferedSec}s | net=${spd}Mbps")
+    }
+
+    @Synchronized
+    fun recordLoadError(positionMs: Long, detail: String) {
+        _snapshot.update { it.copy(loadErrorCount = it.loadErrorCount + 1) }
+        addEvent(positionMs, "NET_ERR $detail")
+    }
+
+    @Synchronized
+    fun clear() {
+        _snapshot.value = StreamDiagSnapshot()
+    }
+
+    private fun addEvent(positionMs: Long, msg: String) {
+        val totalSec = (positionMs.coerceAtLeast(0L) / 1000L).toInt()
+        val mm = totalSec / 60
+        val ss = totalSec % 60
+        val stamp = String.format(Locale.US, "[%02d:%02d] %s", mm, ss, msg)
+        _snapshot.update { cur ->
+            val updated = (listOf(stamp) + cur.events).take(12)
+            cur.copy(events = updated)
+        }
+    }
+}

@@ -28,6 +28,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +51,7 @@ import com.tiendatv.player.data.local.AppLanguage
 import com.tiendatv.player.data.local.ProfileEntity
 import com.tiendatv.player.data.local.UserSettings
 import com.tiendatv.player.player.BufferPreset
+import com.tiendatv.player.player.StreamDiagnostics
 import com.tiendatv.player.player.VideoAspectMode
 import com.tiendatv.player.ui.components.GlassCard
 import com.tiendatv.player.ui.components.GlassPillButton
@@ -61,6 +63,7 @@ import com.tiendatv.player.ui.theme.LocalTiendaColors
 import com.tiendatv.player.update.AppUpdater
 import com.tiendatv.player.update.UpdateState
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 @Composable
 fun SettingsScreen(
@@ -391,6 +394,85 @@ fun SettingsScreen(
                                 primary = settings.defaultAspectMode == VideoAspectMode.FIXED_WIDTH,
                                 onClick = { onSelectAspectMode(VideoAspectMode.FIXED_WIDTH) }
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Stream Diagnostics (Forensic snapshot of last playback session)
+        item {
+            val diag by StreamDiagnostics.snapshot.collectAsState()
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SectionHeader(title = strings.diagnosticsSection)
+                        if (diag.title.isNotBlank()) {
+                            GlassPillButton(
+                                text = strings.clearLog,
+                                horizontalPadding = 12.dp,
+                                verticalPadding = 6.dp,
+                                onClick = { StreamDiagnostics.clear() }
+                            )
+                        }
+                    }
+
+                    if (diag.title.isBlank()) {
+                        Text(
+                            text = strings.diagnosticsEmpty,
+                            color = c.textSecondary,
+                            fontSize = 13.sp
+                        )
+                    } else {
+                        val lastSpd = String.format(Locale.US, "%.1f", diag.lastSpeedMbps)
+                        val peakSpd = String.format(Locale.US, "%.1f", diag.peakSpeedMbps)
+                        Text(
+                            text = "${diag.title}  |  Host: ${diag.serverHost.ifBlank { "-" }}  |  Buffer: ${diag.bufferPreset}",
+                            color = c.textPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Video: ${diag.videoInfo.ifBlank { "-" }}  |  Audio: ${diag.audioInfo.ifBlank { "-" }}",
+                            color = c.textSecondary,
+                            fontSize = 12.5.sp
+                        )
+                        Text(
+                            text = "Decoder: ${diag.decoderName.ifBlank { "-" }}  |  RAM: ${diag.heapUsedMb}/${diag.heapMaxMb} MB",
+                            color = c.textSecondary,
+                            fontSize = 12.5.sp
+                        )
+                        Text(
+                            text = "Speed: ${lastSpd} Mbps (peak ${peakSpd} Mbps)  |  Stalls: ${diag.stallCount}  |  Net Errors: ${diag.loadErrorCount}  |  Dropped: ${diag.droppedFrames}",
+                            color = c.accent,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (diag.events.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(c.glassSurface)
+                                    .border(1.dp, c.glassBorder, RoundedCornerShape(10.dp))
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                diag.events.take(8).forEach { line ->
+                                    Text(
+                                        text = line,
+                                        color = c.textPrimary.copy(alpha = 0.9f),
+                                        fontSize = 11.5.sp
+                                    )
+                                }
+                            }
                         }
                     }
                 }

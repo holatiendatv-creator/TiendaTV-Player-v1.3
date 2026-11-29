@@ -136,6 +136,9 @@ data class AppStrings(
     val cancel: String,
     val clearWatchHistory: String,
     val profilesSection: String,
+    val diagnosticsSection: String,
+    val diagnosticsEmpty: String,
+    val clearLog: String,
 
     // Player HUD
     val buffering: String,
@@ -284,6 +287,9 @@ val StringsEs = AppStrings(
     cancel = "Cancelar",
     clearWatchHistory = "Borrar historial de reproducción",
     profilesSection = "Perfiles y listas",
+    diagnosticsSection = "Diagnóstico de streaming (última sesión)",
+    diagnosticsEmpty = "Reproduce un episodio o canal para registrar velocidad, búfer, códec y errores.",
+    clearLog = "Limpiar registro",
 
     buffering = "Cargando transmisión...",
     reconnecting = "Reconectando",
@@ -431,6 +437,9 @@ val StringsEn = AppStrings(
     cancel = "Cancel",
     clearWatchHistory = "Clear Watch History",
     profilesSection = "Profiles & Playlists",
+    diagnosticsSection = "Stream Diagnostics (Last Session)",
+    diagnosticsEmpty = "Play a show, movie, or channel to record live speed, buffer, codec, and stall details.",
+    clearLog = "Clear Log",
 
     buffering = "Buffering stream...",
     reconnecting = "Reconnecting",
