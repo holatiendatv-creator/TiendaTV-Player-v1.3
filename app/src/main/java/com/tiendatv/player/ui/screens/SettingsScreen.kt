@@ -50,6 +50,7 @@ import com.tiendatv.player.data.local.AppLanguage
 import com.tiendatv.player.data.local.ProfileEntity
 import com.tiendatv.player.data.local.UserSettings
 import com.tiendatv.player.player.BufferPreset
+import com.tiendatv.player.player.PlayerEngineType
 import com.tiendatv.player.player.VideoAspectMode
 import com.tiendatv.player.ui.components.GlassCard
 import com.tiendatv.player.ui.components.GlassPillButton
@@ -69,6 +70,7 @@ fun SettingsScreen(
     strings: AppStrings,
     onToggleDarkCinema: (Boolean) -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
+    onSelectPlayerEngine: (PlayerEngineType) -> Unit = {},
     onSelectBuffer: (BufferPreset) -> Unit,
     onToggleSoftwareDecoder: (Boolean) -> Unit,
     onSelectAspectMode: (VideoAspectMode) -> Unit,
@@ -324,6 +326,27 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     SectionHeader(title = strings.playbackSection)
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = strings.playerEngineLabel,
+                            color = c.textPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            GlassPillButton(
+                                text = strings.engineVlc,
+                                primary = settings.playerEngine == PlayerEngineType.VLC,
+                                onClick = { onSelectPlayerEngine(PlayerEngineType.VLC) }
+                            )
+                            GlassPillButton(
+                                text = strings.engineExo,
+                                primary = settings.playerEngine == PlayerEngineType.EXOPLAYER,
+                                onClick = { onSelectPlayerEngine(PlayerEngineType.EXOPLAYER) }
+                            )
+                        }
+                    }
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(

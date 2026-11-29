@@ -11,17 +11,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.database.StandaloneDatabaseProvider
-import androidx.media3.datasource.DataSource
-import androidx.media3.datasource.cache.CacheDataSource
-import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
-import androidx.media3.datasource.cache.SimpleCache
-import androidx.media3.datasource.okhttp.OkHttpDataSource
-import okhttp3.ConnectionPool
-import okhttp3.OkHttpClient
-import okhttp3.Protocol
-import java.io.File
-import java.util.concurrent.TimeUnit
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.TsExtractor
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -63,40 +53,10 @@ class TiendaPlayerController(
     initialAspectMode: VideoAspectMode,
     private val isLiveMode: Boolean = false,
     private val onProgressPersist: (positionMs: Long, durationMs: Long) -> Unit
-) {
+) : VideoPlayerEngine {
     companion object {
-        private const val VOD_DISK_CACHE_BYTES = 100L * 1024L * 1024L
-
         @Volatile
         private var activeController: TiendaPlayerController? = null
-
-        @Volatile
-        private var vodCache: SimpleCache? = null
-
-        private val streamOkHttpClient: OkHttpClient by lazy {
-            OkHttpClient.Builder()
-                .protocols(listOf(Protocol.HTTP_1_1))
-                .followRedirects(true)
-                .followSslRedirects(true)
-                .retryOnConnectionFailure(true)
-                .connectTimeout(20, TimeUnit.SECONDS)
-                .readTimeout(45, TimeUnit.SECONDS)
-                .connectionPool(ConnectionPool(5, 60, TimeUnit.SECONDS))
-                .build()
-        }
-
-        @Synchronized
-        private fun getOrCreateVodCache(context: Context): SimpleCache? {
-            vodCache?.let { return it }
-            return runCatching {
-                val appCtx = context.applicationContext
-                val dir = File(appCtx.cacheDir, "tiendatv_vod_cache")
-                if (!dir.exists()) dir.mkdirs()
-                val evictor = LeastRecentlyUsedCacheEvictor(VOD_DISK_CACHE_BYTES)
-                val dbProvider = StandaloneDatabaseProvider(appCtx)
-                SimpleCache(dir, evictor, dbProvider).also { vodCache = it }
-            }.getOrNull()
-        }
 
         @Synchronized
         fun releaseAnyActive() {
@@ -111,7 +71,7 @@ class TiendaPlayerController(
             maxReconnectAttempts = AppConfig.MAX_PLAYER_RETRIES
         )
     )
-    val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
+    override val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
     private val trackSelector = DefaultTrackSelector(context)
     val exoPlayer: ExoPlayer
@@ -250,8 +210,8 @@ class TiendaPlayerController(
                 .build()
         }
 
-        // Modern OkHttp 4.12 (HTTP/1.1 + cross-protocol redirects + keep-alive) replaces legacy FireOS HttpURLConnection
-        val httpDataSourceFactory = OkHttpDataSource.Factory(streamOkHttpClient)
+        // Native HttpURLConnection DataSource (matches TiviMate): direct RAM streaming, zero Firestick flash I/O overhead
+        val dataSourceFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(AppConfig.STREAM_USER_AGENT)
             .setDefaultRequestProperties(
                 mapOf(
@@ -259,21 +219,10 @@ class TiendaPlayerController(
                     "Accept" to "*/*"
                 )
             )
-
-        // Wrap VOD streams with a 100 MB rotating temporary disk cache (0 MB added to APK; auto-evicts oldest chunks)
-        val dataSourceFactory: DataSource.Factory = if (!isLiveMode) {
-            val cache = getOrCreateVodCache(context)
-            if (cache != null) {
-                CacheDataSource.Factory()
-                    .setCache(cache)
-                    .setUpstreamDataSourceFactory(httpDataSourceFactory)
-                    .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-            } else {
-                httpDataSourceFactory
-            }
-        } else {
-            httpDataSourceFactory
-        }
+            .setAllowCrossProtocolRedirects(true)
+            .setKeepPostFor302Redirects(true)
+            .setConnectTimeoutMs(20_000)
+            .setReadTimeoutMs(45_000)
 
         val extractorsFactory = DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
@@ -335,7 +284,7 @@ class TiendaPlayerController(
         }
     }
 
-    fun play(request: PlaybackRequest) {
+    override fun play(request: PlaybackRequest) {
         if (isReleased) return
         currentRequest = request
         retryCount = 0
@@ -371,7 +320,7 @@ class TiendaPlayerController(
         exoPlayer.playWhenReady = true
     }
 
-    fun pauseForBackground() {
+    override fun pauseForBackground() {
         if (isReleased) return
         retryJob?.cancel()
         if (exoPlayer.isPlaying) {
@@ -380,7 +329,7 @@ class TiendaPlayerController(
         }
     }
 
-    fun retryManual() {
+    override fun retryManual() {
         if (isReleased) return
         val req = currentRequest ?: return
         val resumeAt = if (req.isLive) 0L else exoPlayer.currentPosition.coerceAtLeast(req.resumePositionMs)
@@ -429,7 +378,7 @@ class TiendaPlayerController(
         }
     }
 
-    fun togglePlayPause() {
+    override fun togglePlayPause() {
         if (isReleased) return
         if (exoPlayer.isPlaying) {
             exoPlayer.pause()
@@ -439,7 +388,7 @@ class TiendaPlayerController(
         }
     }
 
-    fun seekBy(deltaMs: Long) {
+    override fun seekBy(deltaMs: Long) {
         if (isReleased || currentRequest?.isLive == true) return
         val duration = exoPlayer.duration.coerceAtLeast(0L)
         val target = (exoPlayer.currentPosition + deltaMs).coerceIn(0L, duration.coerceAtLeast(1L))
@@ -447,7 +396,7 @@ class TiendaPlayerController(
         _uiState.update { it.copy(currentPositionMs = target) }
     }
 
-    fun seekTo(positionMs: Long) {
+    override fun seekTo(positionMs: Long) {
         if (isReleased || currentRequest?.isLive == true) return
         val duration = exoPlayer.duration.coerceAtLeast(0L)
         val target = positionMs.coerceIn(0L, duration.coerceAtLeast(1L))
@@ -455,13 +404,13 @@ class TiendaPlayerController(
         _uiState.update { it.copy(currentPositionMs = target) }
     }
 
-    fun cycleAspectMode(): VideoAspectMode {
+    override fun cycleAspectMode(): VideoAspectMode {
         val next = _uiState.value.aspectMode.next()
         _uiState.update { it.copy(aspectMode = next) }
         return next
     }
 
-    fun selectAudioTrack(option: TrackOption) {
+    override fun selectAudioTrack(option: TrackOption) {
         if (isReleased) return
         val group = option.trackGroup ?: return
         val wasPlaying = exoPlayer.isPlaying
@@ -478,7 +427,7 @@ class TiendaPlayerController(
         refreshTracks(exoPlayer.currentTracks)
     }
 
-    fun selectSubtitleTrack(option: TrackOption?) {
+    override fun selectSubtitleTrack(option: TrackOption?) {
         if (isReleased) return
         if (option == null || option.trackGroup == null) {
             exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
@@ -555,7 +504,7 @@ class TiendaPlayerController(
         }
     }
 
-    fun setHudVisible(visible: Boolean) {
+    override fun setHudVisible(visible: Boolean) {
         hudVisible = visible
         if (visible && !isReleased) {
             val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
@@ -586,14 +535,14 @@ class TiendaPlayerController(
         }
     }
 
-    fun persistProgressNow() {
+    override fun persistProgressNow() {
         if (isReleased) return
         val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
         val dur = exoPlayer.duration.coerceAtLeast(0L)
         onProgressPersist(pos, dur)
     }
 
-    fun release() {
+    override fun release() {
         if (isReleased) return
         persistProgressNow()
         isReleased = true

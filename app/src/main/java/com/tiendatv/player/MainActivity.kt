@@ -394,6 +394,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         strings = strings,
                                                         onToggleDarkCinema = { viewModel.setDarkCinemaMode(it) },
                                                         onSelectLanguage = { viewModel.setLanguage(it) },
+                                                        onSelectPlayerEngine = { viewModel.setPlayerEngine(it) },
                                                         onSelectBuffer = { viewModel.setBufferPreset(it) },
                                                         onToggleSoftwareDecoder = { viewModel.setSoftwareDecoder(it) },
                                                         onSelectAspectMode = { viewModel.setDefaultAspectMode(it) },

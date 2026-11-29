@@ -23,7 +23,6 @@ class TiendaTvApp : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
-        runCatching { cacheDir.resolve("tiendatv_vod_cache").deleteRecursively() }
         database = TiendaTvDatabase.getInstance(this)
         settingsStore = SettingsDataStore(this)
         repository = CatalogRepository(database)

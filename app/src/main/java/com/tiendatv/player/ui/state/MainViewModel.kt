@@ -21,7 +21,9 @@ import com.tiendatv.player.data.repository.SortMode
 import com.tiendatv.player.data.repository.SyncProgress
 import com.tiendatv.player.player.BufferPreset
 import com.tiendatv.player.player.PlaybackRequest
+import com.tiendatv.player.player.PlayerEngineType
 import com.tiendatv.player.player.TiendaPlayerController
+import com.tiendatv.player.player.VlcPlayerController
 import com.tiendatv.player.player.VideoAspectMode
 import com.tiendatv.player.ui.components.NavTab
 import kotlinx.coroutines.Job
@@ -223,7 +225,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openAddProfileModal(show: Boolean) {
-        if (show) TiendaPlayerController.releaseAnyActive()
+        if (show) TiendaPlayerController.releaseAnyActive(); VlcPlayerController.releaseAnyActive()
         _state.update { it.copy(showAddProfileModal = show, activePlayback = if (show) null else it.activePlayback, loginError = null) }
     }
 
@@ -268,7 +270,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun switchProfile(profile: ProfileEntity) {
-        TiendaPlayerController.releaseAnyActive()
+        TiendaPlayerController.releaseAnyActive(); VlcPlayerController.releaseAnyActive()
         viewModelScope.launch {
             repo.switchProfile(profile.id)
             _state.update { it.copy(showAddProfileModal = false, activePlayback = null, selectedTab = NavTab.HOME) }
@@ -276,7 +278,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteProfile(profile: ProfileEntity) {
-        TiendaPlayerController.releaseAnyActive()
+        TiendaPlayerController.releaseAnyActive(); VlcPlayerController.releaseAnyActive()
         viewModelScope.launch {
             repo.deleteProfile(profile.id)
             _state.update { it.copy(activePlayback = null) }
@@ -618,7 +620,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun closePlayer() {
-        TiendaPlayerController.releaseAnyActive()
+        TiendaPlayerController.releaseAnyActive(); VlcPlayerController.releaseAnyActive()
         _state.update { it.copy(activePlayback = null) }
         val profile = _state.value.activeProfile
         val series = _state.value.activeSeries
@@ -642,6 +644,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // Settings mutators
     fun setDarkCinemaMode(enabled: Boolean) = viewModelScope.launch { settingsStore.setDarkCinemaMode(enabled) }
     fun setLanguage(lang: AppLanguage) = viewModelScope.launch { settingsStore.setLanguage(lang) }
+    fun setPlayerEngine(engine: PlayerEngineType) = viewModelScope.launch { settingsStore.setPlayerEngine(engine) }
     fun setBufferPreset(preset: BufferPreset) = viewModelScope.launch { settingsStore.setBufferPreset(preset) }
     fun setSoftwareDecoder(prefer: Boolean) = viewModelScope.launch { settingsStore.setPreferSoftwareDecoder(prefer) }
     fun setDefaultAspectMode(mode: VideoAspectMode) = viewModelScope.launch { settingsStore.setDefaultAspectMode(mode) }

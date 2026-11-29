@@ -4,6 +4,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.TrackGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
+import kotlinx.coroutines.flow.StateFlow
 
 enum class BufferPreset(
     val minBufferMs: Int,
@@ -79,14 +80,41 @@ data class PlaybackRequest(
     val isLive: Boolean = false
 )
 
+enum class PlayerEngineType {
+    VLC,
+    EXOPLAYER;
+
+    companion object {
+        fun fromName(name: String?): PlayerEngineType =
+            entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: VLC
+    }
+}
+
 data class TrackOption(
     val id: String,
     val label: String,
     val language: String,
     val isSelected: Boolean,
     val trackGroup: TrackGroup?,
-    val trackIndex: Int
+    val trackIndex: Int,
+    val vlcTrackId: Int = -1
 )
+
+interface VideoPlayerEngine {
+    val uiState: StateFlow<PlayerUiState>
+    fun play(request: PlaybackRequest)
+    fun pauseForBackground()
+    fun retryManual()
+    fun togglePlayPause()
+    fun seekBy(deltaMs: Long)
+    fun seekTo(positionMs: Long)
+    fun cycleAspectMode(): VideoAspectMode
+    fun selectAudioTrack(option: TrackOption)
+    fun selectSubtitleTrack(option: TrackOption?)
+    fun setHudVisible(visible: Boolean)
+    fun persistProgressNow()
+    fun release()
+}
 
 data class PlayerUiState(
     val isPlaying: Boolean = false,

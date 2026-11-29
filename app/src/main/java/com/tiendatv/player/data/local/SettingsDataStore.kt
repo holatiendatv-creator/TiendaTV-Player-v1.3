@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.tiendatv.player.player.BufferPreset
+import com.tiendatv.player.player.PlayerEngineType
 import com.tiendatv.player.player.VideoAspectMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -27,6 +28,7 @@ enum class AppLanguage(val code: String) {
 data class UserSettings(
     val darkCinemaMode: Boolean = true,
     val language: AppLanguage = AppLanguage.ES,
+    val playerEngine: PlayerEngineType = PlayerEngineType.VLC,
     val bufferPreset: BufferPreset = BufferPreset.BALANCED,
     val preferSoftwareDecoder: Boolean = false,
     val defaultAspectMode: VideoAspectMode = VideoAspectMode.FIT,
@@ -39,6 +41,7 @@ class SettingsDataStore(private val context: Context) {
     private object Keys {
         val DARK_CINEMA_MODE = booleanPreferencesKey("dark_cinema_mode")
         val LANGUAGE = stringPreferencesKey("language")
+        val PLAYER_ENGINE = stringPreferencesKey("player_engine")
         val BUFFER_PRESET = stringPreferencesKey("buffer_preset")
         val PREFER_SOFTWARE_DECODER = booleanPreferencesKey("prefer_software_decoder")
         val DEFAULT_ASPECT_MODE = stringPreferencesKey("default_aspect_mode")
@@ -50,6 +53,7 @@ class SettingsDataStore(private val context: Context) {
         UserSettings(
             darkCinemaMode = prefs[Keys.DARK_CINEMA_MODE] ?: true,
             language = AppLanguage.fromCode(prefs[Keys.LANGUAGE]),
+            playerEngine = PlayerEngineType.fromName(prefs[Keys.PLAYER_ENGINE]),
             bufferPreset = BufferPreset.fromName(prefs[Keys.BUFFER_PRESET]),
             preferSoftwareDecoder = prefs[Keys.PREFER_SOFTWARE_DECODER] ?: false,
             defaultAspectMode = VideoAspectMode.fromName(prefs[Keys.DEFAULT_ASPECT_MODE]),
@@ -64,6 +68,10 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setLanguage(language: AppLanguage) {
         context.tiendaDataStore.edit { it[Keys.LANGUAGE] = language.code }
+    }
+
+    suspend fun setPlayerEngine(engine: PlayerEngineType) {
+        context.tiendaDataStore.edit { it[Keys.PLAYER_ENGINE] = engine.name }
     }
 
     suspend fun setBufferPreset(preset: BufferPreset) {
