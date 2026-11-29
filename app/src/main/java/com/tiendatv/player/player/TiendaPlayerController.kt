@@ -11,7 +11,17 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import okhttp3.ConnectionPool
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import java.io.File
+import java.util.concurrent.TimeUnit
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.TsExtractor
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -55,8 +65,38 @@ class TiendaPlayerController(
     private val onProgressPersist: (positionMs: Long, durationMs: Long) -> Unit
 ) {
     companion object {
+        private const val VOD_DISK_CACHE_BYTES = 100L * 1024L * 1024L
+
         @Volatile
         private var activeController: TiendaPlayerController? = null
+
+        @Volatile
+        private var vodCache: SimpleCache? = null
+
+        private val streamOkHttpClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .protocols(listOf(Protocol.HTTP_1_1))
+                .followRedirects(true)
+                .followSslRedirects(true)
+                .retryOnConnectionFailure(true)
+                .connectTimeout(20, TimeUnit.SECONDS)
+                .readTimeout(45, TimeUnit.SECONDS)
+                .connectionPool(ConnectionPool(5, 60, TimeUnit.SECONDS))
+                .build()
+        }
+
+        @Synchronized
+        private fun getOrCreateVodCache(context: Context): SimpleCache? {
+            vodCache?.let { return it }
+            return runCatching {
+                val appCtx = context.applicationContext
+                val dir = File(appCtx.cacheDir, "tiendatv_vod_cache")
+                if (!dir.exists()) dir.mkdirs()
+                val evictor = LeastRecentlyUsedCacheEvictor(VOD_DISK_CACHE_BYTES)
+                val dbProvider = StandaloneDatabaseProvider(appCtx)
+                SimpleCache(dir, evictor, dbProvider).also { vodCache = it }
+            }.getOrNull()
+        }
 
         @Synchronized
         fun releaseAnyActive() {
@@ -210,8 +250,8 @@ class TiendaPlayerController(
                 .build()
         }
 
-        // Native HttpURLConnection DataSource (matches TiviMate): generous timeouts + silent retries on Xtream CDN hiccups
-        val dataSourceFactory = DefaultHttpDataSource.Factory()
+        // Modern OkHttp 4.12 (HTTP/1.1 + cross-protocol redirects + keep-alive) replaces legacy FireOS HttpURLConnection
+        val httpDataSourceFactory = OkHttpDataSource.Factory(streamOkHttpClient)
             .setUserAgent(AppConfig.STREAM_USER_AGENT)
             .setDefaultRequestProperties(
                 mapOf(
@@ -219,10 +259,21 @@ class TiendaPlayerController(
                     "Accept" to "*/*"
                 )
             )
-            .setAllowCrossProtocolRedirects(true)
-            .setKeepPostFor302Redirects(true)
-            .setConnectTimeoutMs(20_000)
-            .setReadTimeoutMs(45_000)
+
+        // Wrap VOD streams with a 100 MB rotating temporary disk cache (0 MB added to APK; auto-evicts oldest chunks)
+        val dataSourceFactory: DataSource.Factory = if (!isLiveMode) {
+            val cache = getOrCreateVodCache(context)
+            if (cache != null) {
+                CacheDataSource.Factory()
+                    .setCache(cache)
+                    .setUpstreamDataSourceFactory(httpDataSourceFactory)
+                    .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+            } else {
+                httpDataSourceFactory
+            }
+        } else {
+            httpDataSourceFactory
+        }
 
         val extractorsFactory = DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
