@@ -13,19 +13,14 @@ android {
         applicationId = "com.tiendatv.player"
         minSdk = 21
         targetSdk = 35
-        versionCode = 43
-        versionName = "2.26.0"
+        versionCode = 44
+        versionName = "2.27.0"
 
         // Pre-configured default Xtream Codes server URL (editable here or in AppConfig.kt)
         buildConfigField("String", "DEFAULT_XTREAM_SERVER", "\"http://tiendalatinatv.com\"")
 
         vectorDrawables {
             useSupportLibrary = true
-        }
-
-        // ARM-only native libraries (Firestick / Android TV / Android phones) -> keeps APK compact (~25-28 MB)
-        ndk {
-            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
         }
     }
 
@@ -117,9 +112,6 @@ dependencies {
     implementation("androidx.media3:media3-datasource-okhttp:$media3Version")
     implementation("androidx.media3:media3-ui:$media3Version")
     implementation("androidx.media3:media3-common:$media3Version")
-
-    // Native libVLC Engine (ARM-only via abiFilters)
-    implementation("org.videolan.android:libvlc-all:3.6.0")
 
     // Room Local Database (Fast indexed catalog for 100,000+ items)
     val roomVersion = "2.6.1"

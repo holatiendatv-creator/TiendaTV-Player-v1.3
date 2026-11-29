@@ -53,7 +53,7 @@ class TiendaPlayerController(
     initialAspectMode: VideoAspectMode,
     private val isLiveMode: Boolean = false,
     private val onProgressPersist: (positionMs: Long, durationMs: Long) -> Unit
-) : VideoPlayerEngine {
+) {
     companion object {
         @Volatile
         private var activeController: TiendaPlayerController? = null
@@ -71,7 +71,7 @@ class TiendaPlayerController(
             maxReconnectAttempts = AppConfig.MAX_PLAYER_RETRIES
         )
     )
-    override val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
+    val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
     private val trackSelector = DefaultTrackSelector(context)
     val exoPlayer: ExoPlayer
@@ -284,7 +284,7 @@ class TiendaPlayerController(
         }
     }
 
-    override fun play(request: PlaybackRequest) {
+    fun play(request: PlaybackRequest) {
         if (isReleased) return
         currentRequest = request
         retryCount = 0
@@ -320,7 +320,7 @@ class TiendaPlayerController(
         exoPlayer.playWhenReady = true
     }
 
-    override fun pauseForBackground() {
+    fun pauseForBackground() {
         if (isReleased) return
         retryJob?.cancel()
         if (exoPlayer.isPlaying) {
@@ -329,7 +329,7 @@ class TiendaPlayerController(
         }
     }
 
-    override fun retryManual() {
+    fun retryManual() {
         if (isReleased) return
         val req = currentRequest ?: return
         val resumeAt = if (req.isLive) 0L else exoPlayer.currentPosition.coerceAtLeast(req.resumePositionMs)
@@ -378,7 +378,7 @@ class TiendaPlayerController(
         }
     }
 
-    override fun togglePlayPause() {
+    fun togglePlayPause() {
         if (isReleased) return
         if (exoPlayer.isPlaying) {
             exoPlayer.pause()
@@ -388,7 +388,7 @@ class TiendaPlayerController(
         }
     }
 
-    override fun seekBy(deltaMs: Long) {
+    fun seekBy(deltaMs: Long) {
         if (isReleased || currentRequest?.isLive == true) return
         val duration = exoPlayer.duration.coerceAtLeast(0L)
         val target = (exoPlayer.currentPosition + deltaMs).coerceIn(0L, duration.coerceAtLeast(1L))
@@ -396,7 +396,7 @@ class TiendaPlayerController(
         _uiState.update { it.copy(currentPositionMs = target) }
     }
 
-    override fun seekTo(positionMs: Long) {
+    fun seekTo(positionMs: Long) {
         if (isReleased || currentRequest?.isLive == true) return
         val duration = exoPlayer.duration.coerceAtLeast(0L)
         val target = positionMs.coerceIn(0L, duration.coerceAtLeast(1L))
@@ -404,13 +404,13 @@ class TiendaPlayerController(
         _uiState.update { it.copy(currentPositionMs = target) }
     }
 
-    override fun cycleAspectMode(): VideoAspectMode {
+    fun cycleAspectMode(): VideoAspectMode {
         val next = _uiState.value.aspectMode.next()
         _uiState.update { it.copy(aspectMode = next) }
         return next
     }
 
-    override fun selectAudioTrack(option: TrackOption) {
+    fun selectAudioTrack(option: TrackOption) {
         if (isReleased) return
         val group = option.trackGroup ?: return
         val wasPlaying = exoPlayer.isPlaying
@@ -427,7 +427,7 @@ class TiendaPlayerController(
         refreshTracks(exoPlayer.currentTracks)
     }
 
-    override fun selectSubtitleTrack(option: TrackOption?) {
+    fun selectSubtitleTrack(option: TrackOption?) {
         if (isReleased) return
         if (option == null || option.trackGroup == null) {
             exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
@@ -504,7 +504,7 @@ class TiendaPlayerController(
         }
     }
 
-    override fun setHudVisible(visible: Boolean) {
+    fun setHudVisible(visible: Boolean) {
         hudVisible = visible
         if (visible && !isReleased) {
             val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
@@ -519,10 +519,11 @@ class TiendaPlayerController(
             while (!isReleased) {
                 val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
                 val dur = exoPlayer.duration.coerceAtLeast(0L)
-                // Only emit UI position updates while HUD is visible (eliminates ~1,800 hidden-HUD recompositions per 30 min)
-                if (hudVisible) {
+                val bufSec = ((exoPlayer.bufferedPosition - pos).coerceAtLeast(0L) / 1000L).toInt()
+                // Only emit UI position updates while HUD is visible or buffering (zero hidden-HUD recompositions)
+                if (hudVisible || _uiState.value.isBuffering) {
                     _uiState.update {
-                        it.copy(currentPositionMs = pos, durationMs = dur)
+                        it.copy(currentPositionMs = pos, durationMs = dur, bufferedSeconds = bufSec)
                     }
                 }
                 val now = System.currentTimeMillis()
@@ -535,14 +536,14 @@ class TiendaPlayerController(
         }
     }
 
-    override fun persistProgressNow() {
+    fun persistProgressNow() {
         if (isReleased) return
         val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
         val dur = exoPlayer.duration.coerceAtLeast(0L)
         onProgressPersist(pos, dur)
     }
 
-    override fun release() {
+    fun release() {
         if (isReleased) return
         persistProgressNow()
         isReleased = true

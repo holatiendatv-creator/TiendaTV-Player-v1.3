@@ -98,7 +98,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
-import org.videolan.libvlc.util.VLCVideoLayout
 import coil.compose.AsyncImage
 import coil.imageLoader
 import com.tiendatv.player.data.local.CategoryEntity
@@ -145,36 +144,22 @@ fun PlayerScreen(
         runCatching { context.imageLoader.memoryCache?.clear() }
     }
 
-    val controller: VideoPlayerEngine = remember(
-        settings.playerEngine,
+    val controller = remember(
         settings.bufferPreset,
         settings.preferSoftwareDecoder,
         settings.language,
         request.isLive
     ) {
-        if (settings.playerEngine == PlayerEngineType.VLC) {
-            VlcPlayerController(
-                context = context,
-                scope = scope,
-                bufferPreset = settings.bufferPreset,
-                preferSoftwareDecoder = settings.preferSoftwareDecoder,
-                preferredLanguage = settings.language,
-                initialAspectMode = settings.defaultAspectMode,
-                isLiveMode = request.isLive,
-                onProgressPersist = onSaveProgress
-            )
-        } else {
-            TiendaPlayerController(
-                context = context,
-                scope = scope,
-                bufferPreset = settings.bufferPreset,
-                preferSoftwareDecoder = settings.preferSoftwareDecoder,
-                preferredLanguage = settings.language,
-                initialAspectMode = settings.defaultAspectMode,
-                isLiveMode = request.isLive,
-                onProgressPersist = onSaveProgress
-            )
-        }
+        TiendaPlayerController(
+            context = context,
+            scope = scope,
+            bufferPreset = settings.bufferPreset,
+            preferSoftwareDecoder = settings.preferSoftwareDecoder,
+            preferredLanguage = settings.language,
+            initialAspectMode = settings.defaultAspectMode,
+            isLiveMode = request.isLive,
+            onProgressPersist = onSaveProgress
+        )
     }
 
     val state by controller.uiState.collectAsState()
@@ -433,40 +418,23 @@ fun PlayerScreen(
                 }
             }
     ) {
-        // Video Surface: Native libVLC (VLCVideoLayout) or Media3 ExoPlayer (PlayerView)
-        if (controller is VlcPlayerController) {
-            AndroidView(
-                factory = { ctx ->
-                    VLCVideoLayout(ctx).also { layout ->
-                        controller.attachLayout(layout)
-                    }
-                },
-                update = { layout ->
-                    controller.attachLayout(layout)
-                },
-                onRelease = {
-                    controller.detachLayout()
-                },
-                modifier = Modifier.fillMaxSize()
-            )
-        } else if (controller is TiendaPlayerController) {
-            AndroidView(
-                factory = { ctx ->
-                    PlayerView(ctx).apply {
-                        useController = false
-                        player = controller.exoPlayer
-                        resizeMode = state.aspectMode.toMedia3ResizeMode()
-                    }
-                },
-                update = { view ->
-                    if (view.player !== controller.exoPlayer) {
-                        view.player = controller.exoPlayer
-                    }
-                    view.resizeMode = state.aspectMode.toMedia3ResizeMode()
-                },
-                modifier = Modifier.fillMaxSize()
-            )
-        }
+        // Media3 Video Surface
+        AndroidView(
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    useController = false
+                    player = controller.exoPlayer
+                    resizeMode = state.aspectMode.toMedia3ResizeMode()
+                }
+            },
+            update = { view ->
+                if (view.player !== controller.exoPlayer) {
+                    view.player = controller.exoPlayer
+                }
+                view.resizeMode = state.aspectMode.toMedia3ResizeMode()
+            },
+            modifier = Modifier.fillMaxSize()
+        )
 
         // Debounced Buffering / Reconnecting indicator (avoids flicker on brief <450ms micro-refills)
         var showBufferingSpinner by remember { mutableStateOf(false) }
@@ -499,7 +467,7 @@ fun PlayerScreen(
                     text = if (state.isReconnecting) {
                         "${strings.reconnecting} (${state.reconnectAttempt}/${state.maxReconnectAttempts})"
                     } else {
-                        strings.buffering
+                        "${strings.buffering} (${state.bufferedSeconds}s)"
                     },
                     color = Color.White,
                     fontSize = 14.sp,
@@ -921,7 +889,7 @@ fun PlayerScreen(
                                 .padding(horizontal = 8.dp, vertical = 3.dp)
                         ) {
                             Text(
-                                text = state.videoInfoBadge,
+                                text = "${state.videoInfoBadge} • ${state.bufferedSeconds}s",
                                 color = Color.White,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold
