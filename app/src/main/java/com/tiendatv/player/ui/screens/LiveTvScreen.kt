@@ -60,10 +60,12 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import com.tiendatv.player.config.AppConfig
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -125,13 +127,20 @@ fun LiveTvScreen(
     val previewPlayer = remember(context) {
         val dsFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(AppConfig.STREAM_USER_AGENT)
+            .setDefaultRequestProperties(mapOf("Connection" to "keep-alive", "Accept" to "*/*"))
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(12_000)
-            .setReadTimeoutMs(20_000)
+            .setReadTimeoutMs(25_000)
+        val previewLoadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(8_000, 8_000, 1_200, 2_000)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
         ExoPlayer.Builder(context)
+            .setLoadControl(previewLoadControl)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dsFactory))
             .build()
             .apply {
+                setWakeMode(C.WAKE_MODE_NETWORK)
                 playWhenReady = true
             }
     }

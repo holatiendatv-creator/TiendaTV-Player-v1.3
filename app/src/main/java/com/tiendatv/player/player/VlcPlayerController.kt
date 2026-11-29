@@ -2,6 +2,8 @@ package com.tiendatv.player.player
 
 import android.content.Context
 import android.net.Uri
+import android.net.wifi.WifiManager
+import android.os.PowerManager
 import com.tiendatv.player.config.AppConfig
 import com.tiendatv.player.data.local.AppLanguage
 import kotlinx.coroutines.CoroutineScope
@@ -20,11 +22,12 @@ import org.videolan.libvlc.util.VLCVideoLayout
 import java.util.Locale
 
 /**
- * Native libVLC (C/FFmpeg) player engine for rock-solid Xtream IPTV & MKV/TS playback on Firestick:
- * - Native C TCP reconnection (--http-reconnect) & configurable network caching
- * - Hardware MediaCodec decoding with optional software fallback
- * - Full Audio & Subtitle track inspection/switching + automatic ES/EN track preference
- * - Exact resume position, watch-progress persistence, aspect modes, and auto-next episode support
+ * Production-tuned native libVLC (C/FFmpeg) player engine for Firestick & Android TV:
+ * - Native C TCP reconnection (--http-reconnect + --http-continuous) & deep network caching
+ * - Explicit High-Perf WifiLock + Partial WakeLock so Firestick Wi-Fi never sleeps mid-stream
+ * - Native Android AudioTrack output (no OpenSL ES underruns) + HW MediaCodec decoding
+ * - Surface-ready startup guard (never starts video before VLCVideoLayout is attached)
+ * - Full Audio & Subtitle track switching, auto ES/EN selection, resume, and auto-next episode
  */
 class VlcPlayerController(
     context: Context,
@@ -58,8 +61,11 @@ class VlcPlayerController(
 
     private val libVlc: LibVLC
     private val mediaPlayer: MediaPlayer
+    private var wifiLock: WifiManager.WifiLock? = null
+    private var wakeLock: PowerManager.WakeLock? = null
 
     private var currentRequest: PlaybackRequest? = null
+    private var pendingPlayRequest: PlaybackRequest? = null
     private var attachedLayout: VLCVideoLayout? = null
     private var pendingSeekMs: Long = 0L
     private var retryCount = 0
@@ -75,13 +81,13 @@ class VlcPlayerController(
     private var hudVisible = true
 
     private val networkCacheMs: Int = if (isLiveMode) {
-        2_000
+        3_500
     } else {
         when (bufferPreset) {
-            BufferPreset.LOW -> 1_800
-            BufferPreset.BALANCED -> 3_500
-            BufferPreset.HIGH -> 5_500
-            BufferPreset.MAX -> 8_000
+            BufferPreset.LOW -> 4_000
+            BufferPreset.BALANCED -> 8_000
+            BufferPreset.HIGH -> 12_000
+            BufferPreset.MAX -> 20_000
         }
     }
 
@@ -92,24 +98,41 @@ class VlcPlayerController(
             activeController = this
         }
 
+        val appCtx = context.applicationContext
+        runCatching {
+            val wm = appCtx.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            @Suppress("DEPRECATION")
+            wifiLock = wm?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "TiendaTV:VlcWifi")?.apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        }
+        runCatching {
+            val pm = appCtx.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "TiendaTV:VlcWake")?.apply {
+                setReferenceCounted(false)
+                acquire(6 * 60 * 60 * 1000L)
+            }
+        }
+
         val options = ArrayList<String>().apply {
             add("--http-reconnect")
+            add("--http-continuous")
             add("--network-caching=$networkCacheMs")
-            add("--live-caching=2000")
-            add("--file-caching=2000")
-            add("--clock-jitter=0")
-            add("--clock-synchro=0")
+            add("--live-caching=3500")
+            add("--file-caching=3000")
+            add("--sout-mux-caching=3000")
             add("--drop-late-frames")
             add("--skip-frames")
             add("--http-user-agent=${AppConfig.STREAM_USER_AGENT}")
-            add("--aout=opensles")
+            add("--aout=android_audiotrack")
             add("--audio-time-stretch")
             if (preferSoftwareDecoder) {
                 add("--avcodec-hw=none")
             }
         }
 
-        libVlc = LibVLC(context.applicationContext, options)
+        libVlc = LibVLC(appCtx, options)
         mediaPlayer = MediaPlayer(libVlc)
         applyScaleType(initialAspectMode)
 
@@ -118,7 +141,12 @@ class VlcPlayerController(
             when (event.type) {
                 MediaPlayer.Event.Buffering -> {
                     val pct = event.buffering
-                    _uiState.update { it.copy(isBuffering = pct < 99.5f) }
+                    _uiState.update { it.copy(isBuffering = pct < 98.0f) }
+                }
+                MediaPlayer.Event.TimeChanged -> {
+                    if (_uiState.value.isBuffering) {
+                        _uiState.update { it.copy(isBuffering = false) }
+                    }
                 }
                 MediaPlayer.Event.Playing -> {
                     retryCount = 0
@@ -206,6 +234,11 @@ class VlcPlayerController(
             attachedLayout = layout
             mediaPlayer.attachViews(layout, null, true, false)
             applyScaleType(_uiState.value.aspectMode)
+        }
+        val queued = pendingPlayRequest
+        if (queued != null) {
+            pendingPlayRequest = null
+            playNow(queued)
         }
     }
 
@@ -307,7 +340,28 @@ class VlcPlayerController(
 
     override fun play(request: PlaybackRequest) {
         if (isReleased) return
+        if (attachedLayout == null) {
+            pendingPlayRequest = request
+            currentRequest = request
+            _uiState.update {
+                it.copy(
+                    isBuffering = true,
+                    isEnded = false,
+                    isReconnecting = false,
+                    reconnectAttempt = 0,
+                    errorMessage = null,
+                    videoInfoBadge = ""
+                )
+            }
+            return
+        }
+        playNow(request)
+    }
+
+    private fun playNow(request: PlaybackRequest) {
+        if (isReleased) return
         currentRequest = request
+        pendingPlayRequest = null
         retryCount = 0
         appliedAutoAudioForCurrentItem = false
         pendingSeekMs = if (!request.isLive && request.resumePositionMs > 5_000L) request.resumePositionMs else 0L
@@ -336,6 +390,7 @@ class VlcPlayerController(
             media.setHWDecoderEnabled(!preferSoftwareDecoder, false)
             media.addOption(":network-caching=$networkCacheMs")
             media.addOption(":http-reconnect")
+            media.addOption(":http-continuous")
             if (preferSoftwareDecoder) {
                 media.addOption(":codec=avcodec,all")
             }
@@ -497,6 +552,14 @@ class VlcPlayerController(
         isReleased = true
         retryJob?.cancel()
         tickerJob?.cancel()
+        runCatching {
+            if (wifiLock?.isHeld == true) wifiLock?.release()
+            wifiLock = null
+        }
+        runCatching {
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+            wakeLock = null
+        }
         runCatching {
             mediaPlayer.setEventListener(null)
             mediaPlayer.stop()

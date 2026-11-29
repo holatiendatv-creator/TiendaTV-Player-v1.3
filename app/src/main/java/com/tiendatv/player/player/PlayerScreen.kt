@@ -300,11 +300,7 @@ fun PlayerScreen(
             showAudioDialog -> showAudioDialog = false
             showSubtitleDialog -> showSubtitleDialog = false
             showChannelOverlay -> showChannelOverlay = false
-            request.isLive && liveChannels.isNotEmpty() -> {
-                controlsVisible = false
-                showZapBanner = false
-                showChannelOverlay = true
-            }
+            controlsVisible -> controlsVisible = false
             else -> onClose()
         }
     }
@@ -321,7 +317,7 @@ fun PlayerScreen(
             .background(Color.Black)
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown) {
-                    if (showChannelOverlay || state.errorMessage != null) {
+                    if (showChannelOverlay || showAudioDialog || showSubtitleDialog || state.errorMessage != null || state.isEnded) {
                         if (showChannelOverlay) {
                             overlayLastInteractionMs = System.currentTimeMillis()
                         }
@@ -472,8 +468,19 @@ fun PlayerScreen(
             )
         }
 
-        // Buffering / Reconnecting indicator
-        if (state.isBuffering || state.isReconnecting) {
+        // Debounced Buffering / Reconnecting indicator (avoids flicker on brief <450ms micro-refills)
+        var showBufferingSpinner by remember { mutableStateOf(false) }
+        LaunchedEffect(state.isBuffering, state.isReconnecting) {
+            if (state.isReconnecting) {
+                showBufferingSpinner = true
+            } else if (state.isBuffering) {
+                delay(450L)
+                showBufferingSpinner = true
+            } else {
+                showBufferingSpinner = false
+            }
+        }
+        if ((showBufferingSpinner || state.isReconnecting) && state.errorMessage == null) {
             Column(
                 modifier = Modifier
                     .align(Alignment.Center)
