@@ -352,9 +352,11 @@ fun CatalogGridScreen(
                     ) {
                         var isEditingSearch by remember { mutableStateOf(false) }
                         var hadEditFocus by remember { mutableStateOf(false) }
+                        var returnFocusToPill by remember { mutableStateOf(false) }
+                        val searchPillFocus = remember { FocusRequester() }
                         val searchFieldFocus = remember { FocusRequester() }
                         val keyboardController = LocalSoftwareKeyboardController.current
-                        LaunchedEffect(isEditingSearch) {
+                        LaunchedEffect(isEditingSearch, returnFocusToPill) {
                             if (isEditingSearch) {
                                 hadEditFocus = false
                                 delay(40L)
@@ -362,12 +364,18 @@ fun CatalogGridScreen(
                                 keyboardController?.show()
                             } else {
                                 keyboardController?.hide()
+                                if (returnFocusToPill) {
+                                    delay(50L)
+                                    runCatching { searchPillFocus.requestFocus() }
+                                    returnFocusToPill = false
+                                }
                             }
                         }
                         if (!isEditingSearch) {
                             Row(
                                 modifier = Modifier
                                     .width(200.dp)
+                                    .focusRequester(searchPillFocus)
                                     .tvFocusable(
                                         shape = RoundedCornerShape(12.dp),
                                         focusScale = 1.02f,
@@ -432,6 +440,7 @@ fun CatalogGridScreen(
                                         keyboardActions = KeyboardActions(
                                             onSearch = {
                                                 keyboardController?.hide()
+                                                returnFocusToPill = true
                                                 isEditingSearch = false
                                             }
                                         ),
@@ -450,29 +459,38 @@ fun CatalogGridScreen(
                                                     (ev.key == Key.DirectionDown || ev.key == Key.Back)
                                                 ) {
                                                     keyboardController?.hide()
+                                                    returnFocusToPill = true
                                                     isEditingSearch = false
-                                                    ev.key == Key.Back
+                                                    true
                                                 } else false
                                             }
                                     )
                                 }
-                                if (searchQuery.isNotEmpty()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .tvFocusable(
-                                                shape = RoundedCornerShape(6.dp),
-                                                onClick = { onSearchQueryChange("") }
-                                            )
-                                            .padding(2.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = "Clear",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                    }
-                                }
+                            }
+                        }
+                        if (searchQuery.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .tvFocusable(
+                                        shape = RoundedCornerShape(10.dp),
+                                        onClick = {
+                                            onSearchQueryChange("")
+                                            returnFocusToPill = true
+                                            isEditingSearch = false
+                                        }
+                                    )
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xB3000000))
+                                    .border(1.dp, c.glassBorder, RoundedCornerShape(10.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Clear",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
                             }
                         }
 

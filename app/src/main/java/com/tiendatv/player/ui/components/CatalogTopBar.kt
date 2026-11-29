@@ -149,12 +149,14 @@ fun CatalogTopBar(
                 }
             }
 
-            // Rounded pill Search Bar (click OK to open keyboard; D-pad focus alone won't pop up IME)
+            // Rounded pill Search Bar with clean focus handback (never drops D-pad focus after searching!)
             var isEditingSearch by remember { mutableStateOf(false) }
             var hadEditFocus by remember { mutableStateOf(false) }
+            var returnFocusToPill by remember { mutableStateOf(false) }
+            val searchPillFocus = remember { FocusRequester() }
             val searchFieldFocus = remember { FocusRequester() }
             val keyboardController = LocalSoftwareKeyboardController.current
-            LaunchedEffect(isEditingSearch) {
+            LaunchedEffect(isEditingSearch, returnFocusToPill) {
                 if (isEditingSearch) {
                     hadEditFocus = false
                     delay(40L)
@@ -162,12 +164,18 @@ fun CatalogTopBar(
                     keyboardController?.show()
                 } else {
                     keyboardController?.hide()
+                    if (returnFocusToPill) {
+                        delay(50L)
+                        runCatching { searchPillFocus.requestFocus() }
+                        returnFocusToPill = false
+                    }
                 }
             }
             if (!isEditingSearch) {
                 Row(
                     modifier = Modifier
                         .weight(1f)
+                        .focusRequester(searchPillFocus)
                         .tvFocusable(
                             shape = RoundedCornerShape(16.dp),
                             focusScale = 1.015f,
@@ -232,6 +240,7 @@ fun CatalogTopBar(
                             keyboardActions = KeyboardActions(
                                 onSearch = {
                                     keyboardController?.hide()
+                                    returnFocusToPill = true
                                     isEditingSearch = false
                                 }
                             ),
@@ -250,29 +259,37 @@ fun CatalogTopBar(
                                         (ev.key == Key.DirectionDown || ev.key == Key.Back)
                                     ) {
                                         keyboardController?.hide()
+                                        returnFocusToPill = true
                                         isEditingSearch = false
-                                        ev.key == Key.Back
+                                        true
                                     } else false
                                 }
                         )
                     }
-                    if (searchQuery.isNotEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .tvFocusable(
-                                    shape = RoundedCornerShape(8.dp),
-                                    onClick = { onSearchQueryChange("") }
-                                )
-                                .padding(2.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Clear",
-                                tint = c.textSecondary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
+                }
+            }
+            if (searchQuery.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .tvFocusable(
+                            shape = RoundedCornerShape(12.dp),
+                            onClick = {
+                                onSearchQueryChange("")
+                                returnFocusToPill = true
+                                isEditingSearch = false
+                            }
+                        )
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(c.glassSurfaceElevated)
+                        .border(1.dp, c.glassBorder, RoundedCornerShape(12.dp))
+                        .padding(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Clear",
+                        tint = c.textPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
 

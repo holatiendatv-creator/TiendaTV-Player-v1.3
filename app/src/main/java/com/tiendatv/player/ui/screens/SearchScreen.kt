@@ -85,12 +85,14 @@ fun SearchScreen(
             fontWeight = FontWeight.Bold
         )
 
-        // Click-to-edit Search input box (press OK to open keyboard; D-pad focus alone won't pop up IME)
+        // Click-to-edit Search input box with clean focus handback (never drops D-pad focus after searching!)
         var isEditingSearch by remember { mutableStateOf(false) }
         var hadEditFocus by remember { mutableStateOf(false) }
+        var returnFocusToPill by remember { mutableStateOf(false) }
+        val searchPillFocus = remember { FocusRequester() }
         val searchFieldFocus = remember { FocusRequester() }
         val keyboardController = LocalSoftwareKeyboardController.current
-        LaunchedEffect(isEditingSearch) {
+        LaunchedEffect(isEditingSearch, returnFocusToPill) {
             if (isEditingSearch) {
                 hadEditFocus = false
                 delay(40L)
@@ -98,109 +100,133 @@ fun SearchScreen(
                 keyboardController?.show()
             } else {
                 keyboardController?.hide()
+                if (returnFocusToPill) {
+                    delay(50L)
+                    runCatching { searchPillFocus.requestFocus() }
+                    returnFocusToPill = false
+                }
             }
         }
-        if (!isEditingSearch) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .tvFocusable(
-                        shape = RoundedCornerShape(16.dp),
-                        focusScale = 1.01f,
-                        onClick = { isEditingSearch = true }
-                    )
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(c.glassSurfaceElevated)
-                    .border(1.dp, c.glassBorder, RoundedCornerShape(16.dp))
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = null,
-                    tint = c.accent,
-                    modifier = Modifier.size(22.dp)
-                )
-                Text(
-                    text = query.ifEmpty { strings.searchMinChars },
-                    color = if (query.isEmpty()) c.textSecondary else c.textPrimary,
-                    fontSize = 15.sp,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(c.glassSurfaceElevated)
-                    .border(2.dp, c.accent, RoundedCornerShape(16.dp))
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = null,
-                    tint = c.accent,
-                    modifier = Modifier.size(22.dp)
-                )
-                Box(modifier = Modifier.weight(1f)) {
-                    if (query.isEmpty()) {
-                        Text(
-                            text = strings.searchMinChars,
-                            color = c.textSecondary,
-                            fontSize = 15.sp
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (!isEditingSearch) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(searchPillFocus)
+                        .tvFocusable(
+                            shape = RoundedCornerShape(16.dp),
+                            focusScale = 1.01f,
+                            onClick = { isEditingSearch = true }
                         )
-                    }
-                    BasicTextField(
-                        value = query,
-                        onValueChange = onQueryChange,
-                        singleLine = true,
-                        textStyle = TextStyle(color = c.textPrimary, fontSize = 15.sp),
-                        cursorBrush = SolidColor(c.accent),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(
-                            onSearch = {
-                                keyboardController?.hide()
-                                isEditingSearch = false
-                            }
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(searchFieldFocus)
-                            .onFocusChanged { state ->
-                                if (state.isFocused) {
-                                    hadEditFocus = true
-                                } else if (hadEditFocus) {
-                                    isEditingSearch = false
-                                }
-                            }
-                            .onPreviewKeyEvent { ev ->
-                                if (ev.type == KeyEventType.KeyDown &&
-                                    (ev.key == Key.DirectionDown || ev.key == Key.Back)
-                                ) {
-                                    keyboardController?.hide()
-                                    isEditingSearch = false
-                                    ev.key == Key.Back
-                                } else false
-                            }
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(c.glassSurfaceElevated)
+                        .border(1.dp, c.glassBorder, RoundedCornerShape(16.dp))
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = c.accent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Text(
+                        text = query.ifEmpty { strings.searchMinChars },
+                        color = if (query.isEmpty()) c.textSecondary else c.textPrimary,
+                        fontSize = 15.sp,
+                        modifier = Modifier.weight(1f)
                     )
                 }
-                if (query.isNotEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .tvFocusable(shape = RoundedCornerShape(8.dp), onClick = { onQueryChange("") })
-                            .padding(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Clear",
-                            tint = c.textSecondary,
-                            modifier = Modifier.size(18.dp)
+            } else {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(c.glassSurfaceElevated)
+                        .border(2.dp, c.accent, RoundedCornerShape(16.dp))
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = c.accent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Box(modifier = Modifier.weight(1f)) {
+                        if (query.isEmpty()) {
+                            Text(
+                                text = strings.searchMinChars,
+                                color = c.textSecondary,
+                                fontSize = 15.sp
+                            )
+                        }
+                        BasicTextField(
+                            value = query,
+                            onValueChange = onQueryChange,
+                            singleLine = true,
+                            textStyle = TextStyle(color = c.textPrimary, fontSize = 15.sp),
+                            cursorBrush = SolidColor(c.accent),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    keyboardController?.hide()
+                                    returnFocusToPill = true
+                                    isEditingSearch = false
+                                }
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(searchFieldFocus)
+                                .onFocusChanged { state ->
+                                    if (state.isFocused) {
+                                        hadEditFocus = true
+                                    } else if (hadEditFocus) {
+                                        isEditingSearch = false
+                                    }
+                                }
+                                .onPreviewKeyEvent { ev ->
+                                    if (ev.type == KeyEventType.KeyDown &&
+                                        (ev.key == Key.DirectionDown || ev.key == Key.Back)
+                                    ) {
+                                        keyboardController?.hide()
+                                        returnFocusToPill = true
+                                        isEditingSearch = false
+                                        true
+                                    } else false
+                                }
                         )
                     }
+                }
+            }
+            if (query.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .tvFocusable(
+                            shape = RoundedCornerShape(12.dp),
+                            onClick = {
+                                onQueryChange("")
+                                returnFocusToPill = true
+                                isEditingSearch = false
+                            }
+                        )
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(c.glassSurfaceElevated)
+                        .border(1.dp, c.glassBorder, RoundedCornerShape(12.dp))
+                        .padding(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Clear",
+                        tint = c.textPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
         }
