@@ -311,7 +311,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     sortMode = SortMode.RECENT,
                     includeAdult = includeAdult,
                     offset = 0,
-                    limit = 1
+                    limit = 1,
+                    userProfileId = effectiveUserProfileId(profile.id)
                 )
                 val targetCat = if (histCount > 0) CatalogRepository.CAT_HISTORY else ""
                 updateSliceCategory(mediaType, targetCat)
@@ -483,22 +484,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 slice.categories
             }
             val offset = if (resetOffset) 0 else slice.items.size
-            val queryPid = if (slice.selectedCategoryId == CatalogRepository.CAT_FAVORITES ||
-                slice.selectedCategoryId == CatalogRepository.CAT_HISTORY
-            ) {
-                effectiveUserProfileId(profile.id)
-            } else {
-                profile.id
-            }
             val (rawTotal, rawPage) = repo.queryCatalog(
-                profileId = queryPid,
+                profileId = profile.id,
                 type = type,
                 categoryId = slice.selectedCategoryId,
                 query = slice.searchQuery,
                 sortMode = slice.sortMode,
                 includeAdult = incAdult,
                 offset = offset,
-                limit = AppConfig.CATALOG_PAGE_SIZE
+                limit = AppConfig.CATALOG_PAGE_SIZE,
+                userProfileId = effectiveUserProfileId(profile.id),
+                hiddenCategoryIds = hiddenIds
             )
             val filteredPage = if (hiddenIds.isEmpty()) rawPage else rawPage.filterNot { it.categoryId in hiddenIds }
             val total = if (hiddenIds.isEmpty()) rawTotal else filteredPage.size.coerceAtLeast(if (rawPage.size == filteredPage.size) rawTotal else filteredPage.size)

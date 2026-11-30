@@ -130,6 +130,7 @@ fun CatalogGridScreen(
             "" -> strings.allCategories
             CatalogRepository.CAT_FAVORITES -> strings.myList
             CatalogRepository.CAT_HISTORY -> strings.continueWatching
+            CatalogRepository.CAT_RECOMMENDED -> strings.recommendedForYou
             CatalogRepository.CAT_RECENTLY_ADDED -> strings.recentlyAddedCategory
             else -> categories.firstOrNull { it.categoryId == selectedCategoryId }?.name ?: strings.allCategories
         }
@@ -188,7 +189,8 @@ fun CatalogGridScreen(
                 selectedCategoryId = selectedCategoryId,
                 strings = strings,
                 onSelectCategory = onSelectCategory,
-                favoritesLabel = strings.myList
+                favoritesLabel = strings.myList,
+                showRecommended = true
             )
         }
 

@@ -264,7 +264,113 @@ class CatalogRepository(
     companion object {
         const val CAT_FAVORITES = "__FAVORITES__"
         const val CAT_HISTORY = "__HISTORY__"
+        const val CAT_RECOMMENDED = "__RECOMMENDED__"
         const val CAT_RECENTLY_ADDED = "__RECENT__"
+
+        private val STOP_WORDS = setOf(
+            "the", "and", "for", "with", "from", "that", "this", "into", "their", "have", "will", "when", "what",
+            "para", "con", "los", "las", "una", "uno", "por", "del", "que", "como", "pero", "sobre", "entre",
+            "sus", "esta", "este", "cuando", "donde", "hacia", "desde", "tiene", "vida", "mundo", "historia",
+            "cast", "latino", "sub", "4k", "hd", "fhd", "uhd", "2024", "2025", "2026"
+        )
+    }
+
+    private fun extractKeywords(text: String): Set<String> {
+        if (text.isBlank()) return emptySet()
+        return text.lowercase()
+            .split(Regex("[^a-z0-9áéíóúñü]+"))
+            .asSequence()
+            .filter { it.length >= 4 && it !in STOP_WORDS }
+            .take(18)
+            .toSet()
+    }
+
+    suspend fun getRecommendedItems(
+        profileId: Long,
+        userProfileId: Long,
+        type: String,
+        includeAdult: Boolean,
+        hiddenCategoryIds: Set<String> = emptySet(),
+        limit: Int = 48
+    ): List<MediaItemEntity> = withContext(Dispatchers.IO) {
+        val watched = mediaDao.getHistoryItems(userProfileId, type, includeAdult, 30)
+        val favs = mediaDao.getFavoriteItems(userProfileId, type, includeAdult, 30)
+        val watchedUids = watched.map { it.uid }.toSet()
+
+        val catWeights = LinkedHashMap<String, Double>()
+        val keywordWeights = LinkedHashMap<String, Double>()
+
+        fun absorb(item: MediaItemEntity, weight: Double) {
+            if (item.categoryId.isNotBlank() && item.categoryId !in hiddenCategoryIds) {
+                catWeights[item.categoryId] = (catWeights[item.categoryId] ?: 0.0) + weight
+            }
+            extractKeywords("${item.name} ${item.plot}").forEach { kw ->
+                keywordWeights[kw] = (keywordWeights[kw] ?: 0.0) + weight
+            }
+        }
+
+        favs.forEachIndexed { idx, item -> absorb(item, (3.2 - idx * 0.06).coerceAtLeast(1.2)) }
+        watched.forEachIndexed { idx, item -> absorb(item, (2.6 - idx * 0.05).coerceAtLeast(0.8)) }
+
+        val topCats = catWeights.entries
+            .sortedByDescending { it.value }
+            .take(5)
+            .map { it.key }
+
+        if (topCats.isEmpty()) {
+            return@withContext mediaDao.getFeatured(profileId, type, includeAdult, limit)
+                .filter { it.categoryId !in hiddenCategoryIds }
+        }
+
+        val perCatCandidates = LinkedHashMap<String, List<MediaItemEntity>>()
+        topCats.forEach { catId ->
+            val pool = mediaDao.queryCatalog(
+                profileId = profileId,
+                type = type,
+                categoryId = catId,
+                query = "",
+                sortMode = SortMode.RATING.name,
+                includeAdult = includeAdult,
+                limit = 40,
+                offset = 0
+            ).filter { it.uid !in watchedUids && it.categoryId !in hiddenCategoryIds }
+
+            val scored = pool.sortedByDescending { cand ->
+                val catScore = (catWeights[cand.categoryId] ?: 0.0) * 1.5
+                val kwScore = extractKeywords("${cand.name} ${cand.plot}")
+                    .sumOf { keywordWeights[it] ?: 0.0 }
+                val ratingScore = cand.rating.coerceIn(0.0, 10.0) * 0.65
+                catScore + kwScore + ratingScore
+            }
+            if (scored.isNotEmpty()) perCatCandidates[catId] = scored
+        }
+
+        // Round-robin interleave across top matched categories for rich variety
+        val result = ArrayList<MediaItemEntity>(limit)
+        val seen = HashSet<String>()
+        var round = 0
+        while (result.size < limit) {
+            var addedAny = false
+            for (list in perCatCandidates.values) {
+                if (round < list.size) {
+                    val item = list[round]
+                    if (seen.add(item.uid)) {
+                        result.add(item)
+                        if (result.size >= limit) break
+                    }
+                    addedAny = true
+                }
+            }
+            if (!addedAny) break
+            round++
+        }
+
+        if (result.size < 12) {
+            mediaDao.getFeatured(profileId, type, includeAdult, limit)
+                .filter { it.uid !in watchedUids && it.categoryId !in hiddenCategoryIds && seen.add(it.uid) }
+                .forEach { if (result.size < limit) result.add(it) }
+        }
+        result
     }
 
     suspend fun queryCatalog(
@@ -275,13 +381,16 @@ class CatalogRepository(
         sortMode: SortMode,
         includeAdult: Boolean,
         offset: Int,
-        limit: Int = AppConfig.CATALOG_PAGE_SIZE
+        limit: Int = AppConfig.CATALOG_PAGE_SIZE,
+        userProfileId: Long = profileId,
+        hiddenCategoryIds: Set<String> = emptySet()
     ): Pair<Int, List<MediaItemEntity>> = withContext(Dispatchers.IO) {
         val q = query.trim()
-        if (categoryId == CAT_FAVORITES || categoryId == CAT_HISTORY || categoryId == CAT_RECENTLY_ADDED) {
+        if (categoryId == CAT_FAVORITES || categoryId == CAT_HISTORY || categoryId == CAT_RECOMMENDED || categoryId == CAT_RECENTLY_ADDED) {
             val base = when (categoryId) {
-                CAT_FAVORITES -> mediaDao.getFavoriteItems(profileId, type, includeAdult, 250)
-                CAT_HISTORY -> mediaDao.getHistoryItems(profileId, type, includeAdult, 250)
+                CAT_FAVORITES -> mediaDao.getFavoriteItems(userProfileId, type, includeAdult, 250)
+                CAT_HISTORY -> mediaDao.getHistoryItems(userProfileId, type, includeAdult, 250)
+                CAT_RECOMMENDED -> getRecommendedItems(profileId, userProfileId, type, includeAdult, hiddenCategoryIds, 48)
                 else -> mediaDao.getFeatured(profileId, type, includeAdult, 30)
             }
             val filtered = if (q.isBlank()) base else base.filter { it.name.contains(q, ignoreCase = true) }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -64,7 +65,8 @@ fun CategorySidebar(
     strings: AppStrings,
     onSelectCategory: (String) -> Unit,
     modifier: Modifier = Modifier,
-    favoritesLabel: String = strings.favorites
+    favoritesLabel: String = strings.favorites,
+    showRecommended: Boolean = false
 ) {
     val c = LocalTiendaColors.current
     val listState = rememberLazyListState()
@@ -159,6 +161,27 @@ fun CategorySidebar(
                     modifier = if (isSelected) Modifier.focusRequester(selectedCatFocus) else Modifier,
                     onClick = { onSelectCategory(CatalogRepository.CAT_HISTORY) }
                 )
+            }
+            // 3b. Recommended For You (Movies & Series based on watch history & favorites)
+            if (showRecommended) {
+                item(key = "cat_recommended") {
+                    val isSelected = normalizedSelectedKey == CatalogRepository.CAT_RECOMMENDED
+                    if (isSelected) {
+                        DisposableEffect(Unit) {
+                            composedSelectedKey = CatalogRepository.CAT_RECOMMENDED
+                            onDispose {
+                                if (composedSelectedKey == CatalogRepository.CAT_RECOMMENDED) composedSelectedKey = null
+                            }
+                        }
+                    }
+                    CategorySidebarRow(
+                        label = strings.recommendedForYou,
+                        icon = Icons.Rounded.AutoAwesome,
+                        selected = isSelected,
+                        modifier = if (isSelected) Modifier.focusRequester(selectedCatFocus) else Modifier,
+                        onClick = { onSelectCategory(CatalogRepository.CAT_RECOMMENDED) }
+                    )
+                }
             }
             // 4. Recently Added (Top 30)
             item(key = "cat_recent") {

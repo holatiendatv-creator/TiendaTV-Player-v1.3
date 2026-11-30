@@ -582,22 +582,22 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                         ) {
                             Column(
                                 modifier = Modifier
-                                    .padding(horizontal = 36.dp)
-                                    .clip(RoundedCornerShape(28.dp))
-                                    .background(Color(0xF5080A10))
-                                    .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(28.dp))
-                                    .padding(horizontal = 40.dp, vertical = 32.dp),
+                                    .padding(horizontal = 24.dp)
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(Color(0xF0080A10))
+                                    .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(20.dp))
+                                    .padding(horizontal = 24.dp, vertical = 16.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(26.dp)
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Text(
                                     text = strings.whoIsWatching,
                                     color = Color.White,
-                                    fontSize = 26.sp,
-                                    fontWeight = FontWeight.ExtraBold
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold
                                 )
                                 LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(26.dp, Alignment.CenterHorizontally),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
                                     verticalAlignment = Alignment.Top
                                 ) {
                                     itemsIndexed(state.settings.viewerProfiles, key = { _, vp -> vp.id }) { idx, vp ->
@@ -606,24 +606,24 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                         val grad = avatarGradients[idx % avatarGradients.size]
                                         Column(
                                             modifier = Modifier
-                                                .width(114.dp)
+                                                .width(82.dp)
                                                 .then(if (idx == activeIdx) Modifier.focusRequester(initialProfFocus) else Modifier)
                                                 .onFocusChanged { tileFocused = it.isFocused }
                                                 .tvFocusable(
-                                                    shape = RoundedCornerShape(20.dp),
-                                                    focusScale = 1.09f,
+                                                    shape = RoundedCornerShape(14.dp),
+                                                    focusScale = 1.07f,
                                                     onClick = { viewModel.selectViewerProfile(vp) }
                                                 )
-                                                .padding(vertical = 8.dp, horizontal = 6.dp),
+                                                .padding(vertical = 5.dp, horizontal = 4.dp),
                                             horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(92.dp)
+                                                    .size(56.dp)
                                                     .clip(CircleShape)
                                                     .border(
-                                                        width = if (tileFocused) 3.5.dp else if (isCurrent) 2.dp else 1.5.dp,
+                                                        width = if (tileFocused) 2.5.dp else if (isCurrent) 1.5.dp else 1.dp,
                                                         color = when {
                                                             tileFocused -> Color.White
                                                             isCurrent -> Color(0xB3FF5A1F)
@@ -631,7 +631,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         },
                                                         shape = CircleShape
                                                     )
-                                                    .padding(4.dp)
+                                                    .padding(3.dp)
                                                     .clip(CircleShape)
                                                     .background(Brush.linearGradient(grad)),
                                                 contentAlignment = Alignment.Center
@@ -640,13 +640,13 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                     imageVector = Icons.Rounded.Person,
                                                     contentDescription = vp.name,
                                                     tint = Color.White,
-                                                    modifier = Modifier.size(48.dp)
+                                                    modifier = Modifier.size(30.dp)
                                                 )
                                             }
                                             Text(
                                                 text = vp.name,
                                                 color = if (tileFocused) Color.White else Color(0xCCFFFFFF),
-                                                fontSize = 15.5.sp,
+                                                fontSize = 12.5.sp,
                                                 fontWeight = if (tileFocused || isCurrent) FontWeight.Bold else FontWeight.Medium,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
@@ -655,12 +655,12 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                 Text(
                                                     text = strings.kidsBadge.uppercase(),
                                                     color = Color(0xFF4CC9F0),
-                                                    fontSize = 10.5.sp,
+                                                    fontSize = 9.sp,
                                                     fontWeight = FontWeight.ExtraBold,
                                                     modifier = Modifier
-                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .clip(RoundedCornerShape(5.dp))
                                                         .background(Color(0x294CC9F0))
-                                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                                        .padding(horizontal = 6.dp, vertical = 1.dp)
                                                 )
                                             }
                                         }
