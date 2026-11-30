@@ -189,6 +189,7 @@ fun SettingsScreen(
     onGenerateSyncCode: () -> Unit,
     onLinkWithSyncCode: (String) -> Unit,
     onClearCache: () -> Unit,
+    onSetViewerProfilePin: (String) -> Unit = {},
     onPreviewExpirationReminder: () -> Unit = {},
     resetToMainTick: Int = 0
 ) {
@@ -206,6 +207,7 @@ fun SettingsScreen(
     val diagnosticsRowFocus = remember { FocusRequester() }
 
     var showChangePinDialog by remember { mutableStateOf(false) }
+    var showChangeMyProfilePinDialog by remember { mutableStateOf(false) }
     var pendingKidsPinAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var kidsPinError by remember { mutableStateOf(false) }
 
@@ -775,6 +777,24 @@ fun SettingsScreen(
                                 guardKidsProtected { onUpdateParental(enabled, settings.parentalPin) }
                             }
                         )
+                        if (settings.isKidsModeActive) {
+                            val hasOwnPin = !activeViewer.pin.isNullOrBlank()
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                GlassPillButton(
+                                    text = if (hasOwnPin) strings.changeMyProfilePin else strings.setMyProfilePin,
+                                    icon = Icons.Rounded.Lock,
+                                    primary = true,
+                                    onClick = { showChangeMyProfilePinDialog = true }
+                                )
+                                if (hasOwnPin) {
+                                    GlassPillButton(
+                                        text = strings.removeMyProfilePin,
+                                        icon = Icons.Rounded.Delete,
+                                        onClick = { onSetViewerProfilePin("") }
+                                    )
+                                }
+                            }
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             GlassPillButton(
                                 text = strings.changePin,
@@ -992,6 +1012,18 @@ fun SettingsScreen(
                 pendingKidsPinAction = null
                 kidsPinError = false
             }
+        )
+    }
+
+    if (showChangeMyProfilePinDialog) {
+        PinEntryDialog(
+            title = if (!settings.activeViewerProfile.pin.isNullOrBlank()) strings.changeMyProfilePin else strings.setMyProfilePin,
+            strings = strings,
+            onConfirm = { newPin ->
+                onSetViewerProfilePin(newPin)
+                showChangeMyProfilePinDialog = false
+            },
+            onDismiss = { showChangeMyProfilePinDialog = false }
         )
     }
 

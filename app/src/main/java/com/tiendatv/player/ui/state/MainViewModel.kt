@@ -641,11 +641,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun verifyParentalPin(enteredPin: String) {
-        val expected = _state.value.settings.parentalPin
-        if (enteredPin == expected) {
-            val targetItem = _state.value.pendingParentalItem
-            val targetProfile = _state.value.pendingViewerProfileSwitch
-            val openSettings = _state.value.pendingSettingsAccess
+        val masterPin = _state.value.settings.parentalPin
+        val targetProfile = _state.value.pendingViewerProfileSwitch
+        val targetItem = _state.value.pendingParentalItem
+        val openSettings = _state.value.pendingSettingsAccess
+
+        val isMasterMatch = enteredPin == masterPin
+        val isKidsOwnPinMatch = targetProfile != null &&
+            targetProfile.isKids &&
+            !targetProfile.pin.isNullOrBlank() &&
+            enteredPin == targetProfile.pin
+
+        val allowed = if (targetProfile != null) {
+            isMasterMatch || isKidsOwnPinMatch
+        } else {
+            isMasterMatch
+        }
+
+        if (allowed) {
             _state.update {
                 it.copy(
                     parentalUnlockedSession = if (targetItem != null) true else it.parentalUnlockedSession,
@@ -964,12 +977,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectViewerProfile(target: ViewerProfile) {
-        val current = _state.value.settings.activeViewerProfile
-        if (current.id == target.id) {
-            _state.update { it.copy(showStartupProfilePicker = false) }
-            return
+        val s = _state.value.settings
+        val current = s.activeViewerProfile
+        val hasKidsProfiles = s.viewerProfiles.any { it.isKids }
+        val fromPicker = _state.value.showStartupProfilePicker
+
+        val needsPin = when {
+            // Entering Principal (or any non-Kids profile) when Kids profiles exist -> always requires Master PIN
+            !target.isKids && (current.isKids || (fromPicker && hasKidsProfiles)) -> true
+            // Entering a Kids profile that has its own personal PIN set -> requires kid's PIN or Master PIN
+            target.isKids && !target.pin.isNullOrBlank() && (current.id != target.id || fromPicker) -> true
+            // Kids switching to another Kids profile without a personal PIN -> free switch!
+            else -> false
         }
-        if (current.isKids) {
+
+        if (needsPin) {
             _state.update {
                 it.copy(
                     pendingViewerProfileSwitch = target,
@@ -979,8 +1001,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             return
         }
+
         _state.update { it.copy(showStartupProfilePicker = false) }
-        viewModelScope.launch { settingsStore.setActiveViewerProfile(target.id) }
+        if (current.id != target.id) {
+            viewModelScope.launch { settingsStore.setActiveViewerProfile(target.id) }
+        }
+    }
+
+    fun setActiveViewerProfilePin(newPin: String) {
+        val s = _state.value.settings
+        val active = s.activeViewerProfile
+        viewModelScope.launch {
+            settingsStore.setViewerProfilePin(s.viewerProfiles, active.id, newPin)
+        }
     }
 
     fun addViewerProfile(name: String, isKids: Boolean) {

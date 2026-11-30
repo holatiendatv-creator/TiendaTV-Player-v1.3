@@ -478,6 +478,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         onGenerateSyncCode = { viewModel.generateAndPushSyncCode() },
                                                         onLinkWithSyncCode = { viewModel.linkWithSyncCode(it) },
                                                         onClearCache = { viewModel.clearAppCache() },
+                                                        onSetViewerProfilePin = { viewModel.setActiveViewerProfilePin(it) },
                                                         onPreviewExpirationReminder = { viewModel.previewExpirationReminder() },
                                                         resetToMainTick = settingsResetTick
                                                     )

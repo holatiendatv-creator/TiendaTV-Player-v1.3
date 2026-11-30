@@ -48,7 +48,8 @@ data class ViewerProfile(
     val id: String,
     val name: String,
     val isKids: Boolean = false,
-    val slotIndex: Int = 0
+    val slotIndex: Int = 0,
+    val pin: String? = null
 )
 
 val DefaultViewerProfiles = listOf(
@@ -272,6 +273,15 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setActiveViewerProfile(id: String) {
         context.tiendaDataStore.edit { it[Keys.ACTIVE_VIEWER_PROFILE_ID] = id }
+    }
+
+    suspend fun setViewerProfilePin(profiles: List<ViewerProfile>, targetId: String, newPin: String) {
+        val updated = profiles.map { vp ->
+            if (vp.id == targetId) vp.copy(pin = newPin.trim().ifBlank { null }) else vp
+        }
+        context.tiendaDataStore.edit {
+            it[Keys.VIEWER_PROFILES_JSON] = gson.toJson(updated)
+        }
     }
 
     suspend fun setAskProfileOnLaunch(enabled: Boolean) {
