@@ -108,7 +108,7 @@ fun HomeScreen(
         if (url.isBlank()) return ""
         if (url.contains("image.tmdb.org/t/p/", ignoreCase = true)) {
             val target = if (forBackdrop) "/t/p/w1280/" else "/t/p/w500/"
-            return url.replace(Regex("/t/p/(w\d+|original)/", RegexOption.IGNORE_CASE), target)
+            return url.replace(Regex("/t/p/(w\\d+|original)/", RegexOption.IGNORE_CASE), target)
         }
         return url
     }
