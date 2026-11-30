@@ -273,10 +273,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val hiddenSeries = hiddenCategoryIdsFor(profile.id, MediaType.SERIES)
 
             val counts = repo.getCounts(profile.id, incAdult)
-            val featuredMovies = repo.getFeatured(profile.id, MediaType.MOVIE, incAdult, 30)
-                .filterNot { it.categoryId in hiddenMovies }.take(18)
-            val featuredSeries = repo.getFeatured(profile.id, MediaType.SERIES, incAdult, 30)
-                .filterNot { it.categoryId in hiddenSeries }.take(18)
+            val isKids = _state.value.settings.isKidsModeActive
+            val recMovies = repo.getRecommendedItems(
+                profileId = profile.id,
+                userProfileId = userPid,
+                type = MediaType.MOVIE,
+                includeAdult = incAdult,
+                hiddenCategoryIds = hiddenMovies,
+                isKidsMode = isKids,
+                limit = 20
+            )
+            val recSeries = repo.getRecommendedItems(
+                profileId = profile.id,
+                userProfileId = userPid,
+                type = MediaType.SERIES,
+                includeAdult = incAdult,
+                hiddenCategoryIds = hiddenSeries,
+                isKidsMode = isKids,
+                limit = 20
+            )
+            val freshMovies = repo.getFeatured(profile.id, MediaType.MOVIE, incAdult, 30)
+                .filterNot { it.categoryId in hiddenMovies }
+            val freshSeries = repo.getFeatured(profile.id, MediaType.SERIES, incAdult, 30)
+                .filterNot { it.categoryId in hiddenSeries }
+
+            val featuredMovies = if (isKids && recMovies.isNotEmpty()) {
+                recMovies.take(20)
+            } else {
+                (recMovies.take(10) + freshMovies.take(14)).distinctBy { it.uid }.take(20)
+            }
+            val featuredSeries = if (isKids && recSeries.isNotEmpty()) {
+                recSeries.take(20)
+            } else {
+                (recSeries.take(10) + freshSeries.take(14)).distinctBy { it.uid }.take(20)
+            }
             val favorites = repo.getFavorites(userPid, incAdult)
             val hero = featuredMovies.firstOrNull() ?: featuredSeries.firstOrNull()
 
@@ -315,10 +345,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectTab(tab: NavTab) {
-        if (tab == NavTab.SETTINGS && _state.value.settings.isKidsModeActive && _state.value.selectedTab != NavTab.SETTINGS) {
-            _state.update { it.copy(pendingSettingsAccess = true, pinError = false) }
-            return
-        }
         _state.update { it.copy(selectedTab = tab, activeSeries = null) }
         val mediaType = when (tab) {
             NavTab.MOVIES -> MediaType.MOVIE

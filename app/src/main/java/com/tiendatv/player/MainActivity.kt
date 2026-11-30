@@ -39,6 +39,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -605,7 +606,8 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                     fontWeight = FontWeight.Bold
                                 )
                                 LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterHorizontally),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     itemsIndexed(state.settings.viewerProfiles, key = { _, vp -> vp.id }) { idx, vp ->
@@ -614,32 +616,28 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                         val grad = avatarGradients[idx % avatarGradients.size]
                                         Column(
                                             modifier = Modifier
-                                                .width(86.dp)
+                                                .width(98.dp)
                                                 .then(if (idx == activeIdx) Modifier.focusRequester(initialProfFocus) else Modifier)
                                                 .onFocusChanged { tileFocused = it.isFocused }
                                                 .tvFocusable(
-                                                    shape = RoundedCornerShape(14.dp),
-                                                    focusScale = 1.07f,
+                                                    shape = RoundedCornerShape(16.dp),
+                                                    focusScale = 1.05f,
                                                     onClick = { viewModel.selectViewerProfile(vp) }
                                                 )
-                                                .padding(vertical = 4.dp, horizontal = 4.dp),
+                                                .padding(vertical = 8.dp, horizontal = 8.dp),
                                             horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(52.dp)
+                                                    .size(54.dp)
                                                     .clip(CircleShape)
                                                     .border(
-                                                        width = if (tileFocused) 2.5.dp else if (isCurrent) 1.5.dp else 1.dp,
-                                                        color = when {
-                                                            tileFocused -> Color.White
-                                                            isCurrent -> Color(0xB3FF5A1F)
-                                                            else -> Color(0x33FFFFFF)
-                                                        },
+                                                        width = if (isCurrent && !tileFocused) 1.5.dp else 1.dp,
+                                                        color = if (isCurrent && !tileFocused) Color(0xB3FF5A1F) else Color(0x2EFFFFFF),
                                                         shape = CircleShape
                                                     )
-                                                    .padding(3.dp)
+                                                    .padding(2.dp)
                                                     .clip(CircleShape)
                                                     .background(Brush.linearGradient(grad)),
                                                 contentAlignment = Alignment.Center
@@ -654,7 +652,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                             Text(
                                                 text = vp.name,
                                                 color = if (tileFocused) Color.White else Color(0xCCFFFFFF),
-                                                fontSize = 12.5.sp,
+                                                fontSize = 13.sp,
                                                 fontWeight = if (tileFocused || isCurrent) FontWeight.Bold else FontWeight.Medium,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis

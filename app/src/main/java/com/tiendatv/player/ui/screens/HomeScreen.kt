@@ -103,18 +103,45 @@ fun HomeScreen(
 ) {
     val c = LocalTiendaColors.current
 
-    // Build curated showcase list prioritizing items with rich artwork and synopsis
+    // Upgrade low-res TMDB image URLs to crisp HD for 4K/1080p TV slides
+    fun upgradeArtworkUrl(url: String, forBackdrop: Boolean): String {
+        if (url.isBlank()) return ""
+        if (url.contains("image.tmdb.org/t/p/", ignoreCase = true)) {
+            val target = if (forBackdrop) "/t/p/w1280/" else "/t/p/w500/"
+            return url.replace(Regex("/t/p/(w\d+|original)/", RegexOption.IGNORE_CASE), target)
+        }
+        return url
+    }
+
+    // Score artwork quality: prefer real widescreen HD backdrops + crisp posters + plot synopsis
+    fun artworkQualityScore(item: MediaItemEntity): Int {
+        var score = 0
+        val bd = item.backdropUrl.trim()
+        val poster = item.logoUrl.trim()
+        if (bd.startsWith("http", ignoreCase = true)) score += 6
+        if (bd.contains("tmdb.org", ignoreCase = true)) score += 5
+        if (poster.startsWith("http", ignoreCase = true)) score += 4
+        if (poster.contains("tmdb.org", ignoreCase = true)) score += 3
+        if (bd.isNotBlank() && poster.isNotBlank() && bd != poster) score += 3
+        if (item.plot.trim().length >= 30) score += 2
+        if (item.rating >= 6.5) score += 1
+        return score
+    }
+
+    // Build curated showcase list prioritizing high-quality posters & HD widescreen backdrops
     val showcaseItems = remember(featuredMovies, featuredSeries, heroItem) {
         val mixed = buildList {
             val max = maxOf(featuredMovies.size, featuredSeries.size)
-            for (i in 0 until minOf(max, 12)) {
+            for (i in 0 until minOf(max, 20)) {
                 featuredMovies.getOrNull(i)?.let { add(it) }
                 featuredSeries.getOrNull(i)?.let { add(it) }
             }
         }.distinctBy { it.uid }
-        val rich = mixed.filter { it.backdropUrl.isNotBlank() || it.logoUrl.isNotBlank() }
-        val finalList = if (rich.isNotEmpty()) rich else mixed
-        val base = if (finalList.isNotEmpty()) finalList else listOfNotNull(heroItem)
+        val hdCandidates = mixed
+            .filter { it.backdropUrl.startsWith("http", ignoreCase = true) || it.logoUrl.startsWith("http", ignoreCase = true) }
+            .sortedByDescending { artworkQualityScore(it) }
+        val topPool = hdCandidates.take(16).ifEmpty { mixed.take(16) }
+        val base = if (topPool.isNotEmpty()) topPool else listOfNotNull(heroItem)
         base.shuffled()
     }
 
@@ -182,8 +209,8 @@ fun HomeScreen(
     ) {
         // LAYER 1: Full-Bleed Rotating Showcase Backdrop with 5 Cycling Transitions
         if (currentItem != null) {
-            val prevUrl = previousItem?.backdropUrl?.ifBlank { previousItem.logoUrl }.orEmpty()
-            val currUrl = currentItem.backdropUrl.ifBlank { currentItem.logoUrl }
+            val prevUrl = upgradeArtworkUrl(previousItem?.backdropUrl?.ifBlank { previousItem.logoUrl }.orEmpty(), forBackdrop = true)
+            val currUrl = upgradeArtworkUrl(currentItem.backdropUrl.ifBlank { currentItem.logoUrl }, forBackdrop = true)
             val p = transitionAnim.value
 
             // Outgoing backdrop underneath during transition
@@ -437,7 +464,7 @@ fun HomeScreen(
                         }
 
                         // Beat 2: Crisp Mini Poster on bottom-right (clickable via D-pad Right to open title)
-                        val posterUrl = currentItem.logoUrl.ifBlank { currentItem.backdropUrl }
+                        val posterUrl = upgradeArtworkUrl(currentItem.logoUrl.ifBlank { currentItem.backdropUrl }, forBackdrop = false)
                         AnimatedVisibility(
                             visible = posterVisible && posterUrl.isNotBlank(),
                             enter = fadeIn(tween(520, easing = FastOutSlowInEasing)) + slideInHorizontally(tween(520, easing = FastOutSlowInEasing)) { it / 4 },

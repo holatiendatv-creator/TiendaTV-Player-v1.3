@@ -204,6 +204,17 @@ fun SettingsScreen(
     val diagnosticsRowFocus = remember { FocusRequester() }
 
     var showChangePinDialog by remember { mutableStateOf(false) }
+    var pendingKidsPinAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var kidsPinError by remember { mutableStateOf(false) }
+
+    fun guardKidsProtected(action: () -> Unit) {
+        if (settings.isKidsModeActive) {
+            kidsPinError = false
+            pendingKidsPinAction = action
+        } else {
+            action()
+        }
+    }
     var profilePendingDelete by remember { mutableStateOf<ProfileEntity?>(null) }
     var updateState by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
     var showUpdateConfirmDialog by remember { mutableStateOf(false) }
@@ -487,7 +498,7 @@ fun SettingsScreen(
                             icon = Icons.Rounded.Group,
                             title = strings.manageProfiles,
                             modifier = Modifier.focusRequester(profilesRowFocus),
-                            onClick = { subScreen = SettingsSubScreen.PROFILES }
+                            onClick = { guardKidsProtected { subScreen = SettingsSubScreen.PROFILES } }
                         )
                     }
                 }
@@ -756,15 +767,17 @@ fun SettingsScreen(
                     SettingsGroupCard(title = "${strings.securitySection} • ${strings.parentalSection.uppercase()}") {
                         SettingsToggleRow(
                             title = strings.hideAdultContent,
-                            subtitle = "${strings.parentalPinLabel}: ${settings.parentalPin}",
-                            checked = settings.parentalEnabled,
-                            onCheckedChange = { enabled -> onUpdateParental(enabled, settings.parentalPin) }
+                            subtitle = if (settings.isKidsModeActive) strings.kidsPinRequired else "${strings.parentalPinLabel}: ${settings.parentalPin}",
+                            checked = settings.parentalEnabled || settings.isKidsModeActive,
+                            onCheckedChange = { enabled ->
+                                guardKidsProtected { onUpdateParental(enabled, settings.parentalPin) }
+                            }
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             GlassPillButton(
                                 text = strings.changePin,
                                 icon = Icons.Rounded.Lock,
-                                onClick = { showChangePinDialog = true }
+                                onClick = { guardKidsProtected { showChangePinDialog = true } }
                             )
                             GlassPillButton(
                                 text = strings.clearWatchHistory,
@@ -1004,6 +1017,28 @@ fun SettingsScreen(
     }
 
     // Change PIN Dialog
+    if (pendingKidsPinAction != null) {
+        PinEntryDialog(
+            title = strings.kidsPinRequired,
+            strings = strings,
+            errorText = if (kidsPinError) strings.wrongPin else null,
+            onConfirm = { entered ->
+                if (entered == settings.parentalPin) {
+                    val action = pendingKidsPinAction
+                    pendingKidsPinAction = null
+                    kidsPinError = false
+                    action?.invoke()
+                } else {
+                    kidsPinError = true
+                }
+            },
+            onDismiss = {
+                pendingKidsPinAction = null
+                kidsPinError = false
+            }
+        )
+    }
+
     if (showChangePinDialog) {
         PinEntryDialog(
             title = strings.enterNewPinTitle,
