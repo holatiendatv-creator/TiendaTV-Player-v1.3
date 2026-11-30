@@ -113,6 +113,7 @@ data class MainUiState(
     val syncStatusMessage: String? = null,
     val showStartupProfilePicker: Boolean = false,
     val pendingViewerProfileSwitch: ViewerProfile? = null,
+    val pendingSettingsAccess: Boolean = false,
     val posterCacheSizeMb: Double = 0.0
 )
 
@@ -193,7 +194,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun hiddenCategoryIdsFor(profileId: Long, type: String): Set<String> {
-        val prefix = "$profileId|$type|"
+        val userPid = effectiveUserProfileId(profileId)
+        val prefix = "$userPid|$type|"
         return _state.value.settings.hiddenCategoryKeys
             .asSequence()
             .filter { it.startsWith(prefix) }
@@ -287,6 +289,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectTab(tab: NavTab) {
+        if (tab == NavTab.SETTINGS && _state.value.settings.isKidsModeActive && _state.value.selectedTab != NavTab.SETTINGS) {
+            _state.update { it.copy(pendingSettingsAccess = true, pinError = false) }
+            return
+        }
         _state.update { it.copy(selectedTab = tab, activeSeries = null) }
         val mediaType = when (tab) {
             NavTab.MOVIES -> MediaType.MOVIE
@@ -560,23 +566,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun verifyParentalPin(enteredPin: String) {
         val expected = _state.value.settings.parentalPin
         if (enteredPin == expected) {
-            val target = _state.value.pendingParentalItem
+            val targetItem = _state.value.pendingParentalItem
+            val targetProfile = _state.value.pendingViewerProfileSwitch
+            val openSettings = _state.value.pendingSettingsAccess
             _state.update {
                 it.copy(
-                    parentalUnlockedSession = true,
+                    parentalUnlockedSession = if (targetItem != null) true else it.parentalUnlockedSession,
                     pendingParentalItem = null,
+                    pendingViewerProfileSwitch = null,
+                    pendingSettingsAccess = false,
+                    selectedTab = if (openSettings) NavTab.SETTINGS else it.selectedTab,
+                    activeSeries = if (openSettings) null else it.activeSeries,
                     pinError = false
                 )
             }
-            _state.value.activeProfile?.let { refreshAllSections(it) }
-            if (target != null) proceedOpenMedia(target)
+            if (targetProfile != null) {
+                viewModelScope.launch { settingsStore.setActiveViewerProfile(targetProfile.id) }
+            }
+            if (targetItem != null) {
+                _state.value.activeProfile?.let { refreshAllSections(it) }
+                proceedOpenMedia(targetItem)
+            }
         } else {
             _state.update { it.copy(pinError = true) }
         }
     }
 
     fun dismissParentalPrompt() {
-        _state.update { it.copy(pendingParentalItem = null, pinError = false) }
+        _state.update {
+            it.copy(
+                pendingParentalItem = null,
+                pendingViewerProfileSwitch = null,
+                pendingSettingsAccess = false,
+                pinError = false
+            )
+        }
     }
 
     private fun proceedOpenMedia(item: MediaItemEntity) {
@@ -828,13 +852,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleCategoryHidden(type: String, categoryId: String) {
         val profile = _state.value.activeProfile ?: return
-        val key = "${profile.id}|$type|$categoryId"
+        val userPid = effectiveUserProfileId(profile.id)
+        val key = "$userPid|$type|$categoryId"
         viewModelScope.launch { settingsStore.toggleCategoryHidden(key) }
     }
 
     fun showAllCategoriesForType(type: String) {
         val profile = _state.value.activeProfile ?: return
-        viewModelScope.launch { settingsStore.clearHiddenCategoriesForPrefix("${profile.id}|$type|") }
+        val userPid = effectiveUserProfileId(profile.id)
+        viewModelScope.launch { settingsStore.clearHiddenCategoriesForPrefix("$userPid|$type|") }
     }
 
     fun selectViewerProfile(target: ViewerProfile) {
@@ -843,7 +869,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(showStartupProfilePicker = false) }
             return
         }
-        if (current.isKids && !target.isKids) {
+        if (current.isKids) {
             _state.update {
                 it.copy(
                     pendingViewerProfileSwitch = target,

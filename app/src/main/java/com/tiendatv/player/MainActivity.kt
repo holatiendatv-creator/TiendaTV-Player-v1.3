@@ -12,6 +12,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.window.Dialog
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.window.DialogProperties
+import com.tiendatv.player.ui.components.tvFocusable
 import com.tiendatv.player.ui.components.GlassPillButton
 import kotlinx.coroutines.delay
 import androidx.activity.compose.setContent
@@ -546,49 +554,125 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                         }
                     }
 
-                    // Startup "Who's watching?" Profile Picker (when Ask on launch is enabled)
+                    // Startup "Who's watching?" Horizontal Firestick-Style Profile Picker
                     if (state.showStartupProfilePicker && state.settings.viewerProfiles.size > 1) {
-                        val firstProfFocus = remember { FocusRequester() }
-                        LaunchedEffect(Unit) {
-                            delay(80L)
-                            runCatching { firstProfFocus.requestFocus() }
+                        val initialProfFocus = remember { FocusRequester() }
+                        val activeIdx = remember(state.settings.viewerProfiles, state.settings.activeViewerProfileId) {
+                            state.settings.viewerProfiles
+                                .indexOfFirst { it.id == state.settings.activeViewerProfileId }
+                                .coerceAtLeast(0)
                         }
-                        Dialog(onDismissRequest = { viewModel.dismissStartupProfilePicker() }) {
+                        val avatarGradients = remember {
+                            listOf(
+                                listOf(Color(0xFFFF5A1F), Color(0xFFF5B041)), // Principal (TiendaTV Orange-Gold)
+                                listOf(Color(0xFF00A8E8), Color(0xFF3A86FF)), // Blue-Cyan
+                                listOf(Color(0xFF9B5DE5), Color(0xFFF15BB5)), // Purple-Pink
+                                listOf(Color(0xFF00B894), Color(0xFF00CEC9)), // Emerald-Teal
+                                listOf(Color(0xFFE63946), Color(0xFFFF9F1C)), // Crimson-Amber
+                                listOf(Color(0xFF4361EE), Color(0xFF7209B7))  // Indigo-Violet
+                            )
+                        }
+                        LaunchedEffect(Unit) {
+                            delay(90L)
+                            runCatching { initialProfFocus.requestFocus() }
+                        }
+                        Dialog(
+                            onDismissRequest = { viewModel.dismissStartupProfilePicker() },
+                            properties = DialogProperties(usePlatformDefaultWidth = false)
+                        ) {
                             Column(
                                 modifier = Modifier
-                                    .width(420.dp)
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(Color(0xF5050507))
-                                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(20.dp))
-                                    .padding(24.dp),
-                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                                    .padding(horizontal = 36.dp)
+                                    .clip(RoundedCornerShape(28.dp))
+                                    .background(Color(0xF5080A10))
+                                    .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(28.dp))
+                                    .padding(horizontal = 40.dp, vertical = 32.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(26.dp)
                             ) {
                                 Text(
                                     text = strings.whoIsWatching,
                                     color = Color.White,
-                                    fontSize = 20.sp,
+                                    fontSize = 26.sp,
                                     fontWeight = FontWeight.ExtraBold
                                 )
-                                state.settings.viewerProfiles.forEachIndexed { idx, vp ->
-                                    val label = if (vp.isKids) "${vp.name} (${strings.kidsBadge})" else vp.name
-                                    GlassPillButton(
-                                        text = label,
-                                        primary = vp.id == state.settings.activeViewerProfileId,
-                                        modifier = if (idx == 0) {
-                                            Modifier.fillMaxWidth().focusRequester(firstProfFocus)
-                                        } else {
-                                            Modifier.fillMaxWidth()
-                                        },
-                                        onClick = { viewModel.selectViewerProfile(vp) }
-                                    )
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(26.dp, Alignment.CenterHorizontally),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    itemsIndexed(state.settings.viewerProfiles, key = { _, vp -> vp.id }) { idx, vp ->
+                                        val isCurrent = vp.id == state.settings.activeViewerProfileId
+                                        var tileFocused by remember { mutableStateOf(false) }
+                                        val grad = avatarGradients[idx % avatarGradients.size]
+                                        Column(
+                                            modifier = Modifier
+                                                .width(114.dp)
+                                                .then(if (idx == activeIdx) Modifier.focusRequester(initialProfFocus) else Modifier)
+                                                .onFocusChanged { tileFocused = it.isFocused }
+                                                .tvFocusable(
+                                                    shape = RoundedCornerShape(20.dp),
+                                                    focusScale = 1.09f,
+                                                    onClick = { viewModel.selectViewerProfile(vp) }
+                                                )
+                                                .padding(vertical = 8.dp, horizontal = 6.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(92.dp)
+                                                    .clip(CircleShape)
+                                                    .border(
+                                                        width = if (tileFocused) 3.5.dp else if (isCurrent) 2.dp else 1.5.dp,
+                                                        color = when {
+                                                            tileFocused -> Color.White
+                                                            isCurrent -> Color(0xB3FF5A1F)
+                                                            else -> Color(0x33FFFFFF)
+                                                        },
+                                                        shape = CircleShape
+                                                    )
+                                                    .padding(4.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Brush.linearGradient(grad)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Person,
+                                                    contentDescription = vp.name,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(48.dp)
+                                                )
+                                            }
+                                            Text(
+                                                text = vp.name,
+                                                color = if (tileFocused) Color.White else Color(0xCCFFFFFF),
+                                                fontSize = 15.5.sp,
+                                                fontWeight = if (tileFocused || isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (vp.isKids) {
+                                                Text(
+                                                    text = strings.kidsBadge.uppercase(),
+                                                    color = Color(0xFF4CC9F0),
+                                                    fontSize = 10.5.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(Color(0x294CC9F0))
+                                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
 
-                    if (state.pendingParentalItem != null || state.pendingViewerProfileSwitch != null) {
+                    if (state.pendingParentalItem != null || state.pendingViewerProfileSwitch != null || state.pendingSettingsAccess) {
                         PinEntryDialog(
-                            title = if (state.pendingViewerProfileSwitch != null) strings.kidsPinRequired else strings.enterPinTitle,
+                            title = if (state.pendingViewerProfileSwitch != null || state.pendingSettingsAccess) strings.kidsPinRequired else strings.enterPinTitle,
                             strings = strings,
                             errorText = if (state.pinError) strings.wrongPin else null,
                             onConfirm = { viewModel.verifyParentalPin(it) },

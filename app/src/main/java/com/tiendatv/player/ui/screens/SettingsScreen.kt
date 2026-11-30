@@ -282,7 +282,7 @@ fun SettingsScreen(
         }
         SettingsSubScreen.MANAGE_CATEGORIES -> {
             ManageCategoriesSubScreen(
-                activeProfileId = activeProfile?.id ?: 0L,
+                activeProfileId = settings.effectiveUserDataProfileId(activeProfile?.id ?: 0L),
                 hiddenKeys = settings.hiddenCategoryKeys,
                 allRawCategoriesByType = allRawCategoriesByType,
                 strings = strings,
