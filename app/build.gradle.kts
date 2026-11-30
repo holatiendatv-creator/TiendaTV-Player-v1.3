@@ -13,8 +13,8 @@ android {
         applicationId = "com.tiendatv.player"
         minSdk = 21
         targetSdk = 35
-        versionCode = 47
-        versionName = "2.29.0"
+        versionCode = 48
+        versionName = "2.30.0"
 
         // Pre-configured default Xtream Codes server URL (editable here or in AppConfig.kt)
         buildConfigField("String", "DEFAULT_XTREAM_SERVER", "\"http://tiendalatinatv.com\"")
@@ -112,6 +112,8 @@ dependencies {
     implementation("androidx.media3:media3-datasource-okhttp:$media3Version")
     implementation("androidx.media3:media3-ui:$media3Version")
     implementation("androidx.media3:media3-common:$media3Version")
+    // FFmpeg software audio decoder (AC-3, E-AC-3, DTS, TrueHD, MP2) for Nvidia Shield & TVs without HDMI passthrough
+    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
 
     // Room Local Database (Fast indexed catalog for 100,000+ items)
     val roomVersion = "2.6.1"

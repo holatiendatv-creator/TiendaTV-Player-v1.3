@@ -294,7 +294,7 @@ class TiendaPlayerController(
                 if (preferSoftwareDecoder) {
                     DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
                 } else {
-                    DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
+                    DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
                 }
             )
 
@@ -381,22 +381,48 @@ class TiendaPlayerController(
         if (audioGroups.isEmpty()) return
 
         appliedAutoAudioForCurrentItem = true
+
+        // Log all discovered audio tracks (codec, channels, language, support, selected) for diagnostics
+        val summaryParts = mutableListOf<String>()
+        var anySelected = false
+        var firstSupported: Pair<Tracks.Group, Int>? = null
+        var preferredMatch: Pair<Tracks.Group, Int>? = null
+
         for (group in audioGroups) {
             for (i in 0 until group.length) {
-                if (!group.isTrackSupported(i)) continue
                 val fmt = group.getTrackFormat(i)
-                val combined = "${fmt.language.orEmpty()} ${fmt.label.orEmpty()}".lowercase(Locale.ROOT)
-                if (keywords.any { kw -> combined.contains(kw) }) {
-                    if (!group.isTrackSelected(i)) {
-                        val override = TrackSelectionOverride(group.mediaTrackGroup, i)
-                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                            .buildUpon()
-                            .setOverrideForType(override)
-                            .build()
+                val supported = group.isTrackSupported(i)
+                val selected = group.isTrackSelected(i)
+                if (selected) anySelected = true
+                val mime = fmt.sampleMimeType?.substringAfter("/")?.uppercase(Locale.ROOT) ?: "?"
+                val lang = fmt.language?.ifBlank { "und" } ?: "und"
+                summaryParts.add("$mime/${fmt.channelCount}ch/$lang(${if (supported) "ok" else "no"}${if (selected) "*" else ""})")
+
+                if (supported) {
+                    if (firstSupported == null) firstSupported = group to i
+                    if (preferredMatch == null) {
+                        val combined = "${fmt.language.orEmpty()} ${fmt.label.orEmpty()}".lowercase(Locale.ROOT)
+                        if (keywords.any { kw -> combined.contains(kw) }) {
+                            preferredMatch = group to i
+                        }
                     }
-                    return
                 }
             }
+        }
+        StreamDiagnostics.recordAudioTracks(
+            exoPlayer.currentPosition,
+            summaryParts.take(4).joinToString(", ")
+        )
+
+        // 1. Prefer matching language track if found
+        val target = preferredMatch ?: if (!anySelected) firstSupported else null
+        if (target != null && !target.first.isTrackSelected(target.second)) {
+            val override = TrackSelectionOverride(target.first.mediaTrackGroup, target.second)
+            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                .buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                .setOverrideForType(override)
+                .build()
         }
     }
 

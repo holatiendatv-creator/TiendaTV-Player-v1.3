@@ -119,6 +119,11 @@ object StreamDiagnostics {
     }
 
     @Synchronized
+    fun recordAudioTracks(positionMs: Long, summary: String) {
+        addEvent(positionMs, "AUDIO_TRACKS $summary")
+    }
+
+    @Synchronized
     fun recordLoadError(positionMs: Long, detail: String) {
         _snapshot.update { it.copy(loadErrorCount = it.loadErrorCount + 1) }
         addEvent(positionMs, "NET_ERR $detail")
