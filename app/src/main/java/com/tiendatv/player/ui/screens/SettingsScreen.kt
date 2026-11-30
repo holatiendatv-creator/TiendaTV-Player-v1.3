@@ -112,6 +112,7 @@ import com.tiendatv.player.player.VideoAspectMode
 import com.tiendatv.player.ui.components.GlassCard
 import com.tiendatv.player.ui.components.GlassPillButton
 import com.tiendatv.player.ui.components.PinEntryDialog
+import com.tiendatv.player.ui.components.WhatsAppQrDialog
 import com.tiendatv.player.ui.components.tvFocusable
 import com.tiendatv.player.ui.i18n.AppStrings
 import com.tiendatv.player.ui.theme.AppThemePreset
@@ -220,6 +221,7 @@ fun SettingsScreen(
     var updateState by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
     var showUpdateConfirmDialog by remember { mutableStateOf(false) }
     var cacheClearedBanner by remember { mutableStateOf(false) }
+    var activeWhatsAppQr by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     fun returnToMainSettings() {
         if (subScreen != SettingsSubScreen.MAIN) {
@@ -313,7 +315,8 @@ fun SettingsScreen(
                 accountDetails = accountDetails,
                 strings = strings,
                 onBack = { returnToMainSettings() },
-                onRefresh = onRefreshAccount
+                onRefresh = onRefreshAccount,
+                onOpenWhatsAppQr = { title, msg -> activeWhatsAppQr = title to msg }
             )
         }
         SettingsSubScreen.LINK_DEVICES -> {
@@ -822,7 +825,7 @@ fun SettingsScreen(
                                     verticalPadding = 7.dp,
                                     onClick = {
                                         val msg = "Hola TiendaTV, quiero renovar mi cuenta: ${activeProfile?.username.orEmpty()} (${accountDetails?.planName.orEmpty()})."
-                                        openWhatsApp(context, msg)
+                                        activeWhatsAppQr = strings.renewButton to msg
                                     }
                                 )
                             }
@@ -834,7 +837,7 @@ fun SettingsScreen(
                                     focusScale = 1.02f,
                                     onClick = {
                                         val msg = "TiendaTV Account — User: ${activeProfile?.username.orEmpty()} | Plan: ${accountDetails?.planName.orEmpty()} | Expires: ${accountDetails?.expiresFormatted.orEmpty()}"
-                                        openWhatsApp(context, msg)
+                                        activeWhatsAppQr = strings.sendToMySeller to msg
                                     }
                                 )
                                 .padding(horizontal = 6.dp, vertical = 6.dp),
@@ -893,7 +896,7 @@ fun SettingsScreen(
                                 text = strings.messageMySeller,
                                 icon = Icons.Rounded.SupportAgent,
                                 onClick = {
-                                    openWhatsApp(context, "Hola TiendaTV, necesito ayuda con mi cuenta (${activeProfile?.username.orEmpty()}).")
+                                    activeWhatsAppQr = strings.messageMySeller to "Hola TiendaTV, necesito ayuda con mi cuenta (${activeProfile?.username.orEmpty()})."
                                 }
                             )
                             GlassPillButton(
@@ -911,7 +914,7 @@ fun SettingsScreen(
                                             append(snap.events.take(5).joinToString("\n"))
                                         }
                                     }
-                                    openWhatsApp(context, report)
+                                    activeWhatsAppQr = strings.reportProblem to report
                                 }
                             )
                         }
@@ -961,6 +964,15 @@ fun SettingsScreen(
     }
 
     // Change PIN Dialog
+    activeWhatsAppQr?.let { (qrTitle, qrMsg) ->
+        WhatsAppQrDialog(
+            title = qrTitle,
+            message = qrMsg,
+            strings = strings,
+            onDismiss = { activeWhatsAppQr = null }
+        )
+    }
+
     if (pendingKidsPinAction != null) {
         PinEntryDialog(
             title = strings.kidsPinRequired,
@@ -1256,7 +1268,8 @@ private fun MyAccountSubScreen(
     accountDetails: XtreamAccountDetails?,
     strings: AppStrings,
     onBack: () -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    onOpenWhatsAppQr: (title: String, message: String) -> Unit
 ) {
     val c = LocalTiendaColors.current
     val context = LocalContext.current
@@ -1297,7 +1310,7 @@ private fun MyAccountSubScreen(
                     icon = Icons.Rounded.Send,
                     primary = urgent,
                     onClick = {
-                        openWhatsApp(context, "Hola TiendaTV, consulta sobre mi cuenta: ${activeProfile?.username.orEmpty()} (${accountDetails?.planName.orEmpty()}).")
+                        onOpenWhatsAppQr(strings.renewButton, "Hola TiendaTV, consulta sobre mi cuenta: ${activeProfile?.username.orEmpty()}.")
                     }
                 )
             }

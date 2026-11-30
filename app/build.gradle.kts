@@ -13,8 +13,8 @@ android {
         applicationId = "com.tiendatv.player"
         minSdk = 21
         targetSdk = 35
-        versionCode = 62
-        versionName = "3.1.3"
+        versionCode = 63
+        versionName = "3.1.4"
 
         // Pre-configured default Xtream Codes server URL (editable here or in AppConfig.kt)
         buildConfigField("String", "DEFAULT_XTREAM_SERVER", "\"http://tiendalatinatv.com\"")
@@ -132,6 +132,7 @@ dependencies {
     // Networking & Streaming JSON Parsing
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.code.gson:gson:2.11.0")
+    implementation("com.google.zxing:core:3.5.3")
 
     // Async Image Loading (Posters & Channel Logos)
     implementation("io.coil-kt:coil-compose:2.7.0")

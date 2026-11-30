@@ -86,6 +86,7 @@ import com.tiendatv.player.ui.components.NavTab
 import com.tiendatv.player.ui.components.PinEntryDialog
 import com.tiendatv.player.ui.components.ProvideSmoothTvScrolling
 import com.tiendatv.player.ui.components.TiendaNavigationRail
+import com.tiendatv.player.ui.components.WhatsAppQrDialog
 import com.tiendatv.player.ui.i18n.stringsFor
 import com.tiendatv.player.ui.screens.CatalogGridScreen
 import com.tiendatv.player.ui.screens.HomeScreen
@@ -178,6 +179,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                 FrostedCanvasBackground(modifier = Modifier.safeDrawingPadding()) {
                     val activity = LocalContext.current as? Activity
                     var showExitDialog by remember { mutableStateOf(false) }
+                    var activeWhatsAppQr by remember { mutableStateOf<Pair<String, String>?>(null) }
                     val showLogin = !state.isInitializing && (state.activeProfile == null || state.showAddProfileModal)
                     if (state.isInitializing) {
                         Box(
@@ -829,19 +831,21 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                         onClick = {
                                             viewModel.dismissExpirationReminder()
                                             val msg = "Hola TiendaTV, quiero renovar mi cuenta: ${state.activeProfile?.username.orEmpty()} (${state.accountDetails?.expiresFormatted.orEmpty()})."
-                                            val url = "https://wa.me/${AppConfig.SELLER_WHATSAPP_NUMBER}?text=${Uri.encode(msg)}"
-                                            runCatching {
-                                                ctx.startActivity(
-                                                    Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-                                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                    }
-                                                )
-                                            }
+                                            activeWhatsAppQr = strings.renewButton to msg
                                         }
                                     )
                                 }
                             }
                         }
+                    }
+
+                    activeWhatsAppQr?.let { (qrTitle, qrMsg) ->
+                        WhatsAppQrDialog(
+                            title = qrTitle,
+                            message = qrMsg,
+                            strings = strings,
+                            onDismiss = { activeWhatsAppQr = null }
+                        )
                     }
 
                     if (state.pendingParentalItem != null || state.pendingViewerProfileSwitch != null || state.pendingSettingsAccess) {
