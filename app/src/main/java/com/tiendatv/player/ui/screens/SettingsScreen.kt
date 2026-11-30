@@ -324,19 +324,48 @@ fun SettingsScreen(
                     }
                 }
 
-                // 1. APP UPDATES Card (Preserved intact with Yes/No popup)
+                // 1. PROFILES Card (with Check for Updates pill to the right of My Profile)
                 item {
-                    SettingsGroupCard(title = strings.updatesSection.uppercase()) {
+                    SettingsGroupCard(title = strings.profilesSection.uppercase()) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Text(
-                                text = "${AppConfig.APP_NAME} v${AppConfig.APP_VERSION} (${AppConfig.VERSION_CODE})",
-                                color = c.textSecondary,
-                                fontSize = 13.5.sp
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.linearGradient(listOf(c.accent, c.badgeGold))
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (activeViewer.isKids) Icons.Rounded.Person else Icons.Rounded.Home,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = activeViewer.name,
+                                    color = c.textPrimary,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (activeViewer.isKids) {
+                                    Text(
+                                        text = strings.kidsBadge,
+                                        color = c.accent,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
                             when (val st = updateState) {
                                 is UpdateState.Available -> {
                                     GlassPillButton(
@@ -406,50 +435,6 @@ fun SettingsScreen(
                             is UpdateState.PermissionRequired -> Text(strings.allowInstallPermission, color = c.accentLight, fontSize = 13.sp)
                             is UpdateState.Error -> Text("${strings.updateError} ${st.message}", color = c.danger, fontSize = 13.sp)
                             else -> Unit
-                        }
-                    }
-                }
-
-                // 2. PROFILES Card (SafeOne style)
-                item {
-                    SettingsGroupCard(title = strings.profilesSection.uppercase()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.padding(vertical = 4.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        Brush.linearGradient(listOf(c.accent, c.badgeGold))
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (activeViewer.isKids) Icons.Rounded.Person else Icons.Rounded.Home,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = activeViewer.name,
-                                    color = c.textPrimary,
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                if (activeViewer.isKids) {
-                                    Text(
-                                        text = strings.kidsBadge,
-                                        color = c.accent,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
                         }
                         SettingsChevronRow(
                             icon = Icons.Rounded.Group,

@@ -85,7 +85,7 @@ fun TiendaNavigationRail(
     val c = LocalTiendaColors.current
     var isRailFocused by remember { mutableStateOf(false) }
 
-    val isExpanded = isRailFocused || selectedTab == NavTab.SETTINGS
+    val isExpanded = isRailFocused || selectedTab == NavTab.SETTINGS || selectedTab == NavTab.SEARCH
     val railWidth by animateDpAsState(
         targetValue = if (isExpanded) 144.dp else 56.dp,
         animationSpec = tween(durationMillis = 130),
