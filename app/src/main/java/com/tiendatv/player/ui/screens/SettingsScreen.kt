@@ -908,7 +908,7 @@ fun SettingsScreen(
                                         append("TiendaTV Problem Report (v${AppConfig.APP_VERSION})\n")
                                         append("User: ${activeProfile?.username.orEmpty()}\n")
                                         if (snap.title.isNotBlank()) {
-                                            append("Stream: ${snap.title} | Buf: ${snap.bufferPreset}\n")
+                                            append("Stream: ${snap.title} | Server: ${snap.serverHost.ifBlank { "-" }} | Buf: ${snap.bufferPreset}\n")
                                             append("Video: ${snap.videoInfo} | Audio: ${snap.audioInfo} | Dec: ${snap.decoderName}\n")
                                             append("Speed: ${String.format(Locale.US, "%.1f", snap.lastSpeedMbps)} Mbps (peak ${String.format(Locale.US, "%.1f", snap.peakSpeedMbps)}) | Stalls: ${snap.stallCount} | Dropped: ${snap.droppedFrames}\n")
                                             append(snap.events.take(5).joinToString("\n"))
@@ -1493,7 +1493,7 @@ private fun NetworkDiagnosticsSubScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "${streamDiag.title} | Buffer: ${streamDiag.bufferPreset}",
+                            text = "${streamDiag.title} | Server: ${streamDiag.serverHost.ifBlank { "-" }} | Buffer: ${streamDiag.bufferPreset}",
                             color = c.textPrimary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,

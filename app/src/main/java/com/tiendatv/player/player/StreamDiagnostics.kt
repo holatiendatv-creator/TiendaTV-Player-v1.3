@@ -33,6 +33,21 @@ object StreamDiagnostics {
     private val _snapshot = MutableStateFlow(StreamDiagSnapshot())
     val snapshot: StateFlow<StreamDiagSnapshot> = _snapshot.asStateFlow()
 
+    /**
+     * Converts a server hostname/IP into a consistent, unreadable 4-char ID (e.g. "SRV-7C2A")
+     * so redirects and host-specific issues stay diagnosable without ever exposing the URL.
+     */
+    fun maskHost(rawHost: String): String {
+        val clean = rawHost.trim().lowercase()
+        if (clean.isBlank()) return "-"
+        var h = 2166136261L
+        for (ch in clean) {
+            h = (h xor ch.code.toLong()) * 16777619L
+        }
+        val code = (h and 0xFFFFL).toString(16).uppercase().padStart(4, '0')
+        return "SRV-$code"
+    }
+
     @Synchronized
     fun startSession(title: String, isLive: Boolean, bufferPreset: String, host: String) {
         val rt = Runtime.getRuntime()
@@ -42,20 +57,21 @@ object StreamDiagnostics {
             title = title,
             isLive = isLive,
             bufferPreset = bufferPreset,
-            serverHost = host,
+            serverHost = maskHost(host),
             heapUsedMb = usedMb,
             heapMaxMb = maxMb,
-            events = listOf("[00:00] START (${if (isLive) "LIVE" else "VOD"} / $bufferPreset)")
+            events = listOf("[00:00] START (${if (isLive) "LIVE" else "VOD"} / $bufferPreset) srv=${maskHost(host)}")
         )
     }
 
     @Synchronized
     fun updateHost(host: String) {
         if (host.isBlank()) return
+        val masked = maskHost(host)
         val prev = _snapshot.value.serverHost
-        if (prev != host) {
-            _snapshot.update { it.copy(serverHost = host) }
-            addEvent(0L, "REDIRECT")
+        if (prev != masked) {
+            _snapshot.update { it.copy(serverHost = masked) }
+            addEvent(0L, "REDIRECT srv=$masked")
         }
     }
 
