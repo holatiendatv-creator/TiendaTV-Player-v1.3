@@ -5,10 +5,17 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
+import com.tiendatv.player.config.AppConfig
 import com.tiendatv.player.player.BufferPreset
 import com.tiendatv.player.player.VideoAspectMode
+import com.tiendatv.player.ui.theme.themePresetForId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -16,7 +23,8 @@ private val Context.tiendaDataStore: DataStore<Preferences> by preferencesDataSt
 
 enum class AppLanguage(val code: String) {
     ES("es"),
-    EN("en");
+    EN("en"),
+    PT("pt");
 
     companion object {
         fun fromCode(code: String?): AppLanguage =
@@ -24,42 +32,160 @@ enum class AppLanguage(val code: String) {
     }
 }
 
+enum class ResumeBehavior {
+    ASK,
+    ALWAYS_RESUME,
+    START_OVER;
+
+    companion object {
+        fun fromName(name: String?): ResumeBehavior =
+            entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: ALWAYS_RESUME
+    }
+}
+
+data class ViewerProfile(
+    val id: String,
+    val name: String,
+    val isKids: Boolean = false,
+    val slotIndex: Int = 0
+)
+
+val DefaultViewerProfiles = listOf(
+    ViewerProfile(id = "principal", name = "Principal", isKids = false, slotIndex = 0)
+)
+
 data class UserSettings(
     val darkCinemaMode: Boolean = true,
+    val themeId: String = "noche",
     val language: AppLanguage = AppLanguage.ES,
     val bufferPreset: BufferPreset = BufferPreset.BALANCED,
     val preferSoftwareDecoder: Boolean = false,
     val defaultAspectMode: VideoAspectMode = VideoAspectMode.FIT,
     val parentalEnabled: Boolean = false,
-    val parentalPin: String = "0000"
-)
+    val parentalPin: String = "0000",
+    // Watching & Playback
+    val openOnLastChannel: Boolean = false,
+    val autoPlayNextEpisode: Boolean = true,
+    val sleepTimerMinutes: Int = 0,
+    val resumeBehavior: ResumeBehavior = ResumeBehavior.ALWAYS_RESUME,
+    val defaultSubtitleLang: String = "off",
+    val subtitleScale: Float = 1.0f,
+    val epgOnlyWithProgram: Boolean = false,
+    val use24HourClock: Boolean = false,
+    // Hidden categories ("$profileId|$type|$categoryId")
+    val hiddenCategoryKeys: Set<String> = emptySet(),
+    // People profiles (Principal / Kids / custom)
+    val viewerProfiles: List<ViewerProfile> = DefaultViewerProfiles,
+    val activeViewerProfileId: String = "principal",
+    val askProfileOnLaunch: Boolean = false,
+    // Last channel + Cross-device sync
+    val lastLiveChannelUid: String = "",
+    val syncCode: String = "",
+    val syncEndpointUrl: String = AppConfig.SYNC_ENDPOINT_URL
+) {
+    val activeViewerProfile: ViewerProfile
+        get() = viewerProfiles.firstOrNull { it.id == activeViewerProfileId }
+            ?: viewerProfiles.firstOrNull()
+            ?: DefaultViewerProfiles.first()
+
+    val isKidsModeActive: Boolean
+        get() = activeViewerProfile.isKids
+
+    /**
+     * Principal (slotIndex == 0) uses the exact playlist profileId (preserving 100% of existing history/favorites).
+     * Additional family/Kids profiles get their own isolated derived ID with zero Room schema migration.
+     */
+    fun effectiveUserDataProfileId(playlistProfileId: Long): Long {
+        val slot = activeViewerProfile.slotIndex
+        return if (slot <= 0) playlistProfileId else playlistProfileId * 1000L + slot
+    }
+}
 
 class SettingsDataStore(private val context: Context) {
 
+    private val gson = Gson()
+    private val viewerListType = object : TypeToken<List<ViewerProfile>>() {}.type
+
     private object Keys {
         val DARK_CINEMA_MODE = booleanPreferencesKey("dark_cinema_mode")
+        val THEME_ID = stringPreferencesKey("theme_id")
         val LANGUAGE = stringPreferencesKey("language")
         val BUFFER_PRESET = stringPreferencesKey("buffer_preset")
         val PREFER_SOFTWARE_DECODER = booleanPreferencesKey("prefer_software_decoder")
         val DEFAULT_ASPECT_MODE = stringPreferencesKey("default_aspect_mode")
         val PARENTAL_ENABLED = booleanPreferencesKey("parental_enabled")
         val PARENTAL_PIN = stringPreferencesKey("parental_pin")
+
+        val OPEN_ON_LAST_CHANNEL = booleanPreferencesKey("open_on_last_channel")
+        val AUTO_PLAY_NEXT = booleanPreferencesKey("auto_play_next_episode")
+        val SLEEP_TIMER_MIN = intPreferencesKey("sleep_timer_min")
+        val RESUME_BEHAVIOR = stringPreferencesKey("resume_behavior")
+        val DEFAULT_SUB_LANG = stringPreferencesKey("default_sub_lang")
+        val SUBTITLE_SCALE = floatPreferencesKey("subtitle_scale")
+        val EPG_ONLY_WITH_PROG = booleanPreferencesKey("epg_only_with_prog")
+        val USE_24H_CLOCK = booleanPreferencesKey("use_24h_clock")
+
+        val HIDDEN_CATEGORIES = stringSetPreferencesKey("hidden_category_keys")
+        val VIEWER_PROFILES_JSON = stringPreferencesKey("viewer_profiles_json")
+        val ACTIVE_VIEWER_PROFILE_ID = stringPreferencesKey("active_viewer_profile_id")
+        val ASK_PROFILE_ON_LAUNCH = booleanPreferencesKey("ask_profile_on_launch")
+
+        val LAST_LIVE_UID = stringPreferencesKey("last_live_uid")
+        val SYNC_CODE = stringPreferencesKey("sync_code")
+        val SYNC_ENDPOINT_URL = stringPreferencesKey("sync_endpoint_url")
     }
 
     val settingsFlow: Flow<UserSettings> = context.tiendaDataStore.data.map { prefs ->
+        val legacyDark = prefs[Keys.DARK_CINEMA_MODE] ?: true
+        val savedThemeId = prefs[Keys.THEME_ID] ?: if (legacyDark) "noche" else "atardecer"
+        val resolvedPreset = themePresetForId(savedThemeId, fallbackDark = legacyDark)
+        val parsedProfiles: List<ViewerProfile> = runCatching {
+            val raw = prefs[Keys.VIEWER_PROFILES_JSON]
+            if (raw.isNullOrBlank()) DefaultViewerProfiles
+            else (gson.fromJson<List<ViewerProfile>>(raw, viewerListType) ?: DefaultViewerProfiles)
+                .ifEmpty { DefaultViewerProfiles }
+        }.getOrDefault(DefaultViewerProfiles)
+
         UserSettings(
-            darkCinemaMode = prefs[Keys.DARK_CINEMA_MODE] ?: true,
+            darkCinemaMode = resolvedPreset.isDark,
+            themeId = resolvedPreset.id,
             language = AppLanguage.fromCode(prefs[Keys.LANGUAGE]),
             bufferPreset = BufferPreset.fromName(prefs[Keys.BUFFER_PRESET]),
             preferSoftwareDecoder = prefs[Keys.PREFER_SOFTWARE_DECODER] ?: false,
             defaultAspectMode = VideoAspectMode.fromName(prefs[Keys.DEFAULT_ASPECT_MODE]),
             parentalEnabled = prefs[Keys.PARENTAL_ENABLED] ?: false,
-            parentalPin = prefs[Keys.PARENTAL_PIN] ?: "0000"
+            parentalPin = prefs[Keys.PARENTAL_PIN] ?: "0000",
+            openOnLastChannel = prefs[Keys.OPEN_ON_LAST_CHANNEL] ?: false,
+            autoPlayNextEpisode = prefs[Keys.AUTO_PLAY_NEXT] ?: true,
+            sleepTimerMinutes = prefs[Keys.SLEEP_TIMER_MIN] ?: 0,
+            resumeBehavior = ResumeBehavior.fromName(prefs[Keys.RESUME_BEHAVIOR]),
+            defaultSubtitleLang = prefs[Keys.DEFAULT_SUB_LANG] ?: "off",
+            subtitleScale = prefs[Keys.SUBTITLE_SCALE] ?: 1.0f,
+            epgOnlyWithProgram = prefs[Keys.EPG_ONLY_WITH_PROG] ?: false,
+            use24HourClock = prefs[Keys.USE_24H_CLOCK] ?: false,
+            hiddenCategoryKeys = prefs[Keys.HIDDEN_CATEGORIES] ?: emptySet(),
+            viewerProfiles = parsedProfiles,
+            activeViewerProfileId = prefs[Keys.ACTIVE_VIEWER_PROFILE_ID] ?: "principal",
+            askProfileOnLaunch = prefs[Keys.ASK_PROFILE_ON_LAUNCH] ?: false,
+            lastLiveChannelUid = prefs[Keys.LAST_LIVE_UID] ?: "",
+            syncCode = prefs[Keys.SYNC_CODE] ?: "",
+            syncEndpointUrl = prefs[Keys.SYNC_ENDPOINT_URL]?.takeIf { it.isNotBlank() } ?: AppConfig.SYNC_ENDPOINT_URL
         )
     }
 
     suspend fun setDarkCinemaMode(enabled: Boolean) {
-        context.tiendaDataStore.edit { it[Keys.DARK_CINEMA_MODE] = enabled }
+        context.tiendaDataStore.edit {
+            it[Keys.DARK_CINEMA_MODE] = enabled
+            it[Keys.THEME_ID] = if (enabled) "noche" else "atardecer"
+        }
+    }
+
+    suspend fun setThemeId(themeId: String) {
+        val preset = themePresetForId(themeId, fallbackDark = true)
+        context.tiendaDataStore.edit {
+            it[Keys.THEME_ID] = preset.id
+            it[Keys.DARK_CINEMA_MODE] = preset.isDark
+        }
     }
 
     suspend fun setLanguage(language: AppLanguage) {
@@ -85,5 +211,74 @@ class SettingsDataStore(private val context: Context) {
                 it[Keys.PARENTAL_PIN] = pin
             }
         }
+    }
+
+    suspend fun setOpenOnLastChannel(enabled: Boolean) {
+        context.tiendaDataStore.edit { it[Keys.OPEN_ON_LAST_CHANNEL] = enabled }
+    }
+
+    suspend fun setAutoPlayNextEpisode(enabled: Boolean) {
+        context.tiendaDataStore.edit { it[Keys.AUTO_PLAY_NEXT] = enabled }
+    }
+
+    suspend fun setSleepTimerMinutes(minutes: Int) {
+        context.tiendaDataStore.edit { it[Keys.SLEEP_TIMER_MIN] = minutes }
+    }
+
+    suspend fun setResumeBehavior(behavior: ResumeBehavior) {
+        context.tiendaDataStore.edit { it[Keys.RESUME_BEHAVIOR] = behavior.name }
+    }
+
+    suspend fun setDefaultSubtitleLang(lang: String) {
+        context.tiendaDataStore.edit { it[Keys.DEFAULT_SUB_LANG] = lang }
+    }
+
+    suspend fun setSubtitleScale(scale: Float) {
+        context.tiendaDataStore.edit { it[Keys.SUBTITLE_SCALE] = scale }
+    }
+
+    suspend fun setEpgOnlyWithProgram(enabled: Boolean) {
+        context.tiendaDataStore.edit { it[Keys.EPG_ONLY_WITH_PROG] = enabled }
+    }
+
+    suspend fun setUse24HourClock(enabled: Boolean) {
+        context.tiendaDataStore.edit { it[Keys.USE_24H_CLOCK] = enabled }
+    }
+
+    suspend fun toggleCategoryHidden(key: String) {
+        context.tiendaDataStore.edit { prefs ->
+            val current = prefs[Keys.HIDDEN_CATEGORIES] ?: emptySet()
+            prefs[Keys.HIDDEN_CATEGORIES] = if (current.contains(key)) current - key else current + key
+        }
+    }
+
+    suspend fun clearHiddenCategoriesForPrefix(prefix: String) {
+        context.tiendaDataStore.edit { prefs ->
+            val current = prefs[Keys.HIDDEN_CATEGORIES] ?: emptySet()
+            prefs[Keys.HIDDEN_CATEGORIES] = current.filterNot { it.startsWith(prefix) }.toSet()
+        }
+    }
+
+    suspend fun saveViewerProfiles(profiles: List<ViewerProfile>, activeId: String) {
+        context.tiendaDataStore.edit {
+            it[Keys.VIEWER_PROFILES_JSON] = gson.toJson(profiles)
+            it[Keys.ACTIVE_VIEWER_PROFILE_ID] = activeId
+        }
+    }
+
+    suspend fun setActiveViewerProfile(id: String) {
+        context.tiendaDataStore.edit { it[Keys.ACTIVE_VIEWER_PROFILE_ID] = id }
+    }
+
+    suspend fun setAskProfileOnLaunch(enabled: Boolean) {
+        context.tiendaDataStore.edit { it[Keys.ASK_PROFILE_ON_LAUNCH] = enabled }
+    }
+
+    suspend fun setLastLiveChannelUid(uid: String) {
+        context.tiendaDataStore.edit { it[Keys.LAST_LIVE_UID] = uid }
+    }
+
+    suspend fun setSyncCode(code: String) {
+        context.tiendaDataStore.edit { it[Keys.SYNC_CODE] = code }
     }
 }

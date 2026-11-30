@@ -100,7 +100,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
     val state by viewModel.state.collectAsState()
     val strings = remember(state.settings.language) { stringsFor(state.settings.language) }
 
-    TiendaTvTheme(darkCinemaMode = state.settings.darkCinemaMode) {
+    TiendaTvTheme(darkCinemaMode = state.settings.darkCinemaMode, themeId = state.settings.themeId) {
         ProvideSmoothTvScrolling {
             val activePlayback = state.activePlayback
             if (activePlayback != null) {
@@ -391,12 +391,29 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                     NavTab.SETTINGS -> SettingsScreen(
                                                         settings = state.settings,
                                                         profiles = state.profiles,
+                                                        activeProfile = state.activeProfile,
+                                                        accountDetails = state.accountDetails,
+                                                        networkDiag = state.networkDiag,
+                                                        runningNetworkDiag = state.runningNetworkDiag,
+                                                        allRawCategoriesByType = state.allRawCategoriesByType,
+                                                        syncBusy = state.syncBusy,
+                                                        syncStatusMessage = state.syncStatusMessage,
+                                                        posterCacheSizeMb = state.posterCacheSizeMb,
                                                         strings = strings,
-                                                        onToggleDarkCinema = { viewModel.setDarkCinemaMode(it) },
+                                                        onSelectTheme = { viewModel.setThemeId(it) },
                                                         onSelectLanguage = { viewModel.setLanguage(it) },
                                                         onSelectBuffer = { viewModel.setBufferPreset(it) },
                                                         onToggleSoftwareDecoder = { viewModel.setSoftwareDecoder(it) },
                                                         onSelectAspectMode = { viewModel.setDefaultAspectMode(it) },
+                                                        onToggleOpenOnLastChannel = { viewModel.setOpenOnLastChannel(it) },
+                                                        onToggleAutoPlayNext = { viewModel.setAutoPlayNextEpisode(it) },
+                                                        onSelectSleepTimer = { viewModel.setSleepTimerMinutes(it) },
+                                                        onSelectResumeBehavior = { viewModel.setResumeBehavior(it) },
+                                                        onSelectDefaultSubtitleLang = { viewModel.setDefaultSubtitleLang(it) },
+                                                        onSelectSubtitleScale = { viewModel.setSubtitleScale(it) },
+                                                        onToggleEpgOnlyWithProgram = { viewModel.setEpgOnlyWithProgram(it) },
+                                                        onToggleUse24HourClock = { viewModel.setUse24HourClock(it) },
+                                                        onRefreshEpg = { viewModel.refreshEpg() },
                                                         onUpdateParental = { enabled, pin ->
                                                             viewModel.setParentalControl(enabled, pin)
                                                         },
@@ -404,7 +421,18 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         onSyncActiveProfile = { viewModel.syncActiveProfile() },
                                                         onSwitchProfile = { viewModel.switchProfile(it) },
                                                         onDeleteProfile = { viewModel.deleteProfile(it) },
-                                                        onOpenAddProfile = { viewModel.openAddProfileModal(true) }
+                                                        onOpenAddProfile = { viewModel.openAddProfileModal(true) },
+                                                        onSelectViewerProfile = { viewModel.selectViewerProfile(it) },
+                                                        onAddViewerProfile = { name, kids -> viewModel.addViewerProfile(name, kids) },
+                                                        onDeleteViewerProfile = { viewModel.deleteViewerProfile(it) },
+                                                        onToggleAskProfileOnLaunch = { viewModel.setAskProfileOnLaunch(it) },
+                                                        onToggleCategoryHidden = { type, catId -> viewModel.toggleCategoryHidden(type, catId) },
+                                                        onShowAllCategoriesForType = { type -> viewModel.showAllCategoriesForType(type) },
+                                                        onRefreshAccount = { viewModel.refreshAccountDetails() },
+                                                        onRunNetworkDiagnostics = { viewModel.runNetworkDiagnostics() },
+                                                        onGenerateSyncCode = { viewModel.generateAndPushSyncCode() },
+                                                        onLinkWithSyncCode = { viewModel.linkWithSyncCode(it) },
+                                                        onClearCache = { viewModel.clearAppCache() }
                                                     )
                                                 }
                                         }
@@ -461,9 +489,101 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                         }
                     }
 
-                    if (state.pendingParentalItem != null) {
+                    // Resume Choice Prompt (when Settings -> Resume choice = Ask)
+                    val pendingResume = state.pendingResumeChoice
+                    if (pendingResume != null) {
+                        val resumeFocus = remember { FocusRequester() }
+                        LaunchedEffect(pendingResume.uid) {
+                            delay(60L)
+                            runCatching { resumeFocus.requestFocus() }
+                        }
+                        Dialog(onDismissRequest = { viewModel.dismissResumeChoice() }) {
+                            Column(
+                                modifier = Modifier
+                                    .width(400.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(Color(0xF5050507))
+                                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
+                                    .padding(22.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Text(
+                                    text = pendingResume.title,
+                                    color = Color.White,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = strings.resumePromptTitle,
+                                    color = Color(0xCCFFFFFF),
+                                    fontSize = 14.sp
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    GlassPillButton(
+                                        text = strings.resumeEpisode,
+                                        primary = true,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .focusRequester(resumeFocus),
+                                        onClick = { viewModel.confirmResumeChoice(true) }
+                                    )
+                                    GlassPillButton(
+                                        text = strings.startOver,
+                                        darkGlass = true,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = { viewModel.confirmResumeChoice(false) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Startup "Who's watching?" Profile Picker (when Ask on launch is enabled)
+                    if (state.showStartupProfilePicker && state.settings.viewerProfiles.size > 1) {
+                        val firstProfFocus = remember { FocusRequester() }
+                        LaunchedEffect(Unit) {
+                            delay(80L)
+                            runCatching { firstProfFocus.requestFocus() }
+                        }
+                        Dialog(onDismissRequest = { viewModel.dismissStartupProfilePicker() }) {
+                            Column(
+                                modifier = Modifier
+                                    .width(420.dp)
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(Color(0xF5050507))
+                                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(20.dp))
+                                    .padding(24.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Text(
+                                    text = strings.whoIsWatching,
+                                    color = Color.White,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                state.settings.viewerProfiles.forEachIndexed { idx, vp ->
+                                    val label = if (vp.isKids) "${vp.name} (${strings.kidsBadge})" else vp.name
+                                    GlassPillButton(
+                                        text = label,
+                                        primary = vp.id == state.settings.activeViewerProfileId,
+                                        modifier = if (idx == 0) {
+                                            Modifier.fillMaxWidth().focusRequester(firstProfFocus)
+                                        } else {
+                                            Modifier.fillMaxWidth()
+                                        },
+                                        onClick = { viewModel.selectViewerProfile(vp) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (state.pendingParentalItem != null || state.pendingViewerProfileSwitch != null) {
                         PinEntryDialog(
-                            title = strings.enterPinTitle,
+                            title = if (state.pendingViewerProfileSwitch != null) strings.kidsPinRequired else strings.enterPinTitle,
                             strings = strings,
                             errorText = if (state.pinError) strings.wrongPin else null,
                             onConfirm = { viewModel.verifyParentalPin(it) },

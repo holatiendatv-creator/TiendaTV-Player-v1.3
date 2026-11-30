@@ -60,6 +60,7 @@ class TiendaPlayerController(
     private val bufferPreset: BufferPreset,
     private val preferSoftwareDecoder: Boolean,
     private val preferredLanguage: AppLanguage,
+    private val defaultSubtitleLang: String = "off",
     initialAspectMode: VideoAspectMode,
     private val isLiveMode: Boolean = false,
     private val onProgressPersist: (positionMs: Long, durationMs: Long) -> Unit
@@ -280,12 +281,24 @@ class TiendaPlayerController(
         val preferredAudioCodes = when (preferredLanguage) {
             AppLanguage.EN -> arrayOf("en", "eng", "en-US", "en-GB")
             AppLanguage.ES -> arrayOf("es", "spa", "es-419", "es-MX", "es-ES")
+            AppLanguage.PT -> arrayOf("pt", "por", "pt-BR", "pt-PT")
         }
 
-        trackSelector.parameters = trackSelector.buildUponParameters()
+        val tsBuilder = trackSelector.buildUponParameters()
             .setPreferredAudioLanguages(*preferredAudioCodes)
             .setExceedAudioConstraintsIfNecessary(true)
-            .build()
+        if (defaultSubtitleLang.equals("off", ignoreCase = true) || defaultSubtitleLang.isBlank()) {
+            tsBuilder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        } else {
+            val subCodes = when (defaultSubtitleLang.lowercase(Locale.ROOT)) {
+                "en" -> arrayOf("en", "eng", "en-US", "en-GB")
+                "pt" -> arrayOf("pt", "por", "pt-BR", "pt-PT")
+                else -> arrayOf("es", "spa", "es-419", "es-MX", "es-ES")
+            }
+            tsBuilder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            tsBuilder.setPreferredTextLanguages(*subCodes)
+        }
+        trackSelector.parameters = tsBuilder.build()
 
         val renderersFactory = DefaultRenderersFactory(context)
             .setEnableDecoderFallback(true)
@@ -376,6 +389,7 @@ class TiendaPlayerController(
         val keywords = when (preferredLanguage) {
             AppLanguage.EN -> listOf("en", "eng", "english", "inglés", "ingles", "usa", "original")
             AppLanguage.ES -> listOf("es", "spa", "español", "espanol", "latino", "lat", "castellano", "spanish")
+            AppLanguage.PT -> listOf("pt", "por", "português", "portugues", "brasil", "br", "brazil")
         }
         val audioGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
         if (audioGroups.isEmpty()) return

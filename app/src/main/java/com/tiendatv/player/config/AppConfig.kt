@@ -16,6 +16,9 @@ object AppConfig {
 
     const val VERSION_CHECK_URL =
         "https://github.com/holatiendatv-creator/TiendaTV-Player-v1.3/releases/download/latest/version.json"
+    const val SELLER_WHATSAPP_NUMBER = "16047219815"
+    const val SELLER_WHATSAPP_DISPLAY = "+1 (604) 721-9815"
+    const val SYNC_ENDPOINT_URL = "https://tiendalatinatv.com/tiendatv-sync.php"
     const val LATEST_APK_URL =
         "https://github.com/holatiendatv-creator/TiendaTV-Player-v1.3/releases/download/latest/TiendaTV-latest.apk"
 

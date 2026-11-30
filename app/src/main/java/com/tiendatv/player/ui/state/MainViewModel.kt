@@ -11,10 +11,15 @@ import com.tiendatv.player.data.local.EpgProgramEntity
 import com.tiendatv.player.data.local.MediaItemEntity
 import com.tiendatv.player.data.local.MediaType
 import com.tiendatv.player.data.local.ProfileEntity
+import com.tiendatv.player.data.local.ResumeBehavior
 import com.tiendatv.player.data.local.UserSettings
+import com.tiendatv.player.data.local.ViewerProfile
 import com.tiendatv.player.data.local.WatchHistoryEntity
 import com.tiendatv.player.data.network.SeriesDetails
+import com.tiendatv.player.data.network.DeviceSyncClient
+import com.tiendatv.player.data.network.NetworkDiagResult
 import com.tiendatv.player.data.network.SeriesEpisode
+import com.tiendatv.player.data.network.XtreamAccountDetails
 import com.tiendatv.player.data.repository.CatalogCounts
 import com.tiendatv.player.data.repository.CatalogRepository
 import com.tiendatv.player.data.repository.SortMode
@@ -31,7 +36,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 data class CatalogSliceState(
     val categories: List<CategoryEntity> = emptyList(),
@@ -91,8 +99,20 @@ data class MainUiState(
     val pendingParentalItem: MediaItemEntity? = null,
     val pinError: Boolean = false,
 
-    // Fullscreen player
-    val activePlayback: PlaybackRequest? = null
+    // Fullscreen player & Resume prompt
+    val activePlayback: PlaybackRequest? = null,
+    val pendingResumeChoice: PlaybackRequest? = null,
+
+    // v3.0 Settings: Categories, Account, Diagnostics, Sync, Profiles, Storage
+    val allRawCategoriesByType: Map<String, List<CategoryEntity>> = emptyMap(),
+    val accountDetails: XtreamAccountDetails? = null,
+    val networkDiag: NetworkDiagResult? = null,
+    val runningNetworkDiag: Boolean = false,
+    val syncBusy: Boolean = false,
+    val syncStatusMessage: String? = null,
+    val showStartupProfilePicker: Boolean = false,
+    val pendingViewerProfileSwitch: ViewerProfile? = null,
+    val posterCacheSizeMb: Double = 0.0
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -108,16 +128,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var epgFetchJob: Job? = null
 
     init {
+        var checkedStartupPrompt = false
         viewModelScope.launch {
             settingsStore.settingsFlow.collectLatest { settings ->
-                val prevParental = _state.value.settings.parentalEnabled
-                val prevLang = _state.value.settings.language
-                _state.update { it.copy(settings = settings) }
-                if (prevParental != settings.parentalEnabled || prevLang != settings.language) {
-                    _state.value.activeProfile?.let { refreshAllSections(it) }
+                val prev = _state.value.settings
+                val shouldPromptProfile = !checkedStartupPrompt &&
+                    settings.askProfileOnLaunch &&
+                    settings.viewerProfiles.size > 1
+                if (!checkedStartupPrompt) checkedStartupPrompt = true
+                _state.update {
+                    it.copy(
+                        settings = settings,
+                        showStartupProfilePicker = it.showStartupProfilePicker || shouldPromptProfile
+                    )
+                }
+                val needsRefresh = prev.parentalEnabled != settings.parentalEnabled ||
+                    prev.language != settings.language ||
+                    prev.hiddenCategoryKeys != settings.hiddenCategoryKeys ||
+                    prev.activeViewerProfileId != settings.activeViewerProfileId ||
+                    prev.epgOnlyWithProgram != settings.epgOnlyWithProgram
+                if (needsRefresh) {
+                    _state.value.activeProfile?.let { prof ->
+                        if (prev.activeViewerProfileId != settings.activeViewerProfileId) {
+                            attachProfileObservers(prof)
+                        }
+                        refreshAllSections(prof)
+                    }
                 }
             }
         }
+        refreshCacheSize()
 
         viewModelScope.launch {
             repo.observeProfiles().collectLatest { list ->
@@ -139,15 +179,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun includeAdultContent(): Boolean {
         val s = _state.value
+        if (s.settings.isKidsModeActive) return false
         return !s.settings.parentalEnabled || s.parentalUnlockedSession
     }
 
+    private fun hiddenCategoryIdsFor(profileId: Long, type: String): Set<String> {
+        val prefix = "$profileId|$type|"
+        return _state.value.settings.hiddenCategoryKeys
+            .asSequence()
+            .filter { it.startsWith(prefix) }
+            .map { it.removePrefix(prefix) }
+            .toSet()
+    }
+
+    private fun effectiveUserProfileId(playlistProfileId: Long): Long =
+        _state.value.settings.effectiveUserDataProfileId(playlistProfileId)
+
     private fun attachProfileObservers(profile: ProfileEntity) {
+        profileObserversJob?.cancel()
+        val userPid = effectiveUserProfileId(profile.id)
         profileObserversJob = viewModelScope.launch {
             launch {
-                repo.observeFavoriteUids(profile.id).collectLatest { uids ->
+                repo.observeFavoriteUids(userPid).collectLatest { uids ->
                     val set = uids.toSet()
-                    val favItems = repo.getFavorites(profile.id, includeAdultContent())
+                    val favItems = repo.getFavorites(userPid, includeAdultContent())
                     val counts = repo.getCounts(profile.id, includeAdultContent())
                     _state.update {
                         it.copy(
@@ -159,26 +214,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             launch {
-                repo.observeContinueWatching(profile.id).collectLatest { cw ->
+                repo.observeContinueWatching(userPid).collectLatest { cw ->
                     _state.update { it.copy(continueWatching = cw) }
                 }
             }
             launch {
-                repo.observeRecentlyWatched(profile.id).collectLatest { recent ->
+                repo.observeRecentlyWatched(userPid).collectLatest { recent ->
                     _state.update { it.copy(recentlyWatched = recent) }
                 }
             }
         }
     }
 
+    private var didAutoOpenLastChannel = false
+
     private fun refreshAllSections(profile: ProfileEntity) {
         viewModelScope.launch {
             val incAdult = includeAdultContent()
+            val userPid = effectiveUserProfileId(profile.id)
+            val hiddenMovies = hiddenCategoryIdsFor(profile.id, MediaType.MOVIE)
+            val hiddenSeries = hiddenCategoryIdsFor(profile.id, MediaType.SERIES)
+
             val counts = repo.getCounts(profile.id, incAdult)
-            val featuredMovies = repo.getFeatured(profile.id, MediaType.MOVIE, incAdult, 18)
-            val featuredSeries = repo.getFeatured(profile.id, MediaType.SERIES, incAdult, 18)
-            val favorites = repo.getFavorites(profile.id, incAdult)
+            val featuredMovies = repo.getFeatured(profile.id, MediaType.MOVIE, incAdult, 30)
+                .filterNot { it.categoryId in hiddenMovies }.take(18)
+            val featuredSeries = repo.getFeatured(profile.id, MediaType.SERIES, incAdult, 30)
+                .filterNot { it.categoryId in hiddenSeries }.take(18)
+            val favorites = repo.getFavorites(userPid, incAdult)
             val hero = featuredMovies.firstOrNull() ?: featuredSeries.firstOrNull()
+
+            val rawLive = repo.getCategories(profile.id, MediaType.LIVE, incAdult)
+            val rawMovies = repo.getCategories(profile.id, MediaType.MOVIE, incAdult)
+            val rawSeries = repo.getCategories(profile.id, MediaType.SERIES, incAdult)
 
             _state.update {
                 it.copy(
@@ -186,12 +253,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     featuredMovies = featuredMovies,
                     featuredSeries = featuredSeries,
                     favoriteItems = favorites,
-                    heroItem = hero
+                    heroItem = hero,
+                    allRawCategoriesByType = mapOf(
+                        MediaType.LIVE to rawLive,
+                        MediaType.MOVIE to rawMovies,
+                        MediaType.SERIES to rawSeries
+                    )
                 )
             }
             reloadCatalogSlice(MediaType.LIVE, resetOffset = true)
             reloadCatalogSlice(MediaType.MOVIE, resetOffset = true)
             reloadCatalogSlice(MediaType.SERIES, resetOffset = true)
+            refreshAccountDetails()
+
+            val s = _state.value.settings
+            if (!didAutoOpenLastChannel && s.openOnLastChannel && s.lastLiveChannelUid.isNotBlank() && !s.askProfileOnLaunch) {
+                didAutoOpenLastChannel = true
+                val lastCh = repo.getMediaItemByUid(s.lastLiveChannelUid)
+                if (lastCh != null && lastCh.type == MediaType.LIVE) {
+                    openMedia(lastCh)
+                }
+            }
         }
     }
 
@@ -376,17 +458,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val incAdult = includeAdultContent()
             val slice = getSliceState(type)
+            val hiddenIds = hiddenCategoryIdsFor(profile.id, type)
             val categories = if (resetOffset) {
                 prioritizeCategoriesByLanguage(
-                    repo.getCategories(profile.id, type, incAdult),
+                    repo.getCategories(profile.id, type, incAdult).filterNot { it.categoryId in hiddenIds },
                     _state.value.settings.language
                 )
             } else {
                 slice.categories
             }
             val offset = if (resetOffset) 0 else slice.items.size
-            val (total, page) = repo.queryCatalog(
-                profileId = profile.id,
+            val queryPid = if (slice.selectedCategoryId == CatalogRepository.CAT_FAVORITES ||
+                slice.selectedCategoryId == CatalogRepository.CAT_HISTORY
+            ) {
+                effectiveUserProfileId(profile.id)
+            } else {
+                profile.id
+            }
+            val (rawTotal, rawPage) = repo.queryCatalog(
+                profileId = queryPid,
                 type = type,
                 categoryId = slice.selectedCategoryId,
                 query = slice.searchQuery,
@@ -395,7 +485,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 offset = offset,
                 limit = AppConfig.CATALOG_PAGE_SIZE
             )
-            val combined = if (resetOffset) page else slice.items + page
+            val filteredPage = if (hiddenIds.isEmpty()) rawPage else rawPage.filterNot { it.categoryId in hiddenIds }
+            val total = if (hiddenIds.isEmpty()) rawTotal else filteredPage.size.coerceAtLeast(if (rawPage.size == filteredPage.size) rawTotal else filteredPage.size)
+            var combined = if (resetOffset) filteredPage else slice.items + filteredPage
+            if (type == MediaType.LIVE && _state.value.settings.epgOnlyWithProgram) {
+                val epgPreview = repo.getCurrentProgramsMap(profile.id, combined)
+                val withProg = combined.filter { ch ->
+                    val k = ch.epgChannelId.ifBlank { ch.streamId }
+                    epgPreview.containsKey(k)
+                }
+                if (withProg.isNotEmpty()) combined = withProg
+            }
             updateSliceState(type) {
                 it.copy(
                     categories = categories,
@@ -420,7 +520,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         searchDebounceJob?.cancel()
         searchDebounceJob = viewModelScope.launch {
             delay(220L)
-            val results = repo.searchGlobal(profile.id, typeFilter, query, includeAdultContent())
+            val rawResults = repo.searchGlobal(profile.id, typeFilter, query, includeAdultContent())
+            val results = rawResults.filterNot { item ->
+                item.categoryId in hiddenCategoryIdsFor(profile.id, item.type)
+            }
             _state.update { it.copy(globalSearchResults = results) }
         }
     }
@@ -429,7 +532,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val profile = _state.value.activeProfile ?: return
         val currentlyFav = _state.value.favoriteUids.contains(item.uid)
         viewModelScope.launch {
-            repo.toggleFavorite(profile.id, item, currentlyFav)
+            repo.toggleFavorite(effectiveUserProfileId(profile.id), item, currentlyFav)
         }
     }
 
@@ -477,7 +580,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             viewModelScope.launch {
                 val details = repo.getSeriesDetails(profile, item.streamId)
-                val histList = repo.getSeriesHistory(profile.id, item.uid)
+                val histList = repo.getSeriesHistory(effectiveUserProfileId(profile.id), item.uid)
                 _state.update {
                     it.copy(
                         activeSeriesDetails = details,
@@ -489,22 +592,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         } else {
             viewModelScope.launch {
+                if (item.type == MediaType.LIVE) {
+                    settingsStore.setLastLiveChannelUid(item.uid)
+                }
                 val prev = repo.getWatchProgress(item.uid)
-                val resumeMs = if (item.type == MediaType.LIVE) 0L else (prev?.positionMs ?: 0L)
-                _state.update {
-                    it.copy(
-                        activePlayback = PlaybackRequest(
-                            uid = item.uid,
-                            mediaUid = item.uid,
-                            type = item.type,
-                            title = item.name,
-                            subtitle = item.year,
-                            posterUrl = item.backdropUrl.ifBlank { item.logoUrl },
-                            streamUrl = item.streamUrl,
-                            resumePositionMs = resumeMs,
-                            isLive = item.type == MediaType.LIVE
-                        )
-                    )
+                val savedPos = if (item.type == MediaType.LIVE) 0L else (prev?.positionMs ?: 0L)
+                val beh = _state.value.settings.resumeBehavior
+                val req = PlaybackRequest(
+                    uid = item.uid,
+                    mediaUid = item.uid,
+                    type = item.type,
+                    title = item.name,
+                    subtitle = item.year,
+                    posterUrl = item.backdropUrl.ifBlank { item.logoUrl },
+                    streamUrl = item.streamUrl,
+                    resumePositionMs = if (beh == ResumeBehavior.START_OVER) 0L else savedPos,
+                    isLive = item.type == MediaType.LIVE
+                )
+                if (item.type != MediaType.LIVE && beh == ResumeBehavior.ASK && savedPos > 15_000L) {
+                    _state.update { it.copy(pendingResumeChoice = req) }
+                } else {
+                    _state.update { it.copy(activePlayback = req) }
                 }
             }
         }
@@ -602,7 +710,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             repo.saveWatchProgress(
                 WatchHistoryEntity(
                     uid = req.uid,
-                    profileId = profile.id,
+                    profileId = effectiveUserProfileId(profile.id),
                     mediaUid = req.mediaUid,
                     type = req.type,
                     title = req.title,
@@ -651,7 +759,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun clearHistory() {
         val profile = _state.value.activeProfile ?: return
-        viewModelScope.launch { repo.clearHistory(profile.id) }
+        viewModelScope.launch { repo.clearHistory(effectiveUserProfileId(profile.id)) }
     }
     fun removeHistoryItem(uid: String) {
         viewModelScope.launch { repo.removeHistoryItem(uid) }
@@ -660,9 +768,225 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun removeMediaFromHistory(media: MediaItemEntity) {
         val profile = _state.value.activeProfile ?: return
         viewModelScope.launch {
-            repo.removeMediaFromHistory(profile.id, media.uid)
+            repo.removeMediaFromHistory(effectiveUserProfileId(profile.id), media.uid)
             reloadCatalogSlice(media.type, resetOffset = true)
         }
+    }
+
+    fun confirmResumeChoice(resumeFromSaved: Boolean) {
+        val pending = _state.value.pendingResumeChoice ?: return
+        _state.update {
+            it.copy(
+                pendingResumeChoice = null,
+                activePlayback = if (resumeFromSaved) pending else pending.copy(resumePositionMs = 0L)
+            )
+        }
+    }
+
+    fun dismissResumeChoice() {
+        _state.update { it.copy(pendingResumeChoice = null) }
+    }
+
+    fun setThemeId(themeId: String) = viewModelScope.launch { settingsStore.setThemeId(themeId) }
+    fun setOpenOnLastChannel(enabled: Boolean) = viewModelScope.launch { settingsStore.setOpenOnLastChannel(enabled) }
+    fun setAutoPlayNextEpisode(enabled: Boolean) = viewModelScope.launch { settingsStore.setAutoPlayNextEpisode(enabled) }
+    fun setSleepTimerMinutes(minutes: Int) = viewModelScope.launch { settingsStore.setSleepTimerMinutes(minutes) }
+    fun setResumeBehavior(behavior: ResumeBehavior) = viewModelScope.launch { settingsStore.setResumeBehavior(behavior) }
+    fun setDefaultSubtitleLang(lang: String) = viewModelScope.launch { settingsStore.setDefaultSubtitleLang(lang) }
+    fun setSubtitleScale(scale: Float) = viewModelScope.launch { settingsStore.setSubtitleScale(scale) }
+    fun setEpgOnlyWithProgram(enabled: Boolean) = viewModelScope.launch { settingsStore.setEpgOnlyWithProgram(enabled) }
+    fun setUse24HourClock(enabled: Boolean) = viewModelScope.launch { settingsStore.setUse24HourClock(enabled) }
+    fun setAskProfileOnLaunch(enabled: Boolean) = viewModelScope.launch { settingsStore.setAskProfileOnLaunch(enabled) }
+
+    fun dismissStartupProfilePicker() {
+        _state.update { it.copy(showStartupProfilePicker = false) }
+    }
+
+    fun toggleCategoryHidden(type: String, categoryId: String) {
+        val profile = _state.value.activeProfile ?: return
+        val key = "${profile.id}|$type|$categoryId"
+        viewModelScope.launch { settingsStore.toggleCategoryHidden(key) }
+    }
+
+    fun showAllCategoriesForType(type: String) {
+        val profile = _state.value.activeProfile ?: return
+        viewModelScope.launch { settingsStore.clearHiddenCategoriesForPrefix("${profile.id}|$type|") }
+    }
+
+    fun selectViewerProfile(target: ViewerProfile) {
+        val current = _state.value.settings.activeViewerProfile
+        if (current.id == target.id) {
+            _state.update { it.copy(showStartupProfilePicker = false) }
+            return
+        }
+        if (current.isKids && !target.isKids) {
+            _state.update {
+                it.copy(
+                    pendingViewerProfileSwitch = target,
+                    pinError = false,
+                    showStartupProfilePicker = false
+                )
+            }
+            return
+        }
+        _state.update { it.copy(showStartupProfilePicker = false) }
+        viewModelScope.launch { settingsStore.setActiveViewerProfile(target.id) }
+    }
+
+    fun addViewerProfile(name: String, isKids: Boolean) {
+        val clean = name.trim()
+        if (clean.isBlank()) return
+        val existing = _state.value.settings.viewerProfiles
+        val nextSlot = (existing.maxOfOrNull { it.slotIndex } ?: 0) + 1
+        val created = ViewerProfile(
+            id = "vp_${System.currentTimeMillis()}",
+            name = clean,
+            isKids = isKids,
+            slotIndex = nextSlot
+        )
+        viewModelScope.launch {
+            settingsStore.saveViewerProfiles(existing + created, _state.value.settings.activeViewerProfileId)
+        }
+    }
+
+    fun deleteViewerProfile(profile: ViewerProfile) {
+        if (profile.id == "principal") return
+        val remaining = _state.value.settings.viewerProfiles.filterNot { it.id == profile.id }
+        val nextActive = if (_state.value.settings.activeViewerProfileId == profile.id) "principal" else _state.value.settings.activeViewerProfileId
+        viewModelScope.launch {
+            settingsStore.saveViewerProfiles(remaining, nextActive)
+        }
+    }
+
+    fun refreshAccountDetails() {
+        val profile = _state.value.activeProfile ?: return
+        viewModelScope.launch {
+            val details = DeviceSyncClient.fetchAccountDetails(profile)
+            _state.update { it.copy(accountDetails = details) }
+        }
+    }
+
+    fun runNetworkDiagnostics() {
+        val profile = _state.value.activeProfile
+        viewModelScope.launch {
+            _state.update { it.copy(runningNetworkDiag = true) }
+            val result = DeviceSyncClient.runNetworkDiagnostics(profile)
+            _state.update {
+                it.copy(
+                    runningNetworkDiag = false,
+                    networkDiag = result,
+                    accountDetails = result.accountDetails ?: it.accountDetails
+                )
+            }
+        }
+    }
+
+    fun generateAndPushSyncCode() {
+        val profile = _state.value.activeProfile ?: return
+        val endpoint = _state.value.settings.syncEndpointUrl
+        val code = _state.value.settings.syncCode.ifBlank { DeviceSyncClient.generateRandomCode() }
+        viewModelScope.launch {
+            _state.update { it.copy(syncBusy = true, syncStatusMessage = null) }
+            settingsStore.setSyncCode(code)
+            val res = DeviceSyncClient.pushSyncSnapshot(
+                endpointUrl = endpoint,
+                code = code,
+                favoriteUids = _state.value.favoriteUids,
+                history = _state.value.recentlyWatched
+            )
+            _state.update {
+                it.copy(
+                    syncBusy = false,
+                    syncStatusMessage = res.fold(
+                        onSuccess = { c -> "Synced code: $c" },
+                        onFailure = { "Code $code ready (upload tiendatv-sync.php to activate cloud sync)" }
+                    )
+                )
+            }
+        }
+    }
+
+    fun linkWithSyncCode(inputCode: String) {
+        val profile = _state.value.activeProfile ?: return
+        val clean = inputCode.trim().uppercase()
+        if (clean.length < 4) return
+        val endpoint = _state.value.settings.syncEndpointUrl
+        val userPid = effectiveUserProfileId(profile.id)
+        viewModelScope.launch {
+            _state.update { it.copy(syncBusy = true, syncStatusMessage = null) }
+            val res = DeviceSyncClient.pullSyncSnapshot(endpoint, clean)
+            res.fold(
+                onSuccess = { payload ->
+                    settingsStore.setSyncCode(clean)
+                    payload.favoriteUids.forEach { uid ->
+                        val item = repo.getMediaItemByUid(uid)
+                        if (item != null && !_state.value.favoriteUids.contains(uid)) {
+                            repo.toggleFavorite(userPid, item, currentlyFavorite = false)
+                        }
+                    }
+                    payload.history.forEach { h ->
+                        repo.saveWatchProgress(
+                            WatchHistoryEntity(
+                                uid = h.uid,
+                                profileId = userPid,
+                                mediaUid = h.mediaUid,
+                                type = h.type,
+                                title = h.title,
+                                subtitle = h.subtitle,
+                                posterUrl = h.posterUrl,
+                                streamUrl = h.streamUrl,
+                                positionMs = h.positionMs,
+                                durationMs = h.durationMs,
+                                lastWatchedAt = h.lastWatchedAt
+                            )
+                        )
+                    }
+                    _state.update {
+                        it.copy(
+                            syncBusy = false,
+                            syncStatusMessage = "Linked! Synced ${payload.favoriteUids.size} favorites & ${payload.history.size} watched items."
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _state.update {
+                        it.copy(
+                            syncBusy = false,
+                            syncStatusMessage = "Could not sync ($clean): ${err.message ?: "check sync server"}"
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun refreshCacheSize() {
+        viewModelScope.launch {
+            val mb = withContext(Dispatchers.IO) {
+                val bytes = dirSizeBytes(app.cacheDir)
+                bytes / (1024.0 * 1024.0)
+            }
+            _state.update { it.copy(posterCacheSizeMb = mb) }
+        }
+    }
+
+    fun clearAppCache() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { app.cacheDir.resolve("poster_cache").deleteRecursively() }
+                runCatching { app.cacheDir.resolve("image_cache").deleteRecursively() }
+            }
+            refreshCacheSize()
+        }
+    }
+
+    private fun dirSizeBytes(dir: File?): Long {
+        if (dir == null || !dir.exists()) return 0L
+        var total = 0L
+        dir.listFiles()?.forEach { f ->
+            total += if (f.isDirectory) dirSizeBytes(f) else f.length()
+        }
+        return total
     }
 
     private fun prioritizeCategoriesByLanguage(

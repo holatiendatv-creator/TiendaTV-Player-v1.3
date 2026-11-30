@@ -1,0 +1,245 @@
+package com.tiendatv.player.data.network
+
+import android.net.Uri
+import com.google.gson.Gson
+import com.google.gson.JsonParser
+import com.tiendatv.player.config.AppConfig
+import com.tiendatv.player.data.local.ProfileEntity
+import com.tiendatv.player.data.local.ProfileType
+import com.tiendatv.player.data.local.WatchHistoryEntity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+import kotlin.random.Random
+
+data class XtreamAccountDetails(
+    val status: String = "Active",
+    val expiresFormatted: String = "-",
+    val daysLeft: Int? = null,
+    val activeConnections: Int = 0,
+    val maxConnections: Int = 1,
+    val planName: String = "Personal (1)"
+)
+
+data class NetworkDiagResult(
+    val internetOk: Boolean = false,
+    val internetMs: Long = 0L,
+    val tiendatvOk: Boolean = false,
+    val tiendatvMs: Long = 0L,
+    val playlistOk: Boolean = false,
+    val playlistMs: Long = 0L,
+    val planOk: Boolean = false,
+    val planSummary: String = "-",
+    val accountDetails: XtreamAccountDetails? = null
+)
+
+data class SyncedHistoryEntry(
+    val uid: String,
+    val mediaUid: String,
+    val type: String,
+    val title: String,
+    val subtitle: String,
+    val posterUrl: String,
+    val streamUrl: String,
+    val positionMs: Long,
+    val durationMs: Long,
+    val lastWatchedAt: Long
+)
+
+data class SyncPayload(
+    val code: String = "",
+    val updatedAt: Long = System.currentTimeMillis(),
+    val favoriteUids: List<String> = emptyList(),
+    val history: List<SyncedHistoryEntry> = emptyList()
+)
+
+object DeviceSyncClient {
+    private val gson = Gson()
+    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+    private const val CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+    fun generateRandomCode(): String =
+        (1..6).map { CODE_CHARS[Random.nextInt(CODE_CHARS.length)] }.joinToString("")
+
+    fun planNameForConnections(maxConn: Int): String = when {
+        maxConn >= 3 -> "Home ($maxConn)"
+        maxConn == 2 -> "Familiar (2)"
+        else -> "Personal (1)"
+    }
+
+    suspend fun fetchAccountDetails(profile: ProfileEntity): XtreamAccountDetails = withContext(Dispatchers.IO) {
+        if (profile.type != ProfileType.XTREAM || profile.serverUrl.isBlank()) {
+            return@withContext XtreamAccountDetails(
+                status = "Active",
+                expiresFormatted = profile.expirationDate.ifBlank { "-" },
+                daysLeft = null,
+                activeConnections = 0,
+                maxConnections = 1,
+                planName = "M3U"
+            )
+        }
+        runCatching {
+            val base = profile.serverUrl.trimEnd('/')
+            val url = "$base/player_api.php?username=${Uri.encode(profile.username)}&password=${Uri.encode(profile.password)}"
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", AppConfig.USER_AGENT)
+                .get()
+                .build()
+            NetworkModule.apiClient.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                val root = JsonParser.parseString(body).asJsonObject
+                val userInfo = root.getAsJsonObject("user_info")
+                val status = userInfo?.get("status")?.asString?.ifBlank { "Active" } ?: "Active"
+                val activeCons = userInfo?.get("active_cons")?.asString?.toIntOrNull() ?: 0
+                val maxCons = userInfo?.get("max_connections")?.asString?.toIntOrNull() ?: 1
+                val expEpoch = userInfo?.get("exp_date")?.asString?.toLongOrNull()
+                val (expFmt, daysLeft) = if (expEpoch != null && expEpoch > 0L) {
+                    val expMs = expEpoch * 1000L
+                    val fmt = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(expMs))
+                    val diffDays = TimeUnit.MILLISECONDS.toDays(expMs - System.currentTimeMillis()).toInt()
+                    fmt to diffDays
+                } else {
+                    (profile.expirationDate.ifBlank { "Unlimited" }) to null
+                }
+                XtreamAccountDetails(
+                    status = status,
+                    expiresFormatted = expFmt,
+                    daysLeft = daysLeft,
+                    activeConnections = activeCons,
+                    maxConnections = maxCons,
+                    planName = planNameForConnections(maxCons)
+                )
+            }
+        }.getOrElse {
+            XtreamAccountDetails(
+                status = "Active",
+                expiresFormatted = profile.expirationDate.ifBlank { "-" },
+                daysLeft = null,
+                activeConnections = 0,
+                maxConnections = 1,
+                planName = "Personal (1)"
+            )
+        }
+    }
+
+    private fun pingUrl(url: String): Pair<Boolean, Long> {
+        val start = System.currentTimeMillis()
+        return runCatching {
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", AppConfig.USER_AGENT)
+                .head()
+                .build()
+            NetworkModule.apiClient.newCall(req).execute().use { resp ->
+                val elapsed = (System.currentTimeMillis() - start).coerceAtLeast(1L)
+                (resp.code in 200..499) to elapsed
+            }
+        }.getOrElse {
+            false to (System.currentTimeMillis() - start).coerceAtLeast(1L)
+        }
+    }
+
+    suspend fun runNetworkDiagnostics(activeProfile: ProfileEntity?): NetworkDiagResult = withContext(Dispatchers.IO) {
+        val internetJob = async { pingUrl("https://www.google.com/generate_204") }
+        val tiendaJob = async { pingUrl(AppConfig.DEFAULT_SERVER_URL.ifBlank { "http://tiendalatinatv.com" }) }
+        val playlistJob = async {
+            val target = activeProfile?.serverUrl?.takeIf { it.isNotBlank() }
+                ?: AppConfig.DEFAULT_SERVER_URL.ifBlank { "http://tiendalatinatv.com" }
+            pingUrl(target)
+        }
+        val accountJob = async {
+            if (activeProfile != null) fetchAccountDetails(activeProfile) else null
+        }
+
+        val (inetOk, inetMs) = internetJob.await()
+        val (tOk, tMs) = tiendaJob.await()
+        val (pOk, pMs) = playlistJob.await()
+        val acct = accountJob.await()
+        val planText = acct?.let { a ->
+            val d = a.daysLeft
+            if (d != null) "${a.planName} • ${d}d" else a.planName
+        } ?: "-"
+
+        NetworkDiagResult(
+            internetOk = inetOk,
+            internetMs = inetMs,
+            tiendatvOk = tOk,
+            tiendatvMs = tMs,
+            playlistOk = pOk,
+            playlistMs = pMs,
+            planOk = acct != null && acct.status.equals("Active", ignoreCase = true),
+            planSummary = planText,
+            accountDetails = acct
+        )
+    }
+
+    suspend fun pushSyncSnapshot(
+        endpointUrl: String,
+        code: String,
+        favoriteUids: Set<String>,
+        history: List<WatchHistoryEntity>
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = SyncPayload(
+                code = code.uppercase(Locale.ROOT),
+                updatedAt = System.currentTimeMillis(),
+                favoriteUids = favoriteUids.toList(),
+                history = history.take(60).map {
+                    SyncedHistoryEntry(
+                        uid = it.uid,
+                        mediaUid = it.mediaUid,
+                        type = it.type,
+                        title = it.title,
+                        subtitle = it.subtitle,
+                        posterUrl = it.posterUrl,
+                        streamUrl = it.streamUrl,
+                        positionMs = it.positionMs,
+                        durationMs = it.durationMs,
+                        lastWatchedAt = it.lastWatchedAt
+                    )
+                }
+            )
+            val body = gson.toJson(payload).toRequestBody(jsonMediaType)
+            val req = Request.Builder()
+                .url("$endpointUrl?action=push&code=${Uri.encode(payload.code)}")
+                .header("User-Agent", AppConfig.USER_AGENT)
+                .post(body)
+                .build()
+            NetworkModule.apiClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    error("HTTP ${resp.code}")
+                }
+                payload.code
+            }
+        }
+    }
+
+    suspend fun pullSyncSnapshot(
+        endpointUrl: String,
+        code: String
+    ): Result<SyncPayload> = withContext(Dispatchers.IO) {
+        runCatching {
+            val clean = code.trim().uppercase(Locale.ROOT)
+            val req = Request.Builder()
+                .url("$endpointUrl?action=pull&code=${Uri.encode(clean)}")
+                .header("User-Agent", AppConfig.USER_AGENT)
+                .get()
+                .build()
+            NetworkModule.apiClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    error("HTTP ${resp.code}")
+                }
+                val raw = resp.body?.string().orEmpty()
+                gson.fromJson(raw, SyncPayload::class.java) ?: error("Empty sync response")
+            }
+        }
+    }
+}

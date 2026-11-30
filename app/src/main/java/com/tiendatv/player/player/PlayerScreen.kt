@@ -98,6 +98,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.SubtitleView
 import coil.compose.AsyncImage
 import coil.imageLoader
 import com.tiendatv.player.data.local.CategoryEntity
@@ -148,6 +149,7 @@ fun PlayerScreen(
         settings.bufferPreset,
         settings.preferSoftwareDecoder,
         settings.language,
+        settings.defaultSubtitleLang,
         request.isLive
     ) {
         TiendaPlayerController(
@@ -156,10 +158,20 @@ fun PlayerScreen(
             bufferPreset = settings.bufferPreset,
             preferSoftwareDecoder = settings.preferSoftwareDecoder,
             preferredLanguage = settings.language,
+            defaultSubtitleLang = settings.defaultSubtitleLang,
             initialAspectMode = settings.defaultAspectMode,
             isLiveMode = request.isLive,
             onProgressPersist = onSaveProgress
         )
+    }
+
+    // Sleep timer: cleanly persist progress & exit player after configured minutes
+    LaunchedEffect(settings.sleepTimerMinutes, request.uid) {
+        if (settings.sleepTimerMinutes > 0) {
+            delay(settings.sleepTimerMinutes * 60_000L)
+            controller.persistProgressNow()
+            onClose()
+        }
     }
 
     val state by controller.uiState.collectAsState()
@@ -432,6 +444,9 @@ fun PlayerScreen(
                     view.player = controller.exoPlayer
                 }
                 view.resizeMode = state.aspectMode.toMedia3ResizeMode()
+                view.subtitleView?.setFractionalTextSize(
+                    SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * settings.subtitleScale
+                )
             },
             modifier = Modifier.fillMaxSize()
         )
@@ -872,7 +887,7 @@ fun PlayerScreen(
             ) {
                 // Top-Right: Clean Date & Time Clock (+ HD/4K badge if available)
                 val clockText = remember(lastInteractionMs, controlsVisible) {
-                    SimpleDateFormat("EEE, MMM d, h:mm a", Locale.getDefault()).format(Date())
+                    SimpleDateFormat(if (settings.use24HourClock) "EEE, MMM d, HH:mm" else "EEE, MMM d, h:mm a", Locale.getDefault()).format(Date())
                 }
                 Row(
                     modifier = Modifier
@@ -1209,7 +1224,7 @@ fun PlayerScreen(
         // Auto-Play Next Episode 5-Second Countdown Card
         var autoNextCancelled by remember(request.uid) { mutableStateOf(false) }
         var autoNextSeconds by remember(request.uid) { mutableIntStateOf(5) }
-        val showAutoNext = state.isEnded && !request.isLive && hasNextEpisode && !autoNextCancelled
+        val showAutoNext = state.isEnded && !request.isLive && hasNextEpisode && settings.autoPlayNextEpisode && !autoNextCancelled
 
         LaunchedEffect(showAutoNext, request.uid) {
             if (showAutoNext) {
