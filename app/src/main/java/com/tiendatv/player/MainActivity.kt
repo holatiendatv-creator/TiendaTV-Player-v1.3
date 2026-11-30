@@ -1,6 +1,18 @@
 package com.tiendatv.player
 
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Send
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import com.tiendatv.player.config.AppConfig
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -468,25 +480,38 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
 
                     if (showExitDialog) {
                         val cancelFocus = remember { FocusRequester() }
+                        val hasMultipleProfiles = state.settings.viewerProfiles.size > 1
                         LaunchedEffect(Unit) {
                             delay(60L)
                             try { cancelFocus.requestFocus() } catch (_: Exception) {}
                         }
-                        Dialog(onDismissRequest = { showExitDialog = false }) {
+                        Dialog(
+                            onDismissRequest = { showExitDialog = false },
+                            properties = DialogProperties(usePlatformDefaultWidth = false)
+                        ) {
                             Column(
                                 modifier = Modifier
-                                    .width(340.dp)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(Color(0xF5050507))
-                                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
-                                    .padding(22.dp),
+                                    .width(if (hasMultipleProfiles) 440.dp else 350.dp)
+                                    .shadow(24.dp, RoundedCornerShape(22.dp))
+                                    .clip(RoundedCornerShape(22.dp))
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(Color(0xEB141822), Color(0xF2080A10))
+                                        )
+                                    )
+                                    .border(
+                                        1.dp,
+                                        Brush.verticalGradient(listOf(Color(0x52FFFFFF), Color(0x14FFFFFF))),
+                                        RoundedCornerShape(22.dp)
+                                    )
+                                    .padding(horizontal = 24.dp, vertical = 22.dp),
                                 verticalArrangement = Arrangement.spacedBy(16.dp)
                             ) {
                                 Text(
                                     text = strings.exitAppPrompt,
                                     color = Color.White,
                                     fontSize = 18.sp,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.SemiBold
                                 )
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -500,6 +525,18 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                             .focusRequester(cancelFocus),
                                         onClick = { showExitDialog = false }
                                     )
+                                    if (hasMultipleProfiles) {
+                                        GlassPillButton(
+                                            text = strings.switchViewerProfile,
+                                            icon = Icons.Rounded.Group,
+                                            darkGlass = true,
+                                            modifier = Modifier.weight(1.25f),
+                                            onClick = {
+                                                showExitDialog = false
+                                                viewModel.openStartupProfilePicker()
+                                            }
+                                        )
+                                    }
                                     GlassPillButton(
                                         text = strings.exitApp,
                                         primary = true,
@@ -592,73 +629,218 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                             Column(
                                 modifier = Modifier
                                     .padding(horizontal = 24.dp)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(Color(0xF0080A10))
-                                    .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(18.dp))
-                                    .padding(horizontal = 32.dp, vertical = 14.dp),
+                                    .shadow(28.dp, RoundedCornerShape(24.dp))
+                                    .clip(RoundedCornerShape(24.dp))
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(Color(0xE8161B26), Color(0xF0090B12))
+                                        )
+                                    )
+                                    .border(
+                                        1.dp,
+                                        Brush.verticalGradient(listOf(Color(0x59FFFFFF), Color(0x16FFFFFF))),
+                                        RoundedCornerShape(24.dp)
+                                    )
+                                    .padding(horizontal = 36.dp, vertical = 18.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Text(
                                     text = strings.whoIsWatching,
-                                    color = Color.White,
-                                    fontSize = 15.5.sp,
-                                    fontWeight = FontWeight.Bold
+                                    color = Color(0xE6FFFFFF),
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    letterSpacing = 0.6.sp
                                 )
                                 LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(26.dp, Alignment.CenterHorizontally),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     itemsIndexed(state.settings.viewerProfiles, key = { _, vp -> vp.id }) { idx, vp ->
                                         val isCurrent = vp.id == state.settings.activeViewerProfileId
                                         var tileFocused by remember { mutableStateOf(false) }
+                                        val avatarScale by animateFloatAsState(
+                                            targetValue = if (tileFocused) 1.13f else 1.0f,
+                                            animationSpec = tween(150),
+                                            label = "appleAvatarScale"
+                                        )
                                         val grad = avatarGradients[idx % avatarGradients.size]
+                                        val interactionSource = remember { MutableInteractionSource() }
                                         Column(
                                             modifier = Modifier
-                                                .width(98.dp)
+                                                .width(86.dp)
                                                 .then(if (idx == activeIdx) Modifier.focusRequester(initialProfFocus) else Modifier)
                                                 .onFocusChanged { tileFocused = it.isFocused }
-                                                .tvFocusable(
-                                                    shape = RoundedCornerShape(16.dp),
-                                                    focusScale = 1.05f,
+                                                .focusable(interactionSource = interactionSource)
+                                                .clickable(
+                                                    interactionSource = interactionSource,
+                                                    indication = null,
                                                     onClick = { viewModel.selectViewerProfile(vp) }
-                                                )
-                                                .padding(vertical = 8.dp, horizontal = 8.dp),
+                                                ),
                                             horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(54.dp)
+                                                    .size(58.dp)
+                                                    .graphicsLayer {
+                                                        scaleX = avatarScale
+                                                        scaleY = avatarScale
+                                                    }
+                                                    .shadow(
+                                                        elevation = if (tileFocused) 16.dp else 4.dp,
+                                                        shape = CircleShape,
+                                                        ambientColor = if (tileFocused) Color.White else Color.Black,
+                                                        spotColor = if (tileFocused) Color.White else Color.Black
+                                                    )
                                                     .clip(CircleShape)
                                                     .border(
-                                                        width = if (isCurrent && !tileFocused) 1.5.dp else 1.dp,
-                                                        color = if (isCurrent && !tileFocused) Color(0xB3FF5A1F) else Color(0x2EFFFFFF),
+                                                        width = if (tileFocused) 2.5.dp else if (isCurrent) 1.5.dp else 1.dp,
+                                                        color = when {
+                                                            tileFocused -> Color.White
+                                                            isCurrent -> Color(0x99FF5A1F)
+                                                            else -> Color(0x33FFFFFF)
+                                                        },
                                                         shape = CircleShape
                                                     )
-                                                    .padding(2.dp)
+                                                    .padding(3.dp)
                                                     .clip(CircleShape)
                                                     .background(Brush.linearGradient(grad)),
                                                 contentAlignment = Alignment.Center
                                             ) {
+                                                // Subtle Apple glossy top sheen inside avatar
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .background(
+                                                            Brush.verticalGradient(
+                                                                listOf(Color(0x40FFFFFF), Color.Transparent, Color(0x26000000))
+                                                            )
+                                                        )
+                                                )
                                                 Icon(
                                                     imageVector = Icons.Rounded.Person,
                                                     contentDescription = vp.name,
                                                     tint = Color.White,
-                                                    modifier = Modifier.size(28.dp)
+                                                    modifier = Modifier.size(30.dp)
                                                 )
                                             }
                                             Text(
                                                 text = vp.name,
-                                                color = if (tileFocused) Color.White else Color(0xCCFFFFFF),
+                                                color = if (tileFocused) Color.White else Color(0xB8FFFFFF),
                                                 fontSize = 13.sp,
-                                                fontWeight = if (tileFocused || isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                                fontWeight = if (tileFocused) FontWeight.Bold else FontWeight.Medium,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
+                                }
+                            }
+                        }
+                    }
+
+                    // Proactive Apple-Glass Expiration Reminder (once per day when <= 7 days left; skipped in Kids mode)
+                    val expDays = state.accountDetails?.daysLeft
+                    if (state.showExpirationReminder && !state.showStartupProfilePicker && expDays != null) {
+                        val renewFocus = remember { FocusRequester() }
+                        val ctx = LocalContext.current
+                        LaunchedEffect(Unit) {
+                            delay(90L)
+                            runCatching { renewFocus.requestFocus() }
+                        }
+                        val headline = when {
+                            expDays < 0 -> strings.planExpired
+                            expDays == 0 -> strings.planExpiresToday
+                            else -> String.format(strings.planExpiresInDays, expDays)
+                        }
+                        Dialog(
+                            onDismissRequest = { viewModel.dismissExpirationReminder() },
+                            properties = DialogProperties(usePlatformDefaultWidth = false)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .width(430.dp)
+                                    .shadow(28.dp, RoundedCornerShape(24.dp))
+                                    .clip(RoundedCornerShape(24.dp))
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(Color(0xEB171B26), Color(0xF5090B12))
+                                        )
+                                    )
+                                    .border(
+                                        1.dp,
+                                        Brush.verticalGradient(listOf(Color(0x55FFFFFF), Color(0x14FFFFFF))),
+                                        RoundedCornerShape(24.dp)
+                                    )
+                                    .padding(horizontal = 26.dp, vertical = 22.dp),
+                                verticalArrangement = Arrangement.spacedBy(18.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                Brush.linearGradient(listOf(Color(0xFFFF5A1F), Color(0xFFF5B041)))
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Schedule,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(
+                                            text = headline,
+                                            color = Color.White,
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = "${strings.expiresLabel} ${state.accountDetails?.expiresFormatted ?: "-"}",
+                                            color = Color(0xB8FFFFFF),
+                                            fontSize = 13.sp
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    GlassPillButton(
+                                        text = strings.remindLater,
+                                        darkGlass = true,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = { viewModel.dismissExpirationReminder() }
+                                    )
+                                    GlassPillButton(
+                                        text = strings.renewButton,
+                                        icon = Icons.Rounded.Send,
+                                        primary = true,
+                                        modifier = Modifier
+                                            .weight(1.2f)
+                                            .focusRequester(renewFocus),
+                                        onClick = {
+                                            viewModel.dismissExpirationReminder()
+                                            val msg = "Hola TiendaTV, quiero renovar mi cuenta: ${state.activeProfile?.username.orEmpty()} (${state.accountDetails?.expiresFormatted.orEmpty()})."
+                                            val url = "https://wa.me/${AppConfig.SELLER_WHATSAPP_NUMBER}?text=${Uri.encode(msg)}"
+                                            runCatching {
+                                                ctx.startActivity(
+                                                    Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    )
                                 }
                             }
                         }

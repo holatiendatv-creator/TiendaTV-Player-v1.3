@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -81,7 +82,8 @@ data class UserSettings(
     // Last channel + Cross-device sync
     val lastLiveChannelUid: String = "",
     val syncCode: String = "",
-    val syncEndpointUrl: String = AppConfig.SYNC_ENDPOINT_URL
+    val syncEndpointUrl: String = AppConfig.SYNC_ENDPOINT_URL,
+    val lastRenewalReminderDay: Long = 0L
 ) {
     val activeViewerProfile: ViewerProfile
         get() = viewerProfiles.firstOrNull { it.id == activeViewerProfileId }
@@ -133,6 +135,7 @@ class SettingsDataStore(private val context: Context) {
         val LAST_LIVE_UID = stringPreferencesKey("last_live_uid")
         val SYNC_CODE = stringPreferencesKey("sync_code")
         val SYNC_ENDPOINT_URL = stringPreferencesKey("sync_endpoint_url")
+        val LAST_RENEWAL_REMINDER_DAY = longPreferencesKey("last_renewal_reminder_day")
     }
 
     val settingsFlow: Flow<UserSettings> = context.tiendaDataStore.data.map { prefs ->
@@ -169,7 +172,8 @@ class SettingsDataStore(private val context: Context) {
             askProfileOnLaunch = prefs[Keys.ASK_PROFILE_ON_LAUNCH] ?: false,
             lastLiveChannelUid = prefs[Keys.LAST_LIVE_UID] ?: "",
             syncCode = prefs[Keys.SYNC_CODE] ?: "",
-            syncEndpointUrl = prefs[Keys.SYNC_ENDPOINT_URL]?.takeIf { it.isNotBlank() } ?: AppConfig.SYNC_ENDPOINT_URL
+            syncEndpointUrl = prefs[Keys.SYNC_ENDPOINT_URL]?.takeIf { it.isNotBlank() } ?: AppConfig.SYNC_ENDPOINT_URL,
+            lastRenewalReminderDay = prefs[Keys.LAST_RENEWAL_REMINDER_DAY] ?: 0L
         )
     }
 
@@ -280,5 +284,9 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setSyncCode(code: String) {
         context.tiendaDataStore.edit { it[Keys.SYNC_CODE] = code }
+    }
+
+    suspend fun setLastRenewalReminderDay(epochDay: Long) {
+        context.tiendaDataStore.edit { it[Keys.LAST_RENEWAL_REMINDER_DAY] = epochDay }
     }
 }

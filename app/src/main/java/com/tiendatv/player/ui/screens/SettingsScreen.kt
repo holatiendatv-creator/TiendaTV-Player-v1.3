@@ -509,7 +509,6 @@ fun SettingsScreen(
                         SettingsChevronRow(
                             icon = Icons.Rounded.ListAlt,
                             title = strings.myPlaylists,
-                            subtitle = activeProfile?.name,
                             modifier = Modifier.focusRequester(playlistsRowFocus),
                             onClick = { subScreen = SettingsSubScreen.MY_PLAYLISTS }
                         )

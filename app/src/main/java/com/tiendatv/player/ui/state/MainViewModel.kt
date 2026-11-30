@@ -112,6 +112,7 @@ data class MainUiState(
     val syncBusy: Boolean = false,
     val syncStatusMessage: String? = null,
     val showStartupProfilePicker: Boolean = false,
+    val showExpirationReminder: Boolean = false,
     val pendingViewerProfileSwitch: ViewerProfile? = null,
     val pendingSettingsAccess: Boolean = false,
     val posterCacheSizeMb: Double = 0.0
@@ -895,8 +896,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setUse24HourClock(enabled: Boolean) = viewModelScope.launch { settingsStore.setUse24HourClock(enabled) }
     fun setAskProfileOnLaunch(enabled: Boolean) = viewModelScope.launch { settingsStore.setAskProfileOnLaunch(enabled) }
 
+    fun openStartupProfilePicker() {
+        _state.update { it.copy(showStartupProfilePicker = true) }
+    }
+
     fun dismissStartupProfilePicker() {
         _state.update { it.copy(showStartupProfilePicker = false) }
+    }
+
+    fun dismissExpirationReminder() {
+        val today = System.currentTimeMillis() / 86_400_000L
+        _state.update { it.copy(showExpirationReminder = false) }
+        viewModelScope.launch { settingsStore.setLastRenewalReminderDay(today) }
     }
 
     fun toggleCategoryHidden(type: String, categoryId: String) {
@@ -961,7 +972,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val profile = _state.value.activeProfile ?: return
         viewModelScope.launch {
             val details = DeviceSyncClient.fetchAccountDetails(profile)
-            _state.update { it.copy(accountDetails = details) }
+            val s = _state.value.settings
+            val today = System.currentTimeMillis() / 86_400_000L
+            val days = details.daysLeft
+            val shouldRemind = days != null && days <= 7 && !s.isKidsModeActive && today > s.lastRenewalReminderDay
+            _state.update {
+                it.copy(
+                    accountDetails = details,
+                    showExpirationReminder = it.showExpirationReminder || shouldRemind
+                )
+            }
         }
     }
 
