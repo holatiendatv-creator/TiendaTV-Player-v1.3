@@ -73,6 +73,8 @@ import com.tiendatv.player.ui.i18n.AppStrings
 import com.tiendatv.player.ui.theme.LocalTiendaColors
 import kotlinx.coroutines.delay
 
+private val TMDB_SIZE_REGEX = Regex("/t/p/(w\\d+|original)/", RegexOption.IGNORE_CASE)
+
 /**
  * Clean, IBO-inspired pure cinema Home screen:
  * - 100% edge-to-edge full-bleed rotating Movies & Series showcase
@@ -107,8 +109,8 @@ fun HomeScreen(
     fun upgradeArtworkUrl(url: String, forBackdrop: Boolean): String {
         if (url.isBlank()) return ""
         if (url.contains("image.tmdb.org/t/p/", ignoreCase = true)) {
-            val target = if (forBackdrop) "/t/p/w1280/" else "/t/p/w500/"
-            return url.replace(Regex("/t/p/(w\\d+|original)/", RegexOption.IGNORE_CASE), target)
+            val target = if (forBackdrop) "/t/p/w780/" else "/t/p/w342/"
+            return url.replace(TMDB_SIZE_REGEX, target)
         }
         return url
     }

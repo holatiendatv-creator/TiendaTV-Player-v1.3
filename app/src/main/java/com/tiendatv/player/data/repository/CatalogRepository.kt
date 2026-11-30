@@ -267,6 +267,8 @@ class CatalogRepository(
         const val CAT_RECOMMENDED = "__RECOMMENDED__"
         const val CAT_RECENTLY_ADDED = "__RECENT__"
 
+        private val KEYWORD_SPLIT_REGEX = Regex("[^a-z0-9áéíóúñü]+")
+
         private val STOP_WORDS = setOf(
             "the", "and", "for", "with", "from", "that", "this", "into", "their", "have", "will", "when", "what",
             "para", "con", "los", "las", "una", "uno", "por", "del", "que", "como", "pero", "sobre", "entre",
@@ -278,7 +280,7 @@ class CatalogRepository(
     private fun extractKeywords(text: String): Set<String> {
         if (text.isBlank()) return emptySet()
         return text.lowercase()
-            .split(Regex("[^a-z0-9áéíóúñü]+"))
+            .split(KEYWORD_SPLIT_REGEX)
             .asSequence()
             .filter { it.length >= 4 && it !in STOP_WORDS }
             .take(18)

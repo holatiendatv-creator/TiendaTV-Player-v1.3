@@ -129,6 +129,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var profileObserversJob: Job? = null
     private var searchDebounceJob: Job? = null
     private var epgFetchJob: Job? = null
+    private var homeRecsJob: Job? = null
     private var cloudSyncPushJob: Job? = null
     private var cloudSyncPullJob: Job? = null
     private var lastCloudPullMs: Long = 0L
@@ -179,7 +180,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
-        refreshCacheSize()
 
         viewModelScope.launch {
             repo.observeProfiles().collectLatest { list ->
@@ -275,38 +275,51 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             val counts = repo.getCounts(profile.id, incAdult)
             val isKids = _state.value.settings.isKidsModeActive
-            val recMovies = repo.getRecommendedItems(
-                profileId = profile.id,
-                userProfileId = userPid,
-                type = MediaType.MOVIE,
-                includeAdult = incAdult,
-                hiddenCategoryIds = hiddenMovies,
-                isKidsMode = isKids,
-                limit = 20
-            )
-            val recSeries = repo.getRecommendedItems(
-                profileId = profile.id,
-                userProfileId = userPid,
-                type = MediaType.SERIES,
-                includeAdult = incAdult,
-                hiddenCategoryIds = hiddenSeries,
-                isKidsMode = isKids,
-                limit = 20
-            )
-            val freshMovies = repo.getFeatured(profile.id, MediaType.MOVIE, incAdult, 30)
+            val freshMovies = repo.getFeatured(profile.id, MediaType.MOVIE, incAdult, 24)
                 .filterNot { it.categoryId in hiddenMovies }
-            val freshSeries = repo.getFeatured(profile.id, MediaType.SERIES, incAdult, 30)
+            val freshSeries = repo.getFeatured(profile.id, MediaType.SERIES, incAdult, 24)
                 .filterNot { it.categoryId in hiddenSeries }
+            val featuredMovies = freshMovies.take(18)
+            val featuredSeries = freshSeries.take(18)
 
-            val featuredMovies = if (isKids && recMovies.isNotEmpty()) {
-                recMovies.take(20)
-            } else {
-                (recMovies.take(10) + freshMovies.take(14)).distinctBy { it.uid }.take(20)
-            }
-            val featuredSeries = if (isKids && recSeries.isNotEmpty()) {
-                recSeries.take(20)
-            } else {
-                (recSeries.take(10) + freshSeries.take(14)).distinctBy { it.uid }.take(20)
+            // Personalize Home showcase slides asynchronously so startup & navigation stay instant
+            homeRecsJob?.cancel()
+            homeRecsJob = viewModelScope.launch {
+                val recMovies = repo.getRecommendedItems(
+                    profileId = profile.id,
+                    userProfileId = userPid,
+                    type = MediaType.MOVIE,
+                    includeAdult = incAdult,
+                    hiddenCategoryIds = hiddenMovies,
+                    isKidsMode = isKids,
+                    limit = 16
+                )
+                val recSeries = repo.getRecommendedItems(
+                    profileId = profile.id,
+                    userProfileId = userPid,
+                    type = MediaType.SERIES,
+                    includeAdult = incAdult,
+                    hiddenCategoryIds = hiddenSeries,
+                    isKidsMode = isKids,
+                    limit = 16
+                )
+                val blendedMovies = if (isKids && recMovies.isNotEmpty()) {
+                    recMovies.take(18)
+                } else {
+                    (recMovies.take(9) + freshMovies.take(12)).distinctBy { it.uid }.take(18)
+                }
+                val blendedSeries = if (isKids && recSeries.isNotEmpty()) {
+                    recSeries.take(18)
+                } else {
+                    (recSeries.take(9) + freshSeries.take(12)).distinctBy { it.uid }.take(18)
+                }
+                _state.update {
+                    it.copy(
+                        featuredMovies = blendedMovies,
+                        featuredSeries = blendedSeries,
+                        heroItem = blendedMovies.firstOrNull() ?: blendedSeries.firstOrNull() ?: it.heroItem
+                    )
+                }
             }
             val favorites = repo.getFavorites(userPid, incAdult)
             val hero = featuredMovies.firstOrNull() ?: featuredSeries.firstOrNull()
@@ -347,6 +360,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectTab(tab: NavTab) {
         _state.update { it.copy(selectedTab = tab, activeSeries = null) }
+        if (tab == NavTab.SETTINGS) {
+            refreshCacheSize()
+        }
         val mediaType = when (tab) {
             NavTab.MOVIES -> MediaType.MOVIE
             NavTab.SERIES -> MediaType.SERIES

@@ -492,7 +492,6 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                             Column(
                                 modifier = Modifier
                                     .width(if (hasMultipleProfiles) 440.dp else 350.dp)
-                                    .shadow(24.dp, RoundedCornerShape(22.dp))
                                     .clip(RoundedCornerShape(22.dp))
                                     .background(
                                         Brush.verticalGradient(
@@ -629,7 +628,6 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                             Column(
                                 modifier = Modifier
                                     .padding(horizontal = 24.dp)
-                                    .shadow(28.dp, RoundedCornerShape(24.dp))
                                     .clip(RoundedCornerShape(24.dp))
                                     .background(
                                         Brush.verticalGradient(
@@ -762,7 +760,6 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                             Column(
                                 modifier = Modifier
                                     .width(430.dp)
-                                    .shadow(28.dp, RoundedCornerShape(24.dp))
                                     .clip(RoundedCornerShape(24.dp))
                                     .background(
                                         Brush.verticalGradient(

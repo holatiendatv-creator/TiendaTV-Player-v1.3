@@ -1,9 +1,8 @@
 package com.tiendatv.player.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -52,24 +51,27 @@ fun Modifier.tvFocusable(
 
     val scale by animateFloatAsState(
         targetValue = if (isFocused) focusScale else 1f,
-        animationSpec = spring(
-            dampingRatio = 0.90f,
-            stiffness = Spring.StiffnessMedium
-        ),
+        animationSpec = tween(durationMillis = 90),
         label = "tvFocusScale"
     )
 
     val borderColor by animateColorAsState(
         targetValue = if (isFocused) targetRingColor else Color.Transparent,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        animationSpec = tween(durationMillis = 90),
         label = "tvFocusBorderColor"
     )
 
     this
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }
+        .then(
+            if (scale != 1f) {
+                Modifier.graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+            } else {
+                Modifier
+            }
+        )
         .border(
             width = focusBorderWidth,
             color = borderColor,

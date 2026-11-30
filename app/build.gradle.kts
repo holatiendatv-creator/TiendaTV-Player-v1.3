@@ -13,14 +13,19 @@ android {
         applicationId = "com.tiendatv.player"
         minSdk = 21
         targetSdk = 35
-        versionCode = 59
-        versionName = "3.1.0"
+        versionCode = 60
+        versionName = "3.1.1"
 
         // Pre-configured default Xtream Codes server URL (editable here or in AppConfig.kt)
         buildConfigField("String", "DEFAULT_XTREAM_SERVER", "\"http://tiendalatinatv.com\"")
 
         vectorDrawables {
             useSupportLibrary = true
+        }
+
+        // Ship only ARM binaries (Firestick, Shield, Android TV & phones) — drops unused x86/x86_64 FFmpeg bloat
+        ndk {
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
         }
     }
 
@@ -44,8 +49,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             val hasReleaseKey = !System.getenv("SIGNING_STORE_FILE").isNullOrBlank() &&
                 file(System.getenv("SIGNING_STORE_FILE")).exists()
             signingConfig = when {
