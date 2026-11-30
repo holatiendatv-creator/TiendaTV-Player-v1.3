@@ -193,6 +193,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                         val railFocusRequester = remember { FocusRequester() }
                         val homeFocusRequester = remember { FocusRequester() }
                         var isRailFocused by remember { mutableStateOf(false) }
+                        var settingsResetTick by remember { mutableStateOf(0) }
 
                         BackHandler(enabled = state.activeSeries == null && !state.syncProgress.isSyncing) {
                             when {
@@ -266,7 +267,13 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                 TiendaNavigationRail(
                                     selectedTab = state.selectedTab,
                                     strings = strings,
-                                    onSelectTab = { viewModel.selectTab(it) },
+                                    onSelectTab = { tab ->
+                                        if (tab == NavTab.SETTINGS && state.selectedTab == NavTab.SETTINGS) {
+                                            settingsResetTick++
+                                        } else {
+                                            viewModel.selectTab(tab)
+                                        }
+                                    },
                                     floatingOverlay = false,
                                     railFocusRequester = railFocusRequester,
                                     onFocusStateChanged = { isRailFocused = it }
@@ -445,7 +452,8 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         onRunNetworkDiagnostics = { viewModel.runNetworkDiagnostics() },
                                                         onGenerateSyncCode = { viewModel.generateAndPushSyncCode() },
                                                         onLinkWithSyncCode = { viewModel.linkWithSyncCode(it) },
-                                                        onClearCache = { viewModel.clearAppCache() }
+                                                        onClearCache = { viewModel.clearAppCache() },
+                                                        resetToMainTick = settingsResetTick
                                                     )
                                                 }
                                         }
@@ -583,22 +591,22 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                             Column(
                                 modifier = Modifier
                                     .padding(horizontal = 24.dp)
-                                    .clip(RoundedCornerShape(20.dp))
+                                    .clip(RoundedCornerShape(18.dp))
                                     .background(Color(0xF0080A10))
-                                    .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(20.dp))
-                                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                                    .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(18.dp))
+                                    .padding(horizontal = 32.dp, vertical = 14.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Text(
                                     text = strings.whoIsWatching,
                                     color = Color.White,
-                                    fontSize = 17.sp,
+                                    fontSize = 15.5.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                                 LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
-                                    verticalAlignment = Alignment.Top
+                                    horizontalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterHorizontally),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     itemsIndexed(state.settings.viewerProfiles, key = { _, vp -> vp.id }) { idx, vp ->
                                         val isCurrent = vp.id == state.settings.activeViewerProfileId
@@ -606,7 +614,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                         val grad = avatarGradients[idx % avatarGradients.size]
                                         Column(
                                             modifier = Modifier
-                                                .width(82.dp)
+                                                .width(86.dp)
                                                 .then(if (idx == activeIdx) Modifier.focusRequester(initialProfFocus) else Modifier)
                                                 .onFocusChanged { tileFocused = it.isFocused }
                                                 .tvFocusable(
@@ -614,13 +622,13 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                     focusScale = 1.07f,
                                                     onClick = { viewModel.selectViewerProfile(vp) }
                                                 )
-                                                .padding(vertical = 5.dp, horizontal = 4.dp),
+                                                .padding(vertical = 4.dp, horizontal = 4.dp),
                                             horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            verticalArrangement = Arrangement.spacedBy(5.dp)
                                         ) {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(56.dp)
+                                                    .size(52.dp)
                                                     .clip(CircleShape)
                                                     .border(
                                                         width = if (tileFocused) 2.5.dp else if (isCurrent) 1.5.dp else 1.dp,
@@ -640,7 +648,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                     imageVector = Icons.Rounded.Person,
                                                     contentDescription = vp.name,
                                                     tint = Color.White,
-                                                    modifier = Modifier.size(30.dp)
+                                                    modifier = Modifier.size(28.dp)
                                                 )
                                             }
                                             Text(
@@ -651,18 +659,6 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
-                                            if (vp.isKids) {
-                                                Text(
-                                                    text = strings.kidsBadge.uppercase(),
-                                                    color = Color(0xFF4CC9F0),
-                                                    fontSize = 9.sp,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(5.dp))
-                                                        .background(Color(0x294CC9F0))
-                                                        .padding(horizontal = 6.dp, vertical = 1.dp)
-                                                )
-                                            }
                                         }
                                     }
                                 }

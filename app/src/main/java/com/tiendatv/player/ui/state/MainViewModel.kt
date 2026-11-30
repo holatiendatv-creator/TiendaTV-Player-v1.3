@@ -156,7 +156,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (needsRefresh) {
                     _state.value.activeProfile?.let { prof ->
                         if (prev.activeViewerProfileId != settings.activeViewerProfileId) {
+                            _state.update {
+                                it.copy(
+                                    favoriteUids = emptySet(),
+                                    favoriteItems = emptyList(),
+                                    continueWatching = emptyList(),
+                                    recentlyWatched = emptyList(),
+                                    liveSlice = it.liveSlice.copy(selectedCategoryId = "", items = emptyList()),
+                                    moviesSlice = it.moviesSlice.copy(selectedCategoryId = "", items = emptyList()),
+                                    seriesSlice = it.seriesSlice.copy(selectedCategoryId = "", items = emptyList())
+                                )
+                            }
                             attachProfileObservers(prof)
+                            pullCloudSyncIfLinked(force = true)
                         }
                         refreshAllSections(prof)
                     }
@@ -205,6 +217,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun effectiveUserProfileId(playlistProfileId: Long): Long =
         _state.value.settings.effectiveUserDataProfileId(playlistProfileId)
+
+    private fun effectiveSyncCode(baseCode: String = _state.value.settings.syncCode): String {
+        val clean = baseCode.trim().uppercase()
+        if (clean.length < 4) return ""
+        val slot = _state.value.settings.activeViewerProfile.slotIndex
+        return if (slot <= 0) clean else "${clean}P$slot"
+    }
+
+    private fun scopedHistoryUid(rawUid: String): String {
+        val slot = _state.value.settings.activeViewerProfile.slotIndex
+        if (slot <= 0) return rawUid
+        val prefix = "vp${slot}_"
+        return if (rawUid.startsWith(prefix)) rawUid else "$prefix$rawUid"
+    }
 
     private fun attachProfileObservers(profile: ProfileEntity) {
         profileObserversJob?.cancel()
@@ -494,7 +520,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 offset = offset,
                 limit = AppConfig.CATALOG_PAGE_SIZE,
                 userProfileId = effectiveUserProfileId(profile.id),
-                hiddenCategoryIds = hiddenIds
+                hiddenCategoryIds = hiddenIds,
+                isKidsMode = _state.value.settings.isKidsModeActive
             )
             val filteredPage = if (hiddenIds.isEmpty()) rawPage else rawPage.filterNot { it.categoryId in hiddenIds }
             val total = if (hiddenIds.isEmpty()) rawTotal else filteredPage.size.coerceAtLeast(if (rawPage.size == filteredPage.size) rawTotal else filteredPage.size)
@@ -742,7 +769,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repo.saveWatchProgress(
                 WatchHistoryEntity(
-                    uid = req.uid,
+                    uid = scopedHistoryUid(req.uid),
                     profileId = effectiveUserProfileId(profile.id),
                     mediaUid = req.mediaUid,
                     type = req.type,
@@ -943,11 +970,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         val localByUid = _state.value.recentlyWatched.associateBy { it.uid }
         payload.history.forEach { h ->
-            val local = localByUid[h.uid]
+            val targetUid = scopedHistoryUid(h.uid)
+            val local = localByUid[targetUid] ?: localByUid[h.uid]
             if (local == null || h.lastWatchedAt > local.lastWatchedAt) {
                 repo.saveWatchProgress(
                     WatchHistoryEntity(
-                        uid = h.uid,
+                        uid = targetUid,
                         profileId = userPid,
                         mediaUid = h.mediaUid,
                         type = h.type,
@@ -966,7 +994,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun pullCloudSyncIfLinked(force: Boolean = false) {
         val profile = _state.value.activeProfile ?: return
-        val code = _state.value.settings.syncCode.trim().uppercase()
+        val code = effectiveSyncCode()
         if (code.length < 4) return
         val now = System.currentTimeMillis()
         if (!force && now - lastCloudPullMs < 12_000L) return
@@ -989,7 +1017,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         removedHistoryUid: String? = null
     ) {
         val profile = _state.value.activeProfile ?: return
-        val code = _state.value.settings.syncCode.trim().uppercase()
+        val code = effectiveSyncCode()
         if (code.length < 4) return
         val endpoint = _state.value.settings.syncEndpointUrl
         val userPid = effectiveUserProfileId(profile.id)
@@ -1051,12 +1079,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun generateAndPushSyncCode() {
         val profile = _state.value.activeProfile ?: return
         val endpoint = _state.value.settings.syncEndpointUrl
-        val code = _state.value.settings.syncCode.ifBlank { DeviceSyncClient.generateRandomCode() }
+        val baseCode = _state.value.settings.syncCode.ifBlank { DeviceSyncClient.generateRandomCode() }
+        val syncKey = effectiveSyncCode(baseCode)
         val userPid = effectiveUserProfileId(profile.id)
         viewModelScope.launch {
             _state.update { it.copy(syncBusy = true, syncStatusMessage = null) }
-            settingsStore.setSyncCode(code)
-            val remote = DeviceSyncClient.pullSyncSnapshot(endpoint, code).getOrNull()
+            settingsStore.setSyncCode(baseCode)
+            val remote = DeviceSyncClient.pullSyncSnapshot(endpoint, syncKey).getOrNull()
             if (remote != null) {
                 applyMergedCloudPayload(userPid, remote)
             }
@@ -1086,7 +1115,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val mergedHistory = mergedMap.values.sortedByDescending { it.lastWatchedAt }.take(60)
             val res = DeviceSyncClient.pushSyncSnapshot(
                 endpointUrl = endpoint,
-                code = code,
+                code = syncKey,
                 favoriteUids = mergedFavs,
                 history = mergedHistory
             )
@@ -1095,8 +1124,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     syncBusy = false,
                     syncStatusMessage = res.fold(
-                        onSuccess = { c -> "Auto-sync active • Code: $c" },
-                        onFailure = { "Code $code ready (check tiendatv-sync.php on server)" }
+                        onSuccess = { "Auto-sync active • Code: $baseCode" },
+                        onFailure = { "Code $baseCode ready (check tiendatv-sync.php on server)" }
                     )
                 )
             }
@@ -1111,7 +1140,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val userPid = effectiveUserProfileId(profile.id)
         viewModelScope.launch {
             _state.update { it.copy(syncBusy = true, syncStatusMessage = null) }
-            val res = DeviceSyncClient.pullSyncSnapshot(endpoint, clean)
+            val syncKey = effectiveSyncCode(clean)
+            val res = DeviceSyncClient.pullSyncSnapshot(endpoint, syncKey)
             res.fold(
                 onSuccess = { payload ->
                     settingsStore.setSyncCode(clean)

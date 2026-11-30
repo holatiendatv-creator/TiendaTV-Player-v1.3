@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -186,21 +187,67 @@ fun SettingsScreen(
     onRunNetworkDiagnostics: () -> Unit,
     onGenerateSyncCode: () -> Unit,
     onLinkWithSyncCode: (String) -> Unit,
-    onClearCache: () -> Unit
+    onClearCache: () -> Unit,
+    resetToMainTick: Int = 0
 ) {
     val c = LocalTiendaColors.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     var subScreen by remember { mutableStateOf(SettingsSubScreen.MAIN) }
+    var lastExitedSubScreen by remember { mutableStateOf<SettingsSubScreen?>(null) }
+    val profilesRowFocus = remember { FocusRequester() }
+    val playlistsRowFocus = remember { FocusRequester() }
+    val accountRowFocus = remember { FocusRequester() }
+    val linkRowFocus = remember { FocusRequester() }
+    val categoriesRowFocus = remember { FocusRequester() }
+    val diagnosticsRowFocus = remember { FocusRequester() }
+
     var showChangePinDialog by remember { mutableStateOf(false) }
     var profilePendingDelete by remember { mutableStateOf<ProfileEntity?>(null) }
     var updateState by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
     var showUpdateConfirmDialog by remember { mutableStateOf(false) }
     var cacheClearedBanner by remember { mutableStateOf(false) }
 
+    fun returnToMainSettings() {
+        if (subScreen != SettingsSubScreen.MAIN) {
+            lastExitedSubScreen = subScreen
+            subScreen = SettingsSubScreen.MAIN
+        }
+    }
+
+    LaunchedEffect(resetToMainTick) {
+        if (resetToMainTick > 0 && subScreen != SettingsSubScreen.MAIN) {
+            returnToMainSettings()
+        }
+    }
+
+    LaunchedEffect(subScreen, lastExitedSubScreen) {
+        if (subScreen == SettingsSubScreen.MAIN && lastExitedSubScreen != null) {
+            val targetFocus = when (lastExitedSubScreen) {
+                SettingsSubScreen.PROFILES -> profilesRowFocus
+                SettingsSubScreen.MY_PLAYLISTS -> playlistsRowFocus
+                SettingsSubScreen.MY_ACCOUNT -> accountRowFocus
+                SettingsSubScreen.LINK_DEVICES -> linkRowFocus
+                SettingsSubScreen.MANAGE_CATEGORIES -> categoriesRowFocus
+                SettingsSubScreen.DIAGNOSTICS -> diagnosticsRowFocus
+                else -> null
+            }
+            if (targetFocus != null) {
+                repeat(4) {
+                    delay(45L)
+                    if (runCatching { targetFocus.requestFocus() }.isSuccess) {
+                        lastExitedSubScreen = null
+                        return@LaunchedEffect
+                    }
+                }
+            }
+            lastExitedSubScreen = null
+        }
+    }
+
     BackHandler(enabled = subScreen != SettingsSubScreen.MAIN) {
-        subScreen = SettingsSubScreen.MAIN
+        returnToMainSettings()
     }
 
     fun startUpdateDownload(apkUrl: String) {
@@ -229,7 +276,7 @@ fun SettingsScreen(
             ProfilesSubScreen(
                 settings = settings,
                 strings = strings,
-                onBack = { subScreen = SettingsSubScreen.MAIN },
+                onBack = { returnToMainSettings() },
                 onSelectViewer = onSelectViewerProfile,
                 onAddViewer = onAddViewerProfile,
                 onDeleteViewer = onDeleteViewerProfile,
@@ -240,7 +287,7 @@ fun SettingsScreen(
             MyPlaylistsSubScreen(
                 profiles = profiles,
                 strings = strings,
-                onBack = { subScreen = SettingsSubScreen.MAIN },
+                onBack = { returnToMainSettings() },
                 onSyncActive = onSyncActiveProfile,
                 onSwitch = onSwitchProfile,
                 onRequestDelete = { profilePendingDelete = it },
@@ -253,7 +300,7 @@ fun SettingsScreen(
                 activeProfile = activeProfile,
                 accountDetails = accountDetails,
                 strings = strings,
-                onBack = { subScreen = SettingsSubScreen.MAIN },
+                onBack = { returnToMainSettings() },
                 onRefresh = onRefreshAccount
             )
         }
@@ -263,7 +310,7 @@ fun SettingsScreen(
                 syncBusy = syncBusy,
                 syncStatusMessage = syncStatusMessage,
                 strings = strings,
-                onBack = { subScreen = SettingsSubScreen.MAIN },
+                onBack = { returnToMainSettings() },
                 onGenerateCode = onGenerateSyncCode,
                 onLinkCode = onLinkWithSyncCode
             )
@@ -276,7 +323,7 @@ fun SettingsScreen(
                 diag = networkDiag,
                 running = runningNetworkDiag,
                 strings = strings,
-                onBack = { subScreen = SettingsSubScreen.MAIN },
+                onBack = { returnToMainSettings() },
                 onTestAgain = onRunNetworkDiagnostics
             )
         }
@@ -286,7 +333,7 @@ fun SettingsScreen(
                 hiddenKeys = settings.hiddenCategoryKeys,
                 allRawCategoriesByType = allRawCategoriesByType,
                 strings = strings,
-                onBack = { subScreen = SettingsSubScreen.MAIN },
+                onBack = { returnToMainSettings() },
                 onToggleHidden = onToggleCategoryHidden,
                 onShowAll = onShowAllCategoriesForType
             )
@@ -439,6 +486,7 @@ fun SettingsScreen(
                         SettingsChevronRow(
                             icon = Icons.Rounded.Group,
                             title = strings.manageProfiles,
+                            modifier = Modifier.focusRequester(profilesRowFocus),
                             onClick = { subScreen = SettingsSubScreen.PROFILES }
                         )
                     }
@@ -451,28 +499,32 @@ fun SettingsScreen(
                             icon = Icons.Rounded.ListAlt,
                             title = strings.myPlaylists,
                             subtitle = activeProfile?.name,
+                            modifier = Modifier.focusRequester(playlistsRowFocus),
                             onClick = { subScreen = SettingsSubScreen.MY_PLAYLISTS }
                         )
                         SettingsChevronRow(
                             icon = Icons.Rounded.AccountCircle,
                             title = strings.myAccount,
-                            subtitle = accountDetails?.planName,
+                            modifier = Modifier.focusRequester(accountRowFocus),
                             onClick = { subScreen = SettingsSubScreen.MY_ACCOUNT }
                         )
                         SettingsChevronRow(
                             icon = Icons.Rounded.Link,
                             title = strings.linkDevices,
                             subtitle = settings.syncCode.takeIf { it.isNotBlank() },
+                            modifier = Modifier.focusRequester(linkRowFocus),
                             onClick = { subScreen = SettingsSubScreen.LINK_DEVICES }
                         )
                         SettingsChevronRow(
                             icon = Icons.Rounded.Tune,
                             title = strings.manageCategories,
+                            modifier = Modifier.focusRequester(categoriesRowFocus),
                             onClick = { subScreen = SettingsSubScreen.MANAGE_CATEGORIES }
                         )
                         SettingsChevronRow(
                             icon = Icons.Rounded.MonitorHeart,
                             title = strings.diagnosticsMenu,
+                            modifier = Modifier.focusRequester(diagnosticsRowFocus),
                             onClick = { subScreen = SettingsSubScreen.DIAGNOSTICS }
                         )
                     }
@@ -1156,15 +1208,22 @@ private fun MyPlaylistsSubScreen(
     onAddPlaylist: () -> Unit
 ) {
     val c = LocalTiendaColors.current
+    val firstFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        repeat(4) {
+            delay(40L)
+            if (runCatching { firstFocus.requestFocus() }.isSuccess) return@LaunchedEffect
+        }
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 18.dp, bottom = 36.dp, start = 14.dp, end = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            SubScreenHeader(title = strings.myPlaylists, subtitle = null, onBack = onBack)
+            SubScreenHeader(title = strings.myPlaylists, subtitle = null, onBack = onBack, autoFocusBack = false)
         }
-        items(profiles, key = { it.id }) { profile ->
+        itemsIndexed(profiles, key = { _, p -> p.id }) { idx, profile ->
             val shape = RoundedCornerShape(16.dp)
             Row(
                 modifier = Modifier
@@ -1181,13 +1240,6 @@ private fun MyPlaylistsSubScreen(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(profile.name, color = c.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Text(
-                        text = profile.username.ifBlank { profile.serverUrl },
-                        color = c.textSecondary,
-                        fontSize = 12.5.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
                 Text(
                     text = profile.type.uppercase(),
@@ -1196,10 +1248,11 @@ private fun MyPlaylistsSubScreen(
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.sp
                 )
+                val primaryBtnMod = if (idx == 0) Modifier.focusRequester(firstFocus) else Modifier
                 if (!profile.isActive) {
-                    GlassPillButton(text = strings.switchProfile, primary = true, horizontalPadding = 12.dp, verticalPadding = 7.dp, onClick = { onSwitch(profile) })
+                    GlassPillButton(text = strings.switchProfile, primary = true, horizontalPadding = 12.dp, verticalPadding = 7.dp, modifier = primaryBtnMod, onClick = { onSwitch(profile) })
                 } else {
-                    GlassPillButton(text = strings.syncCatalog, icon = Icons.Rounded.Refresh, horizontalPadding = 12.dp, verticalPadding = 7.dp, onClick = onSyncActive)
+                    GlassPillButton(text = strings.syncCatalog, icon = Icons.Rounded.Refresh, horizontalPadding = 12.dp, verticalPadding = 7.dp, modifier = primaryBtnMod, onClick = onSyncActive)
                 }
                 GlassPillButton(text = strings.deleteProfile, horizontalPadding = 12.dp, verticalPadding = 7.dp, onClick = { onRequestDelete(profile) })
             }
@@ -1208,6 +1261,7 @@ private fun MyPlaylistsSubScreen(
             GlassPillButton(
                 text = "+ ${strings.addAnotherPlaylist}",
                 primary = true,
+                modifier = if (profiles.isEmpty()) Modifier.focusRequester(firstFocus) else Modifier,
                 onClick = onAddPlaylist
             )
         }
@@ -1249,7 +1303,6 @@ private fun MyAccountSubScreen(
         item {
             SettingsGroupCard(title = strings.deviceSection) {
                 KeyValueRow(strings.username, activeProfile?.username?.ifBlank { "-" } ?: "-")
-                KeyValueRow(strings.planLabel, accountDetails?.planName ?: "Personal (1)")
                 KeyValueRow(
                     strings.daysLeftLabel,
                     daysLeft?.toString() ?: "-",
@@ -1573,9 +1626,19 @@ private fun ManageCategoriesSubScreen(
 private fun SubScreenHeader(
     title: String,
     subtitle: String?,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    autoFocusBack: Boolean = true
 ) {
     val c = LocalTiendaColors.current
+    val backFocus = remember { FocusRequester() }
+    LaunchedEffect(autoFocusBack) {
+        if (autoFocusBack) {
+            repeat(4) {
+                delay(40L)
+                if (runCatching { backFocus.requestFocus() }.isSuccess) return@LaunchedEffect
+            }
+        }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -1584,6 +1647,7 @@ private fun SubScreenHeader(
             Box(
                 modifier = Modifier
                     .size(38.dp)
+                    .focusRequester(backFocus)
                     .tvFocusable(shape = CircleShape, focusScale = 1.08f, onClick = onBack)
                     .clip(CircleShape)
                     .background(c.glassSurfaceElevated)
@@ -1637,12 +1701,13 @@ private fun SettingsChevronRow(
     icon: ImageVector,
     title: String,
     subtitle: String? = null,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val c = LocalTiendaColors.current
     val shape = RoundedCornerShape(12.dp)
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .tvFocusable(shape = shape, focusScale = 1.01f, onClick = onClick)
             .clip(shape)

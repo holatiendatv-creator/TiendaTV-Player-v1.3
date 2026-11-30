@@ -291,6 +291,7 @@ class CatalogRepository(
         type: String,
         includeAdult: Boolean,
         hiddenCategoryIds: Set<String> = emptySet(),
+        isKidsMode: Boolean = false,
         limit: Int = 48
     ): List<MediaItemEntity> = withContext(Dispatchers.IO) {
         val watched = mediaDao.getHistoryItems(userProfileId, type, includeAdult, 30)
@@ -318,6 +319,34 @@ class CatalogRepository(
             .map { it.key }
 
         if (topCats.isEmpty()) {
+            if (isKidsMode) {
+                val kidsKeywords = listOf("kids", "infantil", "niño", "nino", "animac", "disney", "pixar", "cartoon", "familia", "family", "dibujo")
+                val kidsCats = categoryDao.getCategories(profileId, type, includeAdult = false)
+                    .filter { cat ->
+                        cat.categoryId !in hiddenCategoryIds &&
+                            kidsKeywords.any { kw -> cat.name.contains(kw, ignoreCase = true) }
+                    }
+                    .take(5)
+                if (kidsCats.isNotEmpty()) {
+                    val kidsPool = ArrayList<MediaItemEntity>(limit)
+                    val seenKids = HashSet<String>()
+                    kidsCats.forEach { cat ->
+                        mediaDao.queryCatalog(
+                            profileId = profileId,
+                            type = type,
+                            categoryId = cat.categoryId,
+                            query = "",
+                            sortMode = SortMode.RATING.name,
+                            includeAdult = false,
+                            limit = 16,
+                            offset = 0
+                        ).forEach { item ->
+                            if (seenKids.add(item.uid) && kidsPool.size < limit) kidsPool.add(item)
+                        }
+                    }
+                    if (kidsPool.isNotEmpty()) return@withContext kidsPool
+                }
+            }
             return@withContext mediaDao.getFeatured(profileId, type, includeAdult, limit)
                 .filter { it.categoryId !in hiddenCategoryIds }
         }
@@ -383,14 +412,15 @@ class CatalogRepository(
         offset: Int,
         limit: Int = AppConfig.CATALOG_PAGE_SIZE,
         userProfileId: Long = profileId,
-        hiddenCategoryIds: Set<String> = emptySet()
+        hiddenCategoryIds: Set<String> = emptySet(),
+        isKidsMode: Boolean = false
     ): Pair<Int, List<MediaItemEntity>> = withContext(Dispatchers.IO) {
         val q = query.trim()
         if (categoryId == CAT_FAVORITES || categoryId == CAT_HISTORY || categoryId == CAT_RECOMMENDED || categoryId == CAT_RECENTLY_ADDED) {
             val base = when (categoryId) {
                 CAT_FAVORITES -> mediaDao.getFavoriteItems(userProfileId, type, includeAdult, 250)
                 CAT_HISTORY -> mediaDao.getHistoryItems(userProfileId, type, includeAdult, 250)
-                CAT_RECOMMENDED -> getRecommendedItems(profileId, userProfileId, type, includeAdult, hiddenCategoryIds, 48)
+                CAT_RECOMMENDED -> getRecommendedItems(profileId, userProfileId, type, includeAdult, hiddenCategoryIds, isKidsMode, 48)
                 else -> mediaDao.getFeatured(profileId, type, includeAdult, 30)
             }
             val filtered = if (q.isBlank()) base else base.filter { it.name.contains(q, ignoreCase = true) }
