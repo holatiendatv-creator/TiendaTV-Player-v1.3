@@ -324,90 +324,7 @@ fun SettingsScreen(
                     }
                 }
 
-                // 1. PROFILES Card (SafeOne style)
-                item {
-                    SettingsGroupCard(title = strings.profilesSection.uppercase()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.padding(vertical = 4.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        Brush.linearGradient(listOf(c.accent, c.badgeGold))
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (activeViewer.isKids) Icons.Rounded.Person else Icons.Rounded.Home,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = activeViewer.name,
-                                    color = c.textPrimary,
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                if (activeViewer.isKids) {
-                                    Text(
-                                        text = strings.kidsBadge,
-                                        color = c.accent,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
-                        }
-                        SettingsChevronRow(
-                            icon = Icons.Rounded.Group,
-                            title = strings.manageProfiles,
-                            onClick = { subScreen = SettingsSubScreen.PROFILES }
-                        )
-                    }
-                }
-
-                // 2. TOOLS Card (My playlists, My account, Link devices, Edit/hide categories, Diagnostics)
-                item {
-                    SettingsGroupCard(title = strings.toolsSection) {
-                        SettingsChevronRow(
-                            icon = Icons.Rounded.ListAlt,
-                            title = strings.myPlaylists,
-                            subtitle = activeProfile?.name,
-                            onClick = { subScreen = SettingsSubScreen.MY_PLAYLISTS }
-                        )
-                        SettingsChevronRow(
-                            icon = Icons.Rounded.AccountCircle,
-                            title = strings.myAccount,
-                            subtitle = accountDetails?.planName,
-                            onClick = { subScreen = SettingsSubScreen.MY_ACCOUNT }
-                        )
-                        SettingsChevronRow(
-                            icon = Icons.Rounded.Link,
-                            title = strings.linkDevices,
-                            subtitle = settings.syncCode.takeIf { it.isNotBlank() },
-                            onClick = { subScreen = SettingsSubScreen.LINK_DEVICES }
-                        )
-                        SettingsChevronRow(
-                            icon = Icons.Rounded.Tune,
-                            title = strings.manageCategories,
-                            onClick = { subScreen = SettingsSubScreen.MANAGE_CATEGORIES }
-                        )
-                        SettingsChevronRow(
-                            icon = Icons.Rounded.MonitorHeart,
-                            title = strings.diagnosticsMenu,
-                            onClick = { subScreen = SettingsSubScreen.DIAGNOSTICS }
-                        )
-                    }
-                }
-
-                // 3. APP UPDATES Card (Preserved intact with Yes/No popup)
+                // 1. APP UPDATES Card (Preserved intact with Yes/No popup)
                 item {
                     SettingsGroupCard(title = strings.updatesSection.uppercase()) {
                         Row(
@@ -493,7 +410,118 @@ fun SettingsScreen(
                     }
                 }
 
-                // 4. THEME Picker Card (8 Light + 8 Dark with coloured dots; Dark Noche default)
+                // 2. PROFILES Card (SafeOne style)
+                item {
+                    SettingsGroupCard(title = strings.profilesSection.uppercase()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.linearGradient(listOf(c.accent, c.badgeGold))
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (activeViewer.isKids) Icons.Rounded.Person else Icons.Rounded.Home,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = activeViewer.name,
+                                    color = c.textPrimary,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (activeViewer.isKids) {
+                                    Text(
+                                        text = strings.kidsBadge,
+                                        color = c.accent,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                        SettingsChevronRow(
+                            icon = Icons.Rounded.Group,
+                            title = strings.manageProfiles,
+                            onClick = { subScreen = SettingsSubScreen.PROFILES }
+                        )
+                    }
+                }
+
+                // 3. TOOLS Card (My playlists, My account, Link devices, Edit/hide categories, Diagnostics)
+                item {
+                    SettingsGroupCard(title = strings.toolsSection) {
+                        SettingsChevronRow(
+                            icon = Icons.Rounded.ListAlt,
+                            title = strings.myPlaylists,
+                            subtitle = activeProfile?.name,
+                            onClick = { subScreen = SettingsSubScreen.MY_PLAYLISTS }
+                        )
+                        SettingsChevronRow(
+                            icon = Icons.Rounded.AccountCircle,
+                            title = strings.myAccount,
+                            subtitle = accountDetails?.planName,
+                            onClick = { subScreen = SettingsSubScreen.MY_ACCOUNT }
+                        )
+                        SettingsChevronRow(
+                            icon = Icons.Rounded.Link,
+                            title = strings.linkDevices,
+                            subtitle = settings.syncCode.takeIf { it.isNotBlank() },
+                            onClick = { subScreen = SettingsSubScreen.LINK_DEVICES }
+                        )
+                        SettingsChevronRow(
+                            icon = Icons.Rounded.Tune,
+                            title = strings.manageCategories,
+                            onClick = { subScreen = SettingsSubScreen.MANAGE_CATEGORIES }
+                        )
+                        SettingsChevronRow(
+                            icon = Icons.Rounded.MonitorHeart,
+                            title = strings.diagnosticsMenu,
+                            onClick = { subScreen = SettingsSubScreen.DIAGNOSTICS }
+                        )
+                    }
+                }
+
+                // 4. LANGUAGE Card (ES / EN / PT with flags)
+                item {
+                    SettingsGroupCard(title = strings.languageLabel.uppercase()) {
+                        Text(
+                            text = strings.languageSubtitle,
+                            color = c.textSecondary,
+                            fontSize = 13.sp
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            GlassPillButton(
+                                text = "🇪🇸 Español",
+                                primary = settings.language == AppLanguage.ES,
+                                onClick = { onSelectLanguage(AppLanguage.ES) }
+                            )
+                            GlassPillButton(
+                                text = "🇺🇸 English",
+                                primary = settings.language == AppLanguage.EN,
+                                onClick = { onSelectLanguage(AppLanguage.EN) }
+                            )
+                            GlassPillButton(
+                                text = "🇧🇷 Português",
+                                primary = settings.language == AppLanguage.PT,
+                                onClick = { onSelectLanguage(AppLanguage.PT) }
+                            )
+                        }
+                    }
+                }
+
+                // 5. THEME Picker Card (8 Light + 8 Dark with coloured dots; Dark Noche default)
                 item {
                     SettingsGroupCard(title = strings.themeSection) {
                         Text(
@@ -524,7 +552,7 @@ fun SettingsScreen(
                     }
                 }
 
-                // 5. PLAYBACK & WATCHING Card
+                // 6. PLAYBACK & WATCHING Card
                 item {
                     SettingsGroupCard(title = strings.playbackSection.uppercase()) {
                         SettingsToggleRow(
@@ -644,7 +672,7 @@ fun SettingsScreen(
                     }
                 }
 
-                // 6. EPG & CLOCK Card
+                // 7. EPG & CLOCK Card
                 item {
                     SettingsGroupCard(title = strings.epgSection) {
                         SettingsToggleRow(
@@ -686,7 +714,7 @@ fun SettingsScreen(
                     }
                 }
 
-                // 7. SECURITY & PARENTAL CONTROL Card (PIN instead of Face ID)
+                // 8. SECURITY & PARENTAL CONTROL Card (PIN instead of Face ID)
                 item {
                     SettingsGroupCard(title = "${strings.securitySection} • ${strings.parentalSection.uppercase()}") {
                         SettingsToggleRow(
@@ -705,34 +733,6 @@ fun SettingsScreen(
                                 text = strings.clearWatchHistory,
                                 icon = Icons.Rounded.Delete,
                                 onClick = onClearHistory
-                            )
-                        }
-                    }
-                }
-
-                // 8. LANGUAGE Card (ES / EN / PT with flags)
-                item {
-                    SettingsGroupCard(title = strings.languageLabel.uppercase()) {
-                        Text(
-                            text = strings.languageSubtitle,
-                            color = c.textSecondary,
-                            fontSize = 13.sp
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            GlassPillButton(
-                                text = "🇪🇸 Español",
-                                primary = settings.language == AppLanguage.ES,
-                                onClick = { onSelectLanguage(AppLanguage.ES) }
-                            )
-                            GlassPillButton(
-                                text = "🇺🇸 English",
-                                primary = settings.language == AppLanguage.EN,
-                                onClick = { onSelectLanguage(AppLanguage.EN) }
-                            )
-                            GlassPillButton(
-                                text = "🇧🇷 Português",
-                                primary = settings.language == AppLanguage.PT,
-                                onClick = { onSelectLanguage(AppLanguage.PT) }
                             )
                         }
                     }
