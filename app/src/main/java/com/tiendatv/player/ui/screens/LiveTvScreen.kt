@@ -340,10 +340,10 @@ fun LiveTvScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                if (nowProg != null && nowProg.endTimeMs > nowProg.startTimeMs) {
+                                if (nowProg != null && nowProg.endMs > nowProg.startMs) {
                                     val nowMs = System.currentTimeMillis()
-                                    val epgFrac = ((nowMs - nowProg.startTimeMs).toFloat() /
-                                        (nowProg.endTimeMs - nowProg.startTimeMs).toFloat()).coerceIn(0f, 1f)
+                                    val epgFrac = ((nowMs - nowProg.startMs).toFloat() /
+                                        (nowProg.endMs - nowProg.startMs).toFloat()).coerceIn(0f, 1f)
                                     Box(
                                         modifier = Modifier
                                             .padding(top = 4.dp)
