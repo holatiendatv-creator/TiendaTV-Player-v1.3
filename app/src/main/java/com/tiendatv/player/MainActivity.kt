@@ -466,6 +466,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         onGenerateSyncCode = { viewModel.generateAndPushSyncCode() },
                                                         onLinkWithSyncCode = { viewModel.linkWithSyncCode(it) },
                                                         onClearCache = { viewModel.clearAppCache() },
+                                                        onPreviewExpirationReminder = { viewModel.previewExpirationReminder() },
                                                         resetToMainTick = settingsResetTick
                                                     )
                                                 }
@@ -740,7 +741,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                     }
 
                     // Proactive Apple-Glass Expiration Reminder (once per day when <= 7 days left; skipped in Kids mode)
-                    val expDays = state.accountDetails?.daysLeft
+                    val expDays = state.previewExpirationDays ?: state.accountDetails?.daysLeft
                     if (state.showExpirationReminder && !state.showStartupProfilePicker && expDays != null) {
                         val renewFocus = remember { FocusRequester() }
                         val ctx = LocalContext.current

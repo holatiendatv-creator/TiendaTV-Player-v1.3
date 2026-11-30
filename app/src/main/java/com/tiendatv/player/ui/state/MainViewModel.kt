@@ -113,6 +113,7 @@ data class MainUiState(
     val syncStatusMessage: String? = null,
     val showStartupProfilePicker: Boolean = false,
     val showExpirationReminder: Boolean = false,
+    val previewExpirationDays: Int? = null,
     val pendingViewerProfileSwitch: ViewerProfile? = null,
     val pendingSettingsAccess: Boolean = false,
     val posterCacheSizeMb: Double = 0.0
@@ -920,10 +921,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(showStartupProfilePicker = false) }
     }
 
+    fun previewExpirationReminder() {
+        _state.update { it.copy(showExpirationReminder = true, previewExpirationDays = 3) }
+    }
+
     fun dismissExpirationReminder() {
-        val today = System.currentTimeMillis() / 86_400_000L
-        _state.update { it.copy(showExpirationReminder = false) }
-        viewModelScope.launch { settingsStore.setLastRenewalReminderDay(today) }
+        val wasPreview = _state.value.previewExpirationDays != null
+        _state.update { it.copy(showExpirationReminder = false, previewExpirationDays = null) }
+        if (!wasPreview) {
+            val today = System.currentTimeMillis() / 86_400_000L
+            viewModelScope.launch { settingsStore.setLastRenewalReminderDay(today) }
+        }
     }
 
     fun toggleCategoryHidden(type: String, categoryId: String) {
@@ -991,7 +999,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val s = _state.value.settings
             val today = System.currentTimeMillis() / 86_400_000L
             val days = details.daysLeft
-            val shouldRemind = days != null && days <= 7 && !s.isKidsModeActive && today > s.lastRenewalReminderDay
+            val shouldRemind = days != null && (days == 7 || days == 3 || days <= 0) && !s.isKidsModeActive && today > s.lastRenewalReminderDay
             _state.update {
                 it.copy(
                     accountDetails = details,

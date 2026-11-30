@@ -188,6 +188,7 @@ fun SettingsScreen(
     onGenerateSyncCode: () -> Unit,
     onLinkWithSyncCode: (String) -> Unit,
     onClearCache: () -> Unit,
+    onPreviewExpirationReminder: () -> Unit = {},
     resetToMainTick: Int = 0
 ) {
     val c = LocalTiendaColors.current
@@ -350,7 +351,6 @@ fun SettingsScreen(
             )
         }
         SettingsSubScreen.MAIN -> {
-            val diag by StreamDiagnostics.snapshot.collectAsState()
             val activeViewer = settings.activeViewerProfile
             val daysLeft = accountDetails?.daysLeft
             val isRenewalUrgent = daysLeft != null && daysLeft < 7
@@ -900,14 +900,15 @@ fun SettingsScreen(
                                 text = strings.reportProblem,
                                 icon = Icons.Rounded.BugReport,
                                 onClick = {
+                                    val snap = StreamDiagnostics.snapshot.value
                                     val report = buildString {
                                         append("TiendaTV Problem Report (v${AppConfig.APP_VERSION})\n")
                                         append("User: ${activeProfile?.username.orEmpty()}\n")
-                                        if (diag.title.isNotBlank()) {
-                                            append("Stream: ${diag.title} | Host: ${diag.serverHost} | Buf: ${diag.bufferPreset}\n")
-                                            append("Video: ${diag.videoInfo} | Audio: ${diag.audioInfo} | Dec: ${diag.decoderName}\n")
-                                            append("Speed: ${String.format(Locale.US, "%.1f", diag.lastSpeedMbps)} Mbps (peak ${String.format(Locale.US, "%.1f", diag.peakSpeedMbps)}) | Stalls: ${diag.stallCount} | Dropped: ${diag.droppedFrames}\n")
-                                            append(diag.events.take(5).joinToString("\n"))
+                                        if (snap.title.isNotBlank()) {
+                                            append("Stream: ${snap.title} | Buf: ${snap.bufferPreset}\n")
+                                            append("Video: ${snap.videoInfo} | Audio: ${snap.audioInfo} | Dec: ${snap.decoderName}\n")
+                                            append("Speed: ${String.format(Locale.US, "%.1f", snap.lastSpeedMbps)} Mbps (peak ${String.format(Locale.US, "%.1f", snap.peakSpeedMbps)}) | Stalls: ${snap.stallCount} | Dropped: ${snap.droppedFrames}\n")
+                                            append(snap.events.take(5).joinToString("\n"))
                                         }
                                     }
                                     openWhatsApp(context, report)
@@ -917,74 +918,18 @@ fun SettingsScreen(
                     }
                 }
 
-                // 11. STREAM DIAGNOSTICS (v2.28 Forensic Card preserved intact)
-                item {
-                    SettingsGroupCard(title = strings.diagnosticsSection.uppercase()) {
-                        if (diag.title.isBlank()) {
-                            Text(strings.diagnosticsEmpty, color = c.textSecondary, fontSize = 13.sp)
-                        } else {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "${diag.title} | Host: ${diag.serverHost.ifBlank { "-" }} | Buffer: ${diag.bufferPreset}",
-                                    color = c.textPrimary,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                GlassPillButton(
-                                    text = strings.clearLog,
-                                    horizontalPadding = 12.dp,
-                                    verticalPadding = 6.dp,
-                                    onClick = { StreamDiagnostics.clear() }
-                                )
-                            }
-                            Text(
-                                text = "Video: ${diag.videoInfo.ifBlank { "-" }} | Audio: ${diag.audioInfo.ifBlank { "-" }}",
-                                color = c.textSecondary,
-                                fontSize = 12.5.sp
-                            )
-                            Text(
-                                text = "Decoder: ${diag.decoderName.ifBlank { "-" }} | RAM: ${diag.heapUsedMb}/${diag.heapMaxMb} MB",
-                                color = c.textSecondary,
-                                fontSize = 12.5.sp
-                            )
-                            Text(
-                                text = "Speed: ${String.format(Locale.US, "%.1f", diag.lastSpeedMbps)} Mbps (peak ${String.format(Locale.US, "%.1f", diag.peakSpeedMbps)} Mbps) | Stalls: ${diag.stallCount} | Net Errors: ${diag.loadErrorCount} | Dropped: ${diag.droppedFrames}",
-                                color = c.accent,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            if (diag.events.isNotEmpty()) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(c.glassSurface)
-                                        .border(1.dp, c.glassBorder, RoundedCornerShape(10.dp))
-                                        .padding(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    diag.events.take(8).forEach { line ->
-                                        Text(
-                                            text = line,
-                                            color = c.textPrimary.copy(alpha = 0.9f),
-                                            fontSize = 11.5.sp
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 12. ABOUT Card (TiendaTV Logo + Version)
+                // 11. ABOUT Card (TiendaTV Logo + Version — click to preview expiration reminder)
                 item {
                     SettingsGroupCard(title = strings.aboutSection) {
                         Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .tvFocusable(
+                                    shape = RoundedCornerShape(12.dp),
+                                    focusScale = 1.01f,
+                                    onClick = onPreviewExpirationReminder
+                                )
+                                .padding(horizontal = 4.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
@@ -1522,6 +1467,69 @@ private fun NetworkDiagnosticsSubScreen(
                 primary = true,
                 onClick = onTestAgain
             )
+        }
+        item {
+            val streamDiag by StreamDiagnostics.snapshot.collectAsState()
+            SettingsGroupCard(title = strings.diagnosticsSection.uppercase()) {
+                if (streamDiag.title.isBlank()) {
+                    Text(strings.diagnosticsEmpty, color = c.textSecondary, fontSize = 13.sp)
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${streamDiag.title} | Buffer: ${streamDiag.bufferPreset}",
+                            color = c.textPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        GlassPillButton(
+                            text = strings.clearLog,
+                            horizontalPadding = 12.dp,
+                            verticalPadding = 6.dp,
+                            onClick = { StreamDiagnostics.clear() }
+                        )
+                    }
+                    Text(
+                        text = "Video: ${streamDiag.videoInfo.ifBlank { "-" }} | Audio: ${streamDiag.audioInfo.ifBlank { "-" }}",
+                        color = c.textSecondary,
+                        fontSize = 12.5.sp
+                    )
+                    Text(
+                        text = "Decoder: ${streamDiag.decoderName.ifBlank { "-" }} | RAM: ${streamDiag.heapUsedMb}/${streamDiag.heapMaxMb} MB",
+                        color = c.textSecondary,
+                        fontSize = 12.5.sp
+                    )
+                    Text(
+                        text = "Speed: ${String.format(Locale.US, "%.1f", streamDiag.lastSpeedMbps)} Mbps (peak ${String.format(Locale.US, "%.1f", streamDiag.peakSpeedMbps)} Mbps) | Stalls: ${streamDiag.stallCount} | Net Errors: ${streamDiag.loadErrorCount} | Dropped: ${streamDiag.droppedFrames}",
+                        color = c.accent,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (streamDiag.events.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(c.glassSurface)
+                                .border(1.dp, c.glassBorder, RoundedCornerShape(10.dp))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            streamDiag.events.take(8).forEach { line ->
+                                Text(
+                                    text = line,
+                                    color = c.textPrimary.copy(alpha = 0.9f),
+                                    fontSize = 11.5.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

@@ -45,7 +45,7 @@ object StreamDiagnostics {
             serverHost = host,
             heapUsedMb = usedMb,
             heapMaxMb = maxMb,
-            events = listOf("[00:00] START (${if (isLive) "LIVE" else "VOD"} / $bufferPreset) host=$host")
+            events = listOf("[00:00] START (${if (isLive) "LIVE" else "VOD"} / $bufferPreset)")
         )
     }
 
@@ -55,7 +55,7 @@ object StreamDiagnostics {
         val prev = _snapshot.value.serverHost
         if (prev != host) {
             _snapshot.update { it.copy(serverHost = host) }
-            addEvent(0L, "REDIRECT host=$host")
+            addEvent(0L, "REDIRECT")
         }
     }
 

@@ -1,5 +1,8 @@
 package com.tiendatv.player.ui.screens
 
+import android.app.ActivityManager
+import android.content.Context
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -104,12 +107,26 @@ fun HomeScreen(
     primaryFocusRequester: FocusRequester? = null
 ) {
     val c = LocalTiendaColors.current
+    val context = LocalContext.current
+    val isHighRamDevice = remember(context) {
+        runCatching {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val mi = ActivityManager.MemoryInfo()
+            am?.getMemoryInfo(mi)
+            mi.totalMem >= 2L * 1024L * 1024L * 1024L
+        }.getOrDefault(false)
+    }
 
-    // Upgrade low-res TMDB image URLs to crisp HD for 4K/1080p TV slides
+    // Auto-select full HD w1280/w500 on high-RAM devices (Shield/4K TVs) & w780/w342 on Firesticks
     fun upgradeArtworkUrl(url: String, forBackdrop: Boolean): String {
         if (url.isBlank()) return ""
         if (url.contains("image.tmdb.org/t/p/", ignoreCase = true)) {
-            val target = if (forBackdrop) "/t/p/w780/" else "/t/p/w342/"
+            val target = when {
+                forBackdrop && isHighRamDevice -> "/t/p/w1280/"
+                forBackdrop -> "/t/p/w780/"
+                isHighRamDevice -> "/t/p/w500/"
+                else -> "/t/p/w342/"
+            }
             return url.replace(TMDB_SIZE_REGEX, target)
         }
         return url
