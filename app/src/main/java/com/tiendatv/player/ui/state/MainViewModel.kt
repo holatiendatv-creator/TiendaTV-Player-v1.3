@@ -17,6 +17,7 @@ import com.tiendatv.player.data.local.ViewerProfile
 import com.tiendatv.player.data.local.WatchHistoryEntity
 import com.tiendatv.player.data.network.SeriesDetails
 import com.tiendatv.player.data.network.DeviceSyncClient
+import com.tiendatv.player.data.network.SyncPayload
 import com.tiendatv.player.data.network.NetworkDiagResult
 import com.tiendatv.player.data.network.SeriesEpisode
 import com.tiendatv.player.data.network.XtreamAccountDetails
@@ -126,6 +127,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var profileObserversJob: Job? = null
     private var searchDebounceJob: Job? = null
     private var epgFetchJob: Job? = null
+    private var cloudSyncPushJob: Job? = null
+    private var cloudSyncPullJob: Job? = null
+    private var lastCloudPullMs: Long = 0L
+    private var lastAutoProgressPushMs: Long = 0L
 
     init {
         var checkedStartupPrompt = false
@@ -155,6 +160,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         refreshAllSections(prof)
                     }
                 }
+                if (prev.syncCode != settings.syncCode && settings.syncCode.isNotBlank()) {
+                    pullCloudSyncIfLinked(force = true)
+                }
             }
         }
         refreshCacheSize()
@@ -172,6 +180,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (profile != null) {
                     attachProfileObservers(profile)
                     refreshAllSections(profile)
+                    pullCloudSyncIfLinked(force = true)
                 }
             }
         }
@@ -533,6 +542,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val currentlyFav = _state.value.favoriteUids.contains(item.uid)
         viewModelScope.launch {
             repo.toggleFavorite(effectiveUserProfileId(profile.id), item, currentlyFav)
+            scheduleCloudSyncPush(
+                delayMs = 1200L,
+                removedFavoriteUid = if (currentlyFav) item.uid else null
+            )
         }
     }
 
@@ -722,6 +735,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     lastWatchedAt = System.currentTimeMillis()
                 )
             )
+            val now = System.currentTimeMillis()
+            if (now - lastAutoProgressPushMs >= 20_000L) {
+                lastAutoProgressPushMs = now
+                scheduleCloudSyncPush(delayMs = 1500L)
+            }
         }
     }
 
@@ -732,7 +750,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val series = _state.value.activeSeries
         if (profile != null && series != null) {
             viewModelScope.launch {
-                val histList = repo.getSeriesHistory(profile.id, series.uid)
+                val histList = repo.getSeriesHistory(effectiveUserProfileId(profile.id), series.uid)
                 _state.update {
                     it.copy(
                         activeSeriesHistory = histList.associateBy { h -> h.uid },
@@ -741,6 +759,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+        // Immediately sync final watch position to cloud when exiting playback
+        scheduleCloudSyncPush(delayMs = 500L)
     }
 
     fun closeSeriesDetail() {
@@ -762,7 +782,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repo.clearHistory(effectiveUserProfileId(profile.id)) }
     }
     fun removeHistoryItem(uid: String) {
-        viewModelScope.launch { repo.removeHistoryItem(uid) }
+        viewModelScope.launch {
+            repo.removeHistoryItem(uid)
+            scheduleCloudSyncPush(delayMs = 1200L, removedHistoryUid = uid)
+        }
     }
 
     fun removeMediaFromHistory(media: MediaItemEntity) {
@@ -770,6 +793,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repo.removeMediaFromHistory(effectiveUserProfileId(profile.id), media.uid)
             reloadCatalogSlice(media.type, resetOffset = true)
+            scheduleCloudSyncPush(delayMs = 1200L, removedHistoryUid = media.uid)
         }
     }
 
@@ -881,25 +905,176 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun onAppForegrounded() {
+        pullCloudSyncIfLinked(force = false)
+    }
+
+    private suspend fun applyMergedCloudPayload(userPid: Long, payload: SyncPayload) {
+        val localFavs = _state.value.favoriteUids
+        payload.favoriteUids.forEach { uid ->
+            if (!localFavs.contains(uid)) {
+                val item = repo.getMediaItemByUid(uid)
+                if (item != null) {
+                    repo.toggleFavorite(userPid, item, currentlyFavorite = false)
+                }
+            }
+        }
+        val localByUid = _state.value.recentlyWatched.associateBy { it.uid }
+        payload.history.forEach { h ->
+            val local = localByUid[h.uid]
+            if (local == null || h.lastWatchedAt > local.lastWatchedAt) {
+                repo.saveWatchProgress(
+                    WatchHistoryEntity(
+                        uid = h.uid,
+                        profileId = userPid,
+                        mediaUid = h.mediaUid,
+                        type = h.type,
+                        title = h.title,
+                        subtitle = h.subtitle,
+                        posterUrl = h.posterUrl,
+                        streamUrl = h.streamUrl,
+                        positionMs = h.positionMs,
+                        durationMs = h.durationMs,
+                        lastWatchedAt = h.lastWatchedAt
+                    )
+                )
+            }
+        }
+    }
+
+    fun pullCloudSyncIfLinked(force: Boolean = false) {
+        val profile = _state.value.activeProfile ?: return
+        val code = _state.value.settings.syncCode.trim().uppercase()
+        if (code.length < 4) return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastCloudPullMs < 12_000L) return
+        lastCloudPullMs = now
+        val endpoint = _state.value.settings.syncEndpointUrl
+        val userPid = effectiveUserProfileId(profile.id)
+
+        cloudSyncPullJob?.cancel()
+        cloudSyncPullJob = viewModelScope.launch {
+            val res = DeviceSyncClient.pullSyncSnapshot(endpoint, code)
+            res.onSuccess { payload ->
+                applyMergedCloudPayload(userPid, payload)
+            }
+        }
+    }
+
+    private fun scheduleCloudSyncPush(
+        delayMs: Long = 1500L,
+        removedFavoriteUid: String? = null,
+        removedHistoryUid: String? = null
+    ) {
+        val profile = _state.value.activeProfile ?: return
+        val code = _state.value.settings.syncCode.trim().uppercase()
+        if (code.length < 4) return
+        val endpoint = _state.value.settings.syncEndpointUrl
+        val userPid = effectiveUserProfileId(profile.id)
+
+        cloudSyncPushJob?.cancel()
+        cloudSyncPushJob = viewModelScope.launch {
+            delay(delayMs)
+            // Pull & merge newest-wins first so two TVs watching different shows never overwrite each other
+            val remote = DeviceSyncClient.pullSyncSnapshot(endpoint, code).getOrNull()
+            if (remote != null) {
+                applyMergedCloudPayload(userPid, remote)
+            }
+            val localFavs = _state.value.favoriteUids
+            val mergedFavs = buildSet {
+                remote?.favoriteUids?.forEach { add(it) }
+                addAll(localFavs)
+                if (removedFavoriteUid != null) remove(removedFavoriteUid)
+            }
+            val mergedHistoryMap = LinkedHashMap<String, WatchHistoryEntity>()
+            remote?.history?.forEach { h ->
+                if (h.uid != removedHistoryUid && h.mediaUid != removedHistoryUid) {
+                    mergedHistoryMap[h.uid] = WatchHistoryEntity(
+                        uid = h.uid,
+                        profileId = userPid,
+                        mediaUid = h.mediaUid,
+                        type = h.type,
+                        title = h.title,
+                        subtitle = h.subtitle,
+                        posterUrl = h.posterUrl,
+                        streamUrl = h.streamUrl,
+                        positionMs = h.positionMs,
+                        durationMs = h.durationMs,
+                        lastWatchedAt = h.lastWatchedAt
+                    )
+                }
+            }
+            _state.value.recentlyWatched.forEach { local ->
+                if (local.uid != removedHistoryUid && local.mediaUid != removedHistoryUid) {
+                    val existing = mergedHistoryMap[local.uid]
+                    if (existing == null || local.lastWatchedAt >= existing.lastWatchedAt) {
+                        mergedHistoryMap[local.uid] = local
+                    }
+                }
+            }
+            val mergedHistory = mergedHistoryMap.values
+                .sortedByDescending { it.lastWatchedAt }
+                .take(60)
+
+            DeviceSyncClient.pushSyncSnapshot(
+                endpointUrl = endpoint,
+                code = code,
+                favoriteUids = mergedFavs,
+                history = mergedHistory
+            )
+            lastCloudPullMs = System.currentTimeMillis()
+        }
+    }
+
     fun generateAndPushSyncCode() {
         val profile = _state.value.activeProfile ?: return
         val endpoint = _state.value.settings.syncEndpointUrl
         val code = _state.value.settings.syncCode.ifBlank { DeviceSyncClient.generateRandomCode() }
+        val userPid = effectiveUserProfileId(profile.id)
         viewModelScope.launch {
             _state.update { it.copy(syncBusy = true, syncStatusMessage = null) }
             settingsStore.setSyncCode(code)
+            val remote = DeviceSyncClient.pullSyncSnapshot(endpoint, code).getOrNull()
+            if (remote != null) {
+                applyMergedCloudPayload(userPid, remote)
+            }
+            val mergedFavs = (remote?.favoriteUids.orEmpty() + _state.value.favoriteUids).toSet()
+            val mergedMap = LinkedHashMap<String, WatchHistoryEntity>()
+            remote?.history?.forEach { h ->
+                mergedMap[h.uid] = WatchHistoryEntity(
+                    uid = h.uid,
+                    profileId = userPid,
+                    mediaUid = h.mediaUid,
+                    type = h.type,
+                    title = h.title,
+                    subtitle = h.subtitle,
+                    posterUrl = h.posterUrl,
+                    streamUrl = h.streamUrl,
+                    positionMs = h.positionMs,
+                    durationMs = h.durationMs,
+                    lastWatchedAt = h.lastWatchedAt
+                )
+            }
+            _state.value.recentlyWatched.forEach { local ->
+                val ex = mergedMap[local.uid]
+                if (ex == null || local.lastWatchedAt >= ex.lastWatchedAt) {
+                    mergedMap[local.uid] = local
+                }
+            }
+            val mergedHistory = mergedMap.values.sortedByDescending { it.lastWatchedAt }.take(60)
             val res = DeviceSyncClient.pushSyncSnapshot(
                 endpointUrl = endpoint,
                 code = code,
-                favoriteUids = _state.value.favoriteUids,
-                history = _state.value.recentlyWatched
+                favoriteUids = mergedFavs,
+                history = mergedHistory
             )
+            lastCloudPullMs = System.currentTimeMillis()
             _state.update {
                 it.copy(
                     syncBusy = false,
                     syncStatusMessage = res.fold(
-                        onSuccess = { c -> "Synced code: $c" },
-                        onFailure = { "Code $code ready (upload tiendatv-sync.php to activate cloud sync)" }
+                        onSuccess = { c -> "Auto-sync active • Code: $c" },
+                        onFailure = { "Code $code ready (check tiendatv-sync.php on server)" }
                     )
                 )
             }
@@ -918,33 +1093,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             res.fold(
                 onSuccess = { payload ->
                     settingsStore.setSyncCode(clean)
-                    payload.favoriteUids.forEach { uid ->
-                        val item = repo.getMediaItemByUid(uid)
-                        if (item != null && !_state.value.favoriteUids.contains(uid)) {
-                            repo.toggleFavorite(userPid, item, currentlyFavorite = false)
-                        }
-                    }
-                    payload.history.forEach { h ->
-                        repo.saveWatchProgress(
-                            WatchHistoryEntity(
-                                uid = h.uid,
-                                profileId = userPid,
-                                mediaUid = h.mediaUid,
-                                type = h.type,
-                                title = h.title,
-                                subtitle = h.subtitle,
-                                posterUrl = h.posterUrl,
-                                streamUrl = h.streamUrl,
-                                positionMs = h.positionMs,
-                                durationMs = h.durationMs,
-                                lastWatchedAt = h.lastWatchedAt
-                            )
-                        )
-                    }
+                    applyMergedCloudPayload(userPid, payload)
+                    lastCloudPullMs = System.currentTimeMillis()
+                    // Push merged state back so both TVs share everything automatically
+                    scheduleCloudSyncPush(delayMs = 400L)
                     _state.update {
                         it.copy(
                             syncBusy = false,
-                            syncStatusMessage = "Linked! Synced ${payload.favoriteUids.size} favorites & ${payload.history.size} watched items."
+                            syncStatusMessage = "Linked & auto-syncing! (${payload.favoriteUids.size} favorites, ${payload.history.size} watched)"
                         )
                     }
                 },
