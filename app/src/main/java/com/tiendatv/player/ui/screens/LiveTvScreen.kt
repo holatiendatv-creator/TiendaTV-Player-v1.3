@@ -71,6 +71,8 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.tiendatv.player.data.local.CategoryEntity
 import com.tiendatv.player.data.local.EpgProgramEntity
 import com.tiendatv.player.data.local.MediaItemEntity
@@ -296,8 +298,16 @@ fun LiveTvScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (channel.logoUrl.isNotBlank()) {
+                                    val ctx = LocalContext.current
+                                    val logoReq = remember(channel.logoUrl, ctx) {
+                                        ImageRequest.Builder(ctx)
+                                            .data(channel.logoUrl)
+                                            .size(96, 96)
+                                            .precision(Precision.INEXACT)
+                                            .build()
+                                    }
                                     AsyncImage(
-                                        model = channel.logoUrl,
+                                        model = logoReq,
                                         contentDescription = channel.name,
                                         contentScale = ContentScale.Fit,
                                         modifier = Modifier
@@ -330,6 +340,26 @@ fun LiveTvScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                if (nowProg != null && nowProg.endTimeMs > nowProg.startTimeMs) {
+                                    val nowMs = System.currentTimeMillis()
+                                    val epgFrac = ((nowMs - nowProg.startTimeMs).toFloat() /
+                                        (nowProg.endTimeMs - nowProg.startTimeMs).toFloat()).coerceIn(0f, 1f)
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(top = 4.dp)
+                                            .fillMaxWidth(0.72f)
+                                            .height(2.5.dp)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .background(Color(0x28FFFFFF))
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(epgFrac.coerceAtLeast(0.04f))
+                                                .height(2.5.dp)
+                                                .background(c.accent)
+                                        )
+                                    }
+                                }
                             }
 
                             if (favoriteUids.contains(channel.uid)) {

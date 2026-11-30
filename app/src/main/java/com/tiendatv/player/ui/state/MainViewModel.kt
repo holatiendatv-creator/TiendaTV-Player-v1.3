@@ -41,6 +41,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 data class CatalogSliceState(
     val categories: List<CategoryEntity> = emptyList(),
@@ -131,6 +132,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var searchDebounceJob: Job? = null
     private var epgFetchJob: Job? = null
     private var homeRecsJob: Job? = null
+    private val categoryCache = ConcurrentHashMap<String, List<CategoryEntity>>()
     private var cloudSyncPushJob: Job? = null
     private var cloudSyncPullJob: Job? = null
     private var lastCloudPullMs: Long = 0L
@@ -234,6 +236,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return if (rawUid.startsWith(prefix)) rawUid else "$prefix$rawUid"
     }
 
+    private fun unscopedHistoryUid(storedUid: String): String {
+        val slot = _state.value.settings.activeViewerProfile.slotIndex
+        if (slot <= 0) return storedUid
+        val prefix = "vp${slot}_"
+        return storedUid.removePrefix(prefix)
+    }
+
     private fun attachProfileObservers(profile: ProfileEntity) {
         profileObserversJob?.cancel()
         val userPid = effectiveUserProfileId(profile.id)
@@ -268,6 +277,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var didAutoOpenLastChannel = false
 
     private fun refreshAllSections(profile: ProfileEntity) {
+        categoryCache.clear()
         viewModelScope.launch {
             val incAdult = includeAdultContent()
             val userPid = effectiveUserProfileId(profile.id)
@@ -688,8 +698,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update {
                     it.copy(
                         activeSeriesDetails = details,
-                        activeSeriesHistory = histList.associateBy { h -> h.uid },
-                        lastWatchedSeriesEpisodeUid = histList.firstOrNull()?.uid,
+                        activeSeriesHistory = histList.associateBy { h -> unscopedHistoryUid(h.uid) },
+                        lastWatchedSeriesEpisodeUid = histList.firstOrNull()?.let { h -> unscopedHistoryUid(h.uid) },
                         loadingSeriesDetails = false
                     )
                 }
@@ -699,7 +709,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (item.type == MediaType.LIVE) {
                     settingsStore.setLastLiveChannelUid(item.uid)
                 }
-                val prev = repo.getWatchProgress(item.uid)
+                val prev = repo.getWatchProgress(scopedHistoryUid(item.uid))
                 val savedPos = if (item.type == MediaType.LIVE) 0L else (prev?.positionMs ?: 0L)
                 val beh = _state.value.settings.resumeBehavior
                 val req = PlaybackRequest(
@@ -725,54 +735,60 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun playSeriesEpisode(series: MediaItemEntity, episode: SeriesEpisode) {
         val epUid = "${series.uid}_ep_${episode.id}"
         viewModelScope.launch {
-            val prev = repo.getWatchProgress(epUid)
-            _state.update {
-                it.copy(
-                    activePlayback = PlaybackRequest(
-                        uid = epUid,
-                        mediaUid = series.uid,
-                        type = MediaType.SERIES,
-                        title = series.name,
-                        subtitle = "S${episode.seasonNumber} E${episode.episodeNumber} • ${episode.title}",
-                        posterUrl = episode.thumbnailUrl.ifBlank { series.backdropUrl.ifBlank { series.logoUrl } },
-                        streamUrl = episode.streamUrl,
-                        resumePositionMs = prev?.positionMs ?: 0L,
-                        isLive = false
-                    )
-                )
+            val prev = repo.getWatchProgress(scopedHistoryUid(epUid))
+            val savedPos = prev?.positionMs ?: 0L
+            val beh = _state.value.settings.resumeBehavior
+            val req = PlaybackRequest(
+                uid = epUid,
+                mediaUid = series.uid,
+                type = MediaType.SERIES,
+                title = series.name,
+                subtitle = "S${episode.seasonNumber} E${episode.episodeNumber} • ${episode.title}",
+                posterUrl = episode.thumbnailUrl.ifBlank { series.backdropUrl.ifBlank { series.logoUrl } },
+                streamUrl = episode.streamUrl,
+                resumePositionMs = if (beh == ResumeBehavior.START_OVER) 0L else savedPos,
+                isLive = false
+            )
+            if (beh == ResumeBehavior.ASK && savedPos > 15_000L) {
+                _state.update { it.copy(pendingResumeChoice = req) }
+            } else {
+                _state.update { it.copy(activePlayback = req) }
             }
         }
     }
 
     fun resumeHistory(entry: WatchHistoryEntity) {
         val profile = _state.value.activeProfile
-        _state.update {
-            it.copy(
-                activePlayback = PlaybackRequest(
-                    uid = entry.uid,
-                    mediaUid = entry.mediaUid,
-                    type = entry.type,
-                    title = entry.title,
-                    subtitle = entry.subtitle,
-                    posterUrl = entry.posterUrl,
-                    streamUrl = entry.streamUrl,
-                    resumePositionMs = if (entry.type == MediaType.LIVE) 0L else entry.positionMs,
-                    isLive = entry.type == MediaType.LIVE
-                )
-            )
+        val beh = _state.value.settings.resumeBehavior
+        val savedPos = if (entry.type == MediaType.LIVE) 0L else entry.positionMs
+        val req = PlaybackRequest(
+            uid = unscopedHistoryUid(entry.uid),
+            mediaUid = entry.mediaUid,
+            type = entry.type,
+            title = entry.title,
+            subtitle = entry.subtitle,
+            posterUrl = entry.posterUrl,
+            streamUrl = entry.streamUrl,
+            resumePositionMs = if (beh == ResumeBehavior.START_OVER) 0L else savedPos,
+            isLive = entry.type == MediaType.LIVE
+        )
+        if (entry.type != MediaType.LIVE && beh == ResumeBehavior.ASK && savedPos > 15_000L) {
+            _state.update { it.copy(pendingResumeChoice = req) }
+        } else {
+            _state.update { it.copy(activePlayback = req) }
         }
         // If resuming a Series episode directly from Home, load series details in background for Prev/Next episode buttons
         if (entry.type == MediaType.SERIES && profile != null && _state.value.activeSeries?.uid != entry.mediaUid) {
             viewModelScope.launch {
                 val seriesItem = repo.getMediaItemByUid(entry.mediaUid) ?: return@launch
                 val details = repo.getSeriesDetails(profile, seriesItem.streamId)
-                val histList = repo.getSeriesHistory(profile.id, seriesItem.uid)
+                val histList = repo.getSeriesHistory(effectiveUserProfileId(profile.id), seriesItem.uid)
                 _state.update {
                     it.copy(
                         activeSeries = seriesItem,
                         activeSeriesDetails = details,
-                        activeSeriesHistory = histList.associateBy { h -> h.uid },
-                        lastWatchedSeriesEpisodeUid = histList.firstOrNull()?.uid
+                        activeSeriesHistory = histList.associateBy { h -> unscopedHistoryUid(h.uid) },
+                        lastWatchedSeriesEpisodeUid = histList.firstOrNull()?.let { h -> unscopedHistoryUid(h.uid) }
                     )
                 }
             }
@@ -844,8 +860,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val histList = repo.getSeriesHistory(effectiveUserProfileId(profile.id), series.uid)
                 _state.update {
                     it.copy(
-                        activeSeriesHistory = histList.associateBy { h -> h.uid },
-                        lastWatchedSeriesEpisodeUid = histList.firstOrNull()?.uid
+                        activeSeriesHistory = histList.associateBy { h -> unscopedHistoryUid(h.uid) },
+                        lastWatchedSeriesEpisodeUid = histList.firstOrNull()?.let { h -> unscopedHistoryUid(h.uid) }
                     )
                 }
             }

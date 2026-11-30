@@ -54,6 +54,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -66,6 +67,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import androidx.compose.material.icons.rounded.Person
+import coil.imageLoader
+import coil.request.ImageRequest
 import com.tiendatv.player.R
 import com.tiendatv.player.data.local.MediaItemEntity
 import com.tiendatv.player.data.local.WatchHistoryEntity
@@ -104,6 +108,9 @@ fun HomeScreen(
     onToggleFavorite: (MediaItemEntity) -> Unit,
     onReloadCatalog: () -> Unit,
     onExitApp: () -> Unit,
+    activeProfileName: String = "",
+    activeProfileSlot: Int = 0,
+    onOpenProfilePicker: (() -> Unit)? = null,
     primaryFocusRequester: FocusRequester? = null
 ) {
     val c = LocalTiendaColors.current
@@ -174,7 +181,7 @@ fun HomeScreen(
 
     val currentItem = showcaseItems.getOrNull(currentIdx) ?: heroItem
     val previousItem = showcaseItems.getOrNull(previousIdx)
-    val transitionStyle = currentIdx % 5
+    val transitionStyle = currentIdx % 7
 
     // Auto-rotate showcase every 7 seconds with 2-second choreographed poster + description reveal
     LaunchedEffect(showcaseItems) {
@@ -189,7 +196,19 @@ fun HomeScreen(
         }
         if (showcaseItems.size > 1) {
             while (true) {
-                delay(4_650L) // Total 7s per slide (2s reveal + 4.65s dwell + ~0.35s fade-out)
+                delay(3_650L)
+                // Pre-warm upcoming backdrop 1s early so transitions never briefly flash dark
+                val upcoming = showcaseItems.getOrNull((currentIdx + 1) % showcaseItems.size)
+                val upcomingUrl = upgradeArtworkUrl(
+                    upcoming?.backdropUrl?.ifBlank { upcoming.logoUrl }.orEmpty(),
+                    forBackdrop = true
+                )
+                if (upcomingUrl.isNotBlank()) {
+                    context.imageLoader.enqueue(
+                        ImageRequest.Builder(context).data(upcomingUrl).build()
+                    )
+                }
+                delay(1_000L) // Total 7s per slide (2s reveal + 4.65s dwell + ~0.35s fade-out)
                 posterVisible = false
                 descVisible = false
                 delay(180L)
@@ -236,16 +255,21 @@ fun HomeScreen(
             if (p < 1f && prevUrl.isNotBlank() && prevUrl != currUrl) {
                 val outAlpha = when (transitionStyle) {
                     4 -> (1f - (p * 2f).coerceIn(0f, 1f)) // Fade-Through-Black
-                    2 -> (1f - p).coerceIn(0f, 1f)         // Depth Dissolve
+                    2, 5 -> (1f - p).coerceIn(0f, 1f)      // Depth Dissolve & Ken Burns
+                    6 -> (1f - p * 0.65f).coerceIn(0.2f, 1f) // Parallax Slide & Dim
                     else -> 1f
                 }
+                val outShiftX = if (transitionStyle == 6) -90f * p else 0f
                 AsyncImage(
                     model = prevUrl,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer { alpha = outAlpha }
+                        .graphicsLayer {
+                            alpha = outAlpha
+                            translationX = outShiftX
+                        }
                 )
             }
 
@@ -302,11 +326,34 @@ fun HomeScreen(
                             .clip(splitShape)
                     }
                     // 4: Classic Cinema Fade-Through-Black
-                    else -> {
+                    4 -> {
                         val inAlpha = ((p - 0.45f) / 0.55f).coerceIn(0f, 1f)
                         Modifier
                             .fillMaxSize()
                             .graphicsLayer { alpha = inAlpha }
+                    }
+                    // 5: Apple TV+ Ken Burns Drift (gentle horizontal pan + subtle zoom + crossfade)
+                    5 -> {
+                        val kbScale = 1.045f - (0.045f * p)
+                        val kbShiftX = 28f * (1f - p)
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                alpha = p
+                                scaleX = kbScale
+                                scaleY = kbScale
+                                translationX = kbShiftX
+                            }
+                    }
+                    // 6: Parallax Slide & Dim (smooth right-to-left glide)
+                    else -> {
+                        val inShiftX = 90f * (1f - p)
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                alpha = p
+                                translationX = inShiftX
+                            }
                     }
                 }
 
@@ -489,18 +536,21 @@ fun HomeScreen(
                             enter = fadeIn(tween(520, easing = FastOutSlowInEasing)) + slideInHorizontally(tween(520, easing = FastOutSlowInEasing)) { it / 4 },
                             exit = fadeOut(tween(180))
                         ) {
+                            var miniPosterFocused by remember { mutableStateOf(false) }
+                            val miniShape = RoundedCornerShape(12.dp)
                             Box(
                                 modifier = Modifier
+                                    .padding(4.dp)
                                     .width(126.dp)
                                     .height(182.dp)
-                                    .shadow(14.dp, RoundedCornerShape(12.dp))
+                                    .onFocusChanged { miniPosterFocused = it.isFocused }
                                     .tvFocusable(
-                                        shape = RoundedCornerShape(12.dp),
-                                        focusScale = 1.05f,
-                                        focusBorderColor = Color.White,
+                                        shape = miniShape,
+                                        focusScale = 1.06f,
+                                        focusBorderColor = Color.Transparent,
                                         onClick = { onOpenMedia(currentItem) }
                                     )
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(miniShape)
                                     .background(Color(0xFF0D0E12))
                             ) {
                                 AsyncImage(
@@ -509,10 +559,71 @@ fun HomeScreen(
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
                                 )
+                                if (miniPosterFocused) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .border(2.5.dp, Color(0xF2FFFFFF), miniShape)
+                                            .background(Color(0x18FFFFFF))
+                                    )
+                                }
                             }
                         }
                     }
                 }
+            }
+        }
+
+        // Top-right Apple frosted-glass Active Profile pill (1-tap profile switcher)
+        if (activeProfileName.isNotBlank() && onOpenProfilePicker != null) {
+            val pillGradients = listOf(
+                listOf(Color(0xFFFF5A1F), Color(0xFFF5B041)),
+                listOf(Color(0xFF00A8E8), Color(0xFF3A86FF)),
+                listOf(Color(0xFF9B5DE5), Color(0xFFF15BB5)),
+                listOf(Color(0xFF00B894), Color(0xFF00CEC9)),
+                listOf(Color(0xFFE63946), Color(0xFFFF9F1C))
+            )
+            val avatarGrad = pillGradients[activeProfileSlot.coerceAtLeast(0) % pillGradients.size]
+            val pillShape = RoundedCornerShape(999.dp)
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 18.dp, end = 24.dp)
+                    .tvFocusable(
+                        shape = pillShape,
+                        focusScale = 1.06f,
+                        focusBorderColor = Color.White,
+                        onClick = onOpenProfilePicker
+                    )
+                    .clip(pillShape)
+                    .background(Color(0xB80A0D14))
+                    .border(1.dp, Color(0x38FFFFFF), pillShape)
+                    .padding(start = 6.dp, end = 14.dp, top = 5.dp, bottom = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(Brush.linearGradient(avatarGrad)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Person,
+                        contentDescription = activeProfileName,
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Text(
+                    text = activeProfileName,
+                    color = Color.White,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

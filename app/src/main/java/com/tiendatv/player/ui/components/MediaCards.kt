@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -46,6 +47,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.platform.LocalContext
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.tiendatv.player.data.local.MediaItemEntity
 import com.tiendatv.player.data.local.WatchHistoryEntity
 import com.tiendatv.player.ui.theme.LocalTiendaColors
@@ -63,10 +72,12 @@ fun PosterMediaCard(
     onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier,
     cardWidth: Dp = 148.dp,
+    progressFraction: Float = 0f,
     onFocused: (() -> Unit)? = null
 ) {
     val c = LocalTiendaColors.current
     val posterShape = RoundedCornerShape(14.dp)
+    var posterFocused by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier.width(cardWidth),
@@ -76,9 +87,11 @@ fun PosterMediaCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
+                .onFocusChanged { posterFocused = it.isFocused }
                 .tvFocusable(
                     shape = posterShape,
-                    focusScale = 1.035f,
+                    focusScale = 1.04f,
+                    focusBorderColor = Color.Transparent,
                     onFocused = onFocused,
                     onLongClick = onToggleFavorite,
                     onClick = onClick
@@ -87,10 +100,39 @@ fun PosterMediaCard(
                 .background(if (c.isDark) Color(0xFF0D0E12) else Color(0xFFDCE3EE))
         ) {
             if (item.logoUrl.isNotBlank()) {
+                val ctx = LocalContext.current
+                var imageLoaded by remember(item.logoUrl) { mutableStateOf(false) }
+                val posterReq = remember(item.logoUrl, ctx) {
+                    ImageRequest.Builder(ctx)
+                        .data(item.logoUrl)
+                        .size(260, 390)
+                        .precision(Precision.INEXACT)
+                        .crossfade(180)
+                        .build()
+                }
+                if (!imageLoaded) {
+                    val shimmerTransition = rememberInfiniteTransition(label = "posterShimmer")
+                    val shimmerAlpha by shimmerTransition.animateFloat(
+                        initialValue = 0.06f,
+                        targetValue = 0.16f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(durationMillis = 850),
+                            repeatMode = RepeatMode.Reverse
+                        ),
+                        label = "posterShimmerAlpha"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.White.copy(alpha = shimmerAlpha))
+                    )
+                }
                 AsyncImage(
-                    model = item.logoUrl,
+                    model = posterReq,
                     contentDescription = item.name,
                     contentScale = ContentScale.Crop,
+                    onSuccess = { imageLoaded = true },
+                    onError = { imageLoaded = true },
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
@@ -102,6 +144,31 @@ fun PosterMediaCard(
                         fontWeight = FontWeight.Bold
                     )
                 }
+            }
+
+            if (progressFraction > 0.02f && progressFraction < 0.97f) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(3.5.dp)
+                        .background(Color(0x99000000))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progressFraction.coerceIn(0.03f, 1f))
+                            .height(3.5.dp)
+                            .background(Brush.horizontalGradient(listOf(c.accent, c.badgeGold)))
+                    )
+                }
+            }
+
+            if (posterFocused) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .border(2.5.dp, c.focusRing.copy(alpha = 0.92f), posterShape)
+                )
             }
 
             if (item.rating > 0.0) {

@@ -237,6 +237,9 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                             )
                         } else {
                             val isHomeMode = state.selectedTab == NavTab.HOME && state.activeSeries == null
+                            val watchProgressMap = remember(state.recentlyWatched) {
+                                state.recentlyWatched.associate { it.mediaUid to it.progressFraction }
+                            }
                             AnimatedContent(
                                 targetState = isHomeMode,
                                 transitionSpec = {
@@ -272,6 +275,11 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                         onToggleFavorite = { viewModel.toggleFavorite(it) },
                                         onReloadCatalog = { viewModel.syncActiveProfile() },
                                         onExitApp = { showExitDialog = true },
+                                        activeProfileName = state.settings.activeViewerProfile.name,
+                                        activeProfileSlot = state.settings.activeViewerProfile.slotIndex,
+                                        onOpenProfilePicker = if (state.settings.viewerProfiles.size > 1) {
+                                            { viewModel.openStartupProfilePicker() }
+                                        } else null,
                                         primaryFocusRequester = homeFocusRequester
                                     )
                                 } else {
@@ -387,6 +395,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         onLoadMore = { viewModel.loadMoreSlice(MediaType.MOVIE) },
                                                         onOpenItem = { viewModel.openMedia(it) },
                                                         onToggleFavorite = { viewModel.toggleFavorite(it) },
+                                                        watchProgressByMediaUid = watchProgressMap,
                                                         onRemoveFromHistory = { viewModel.removeMediaFromHistory(it) }
                                                     )
 
@@ -406,6 +415,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         onLoadMore = { viewModel.loadMoreSlice(MediaType.SERIES) },
                                                         onOpenItem = { viewModel.openMedia(it) },
                                                         onToggleFavorite = { viewModel.toggleFavorite(it) },
+                                                        watchProgressByMediaUid = watchProgressMap,
                                                         onRemoveFromHistory = { viewModel.removeMediaFromHistory(it) }
                                                     )
 

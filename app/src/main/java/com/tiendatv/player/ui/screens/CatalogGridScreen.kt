@@ -111,6 +111,7 @@ fun CatalogGridScreen(
     onLoadMore: () -> Unit,
     onOpenItem: (MediaItemEntity) -> Unit,
     onToggleFavorite: (MediaItemEntity) -> Unit,
+    watchProgressByMediaUid: Map<String, Float> = emptyMap(),
     onRemoveFromHistory: (MediaItemEntity) -> Unit = {}
 ) {
     val c = LocalTiendaColors.current
@@ -597,6 +598,7 @@ fun CatalogGridScreen(
                         item = media,
                         isFavorite = favoriteUids.contains(media.uid),
                         cardWidth = 116.dp,
+                        progressFraction = watchProgressByMediaUid[media.uid] ?: 0f,
                         modifier = if (isLastFocused) Modifier.focusRequester(lastFocusedPosterFocus) else Modifier,
                         onFocused = {
                             lastFocusedMediaUid = media.uid
