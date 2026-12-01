@@ -220,45 +220,7 @@ fun SettingsScreen(
     var kidsPinError by remember { mutableStateOf(false) }
 
     fun guardKidsProtected(action: () -> Unit) {
-        item {
-            val activeVp = settings.activeViewerProfile
-            val selectedAvId = resolveProfileAvatar(activeVp.avatarId, activeVp.slotIndex).id
-            SettingsGroupCard(title = "${strings.chooseAvatar.uppercase()} (${activeVp.name})") {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    items(ProfileAvatarPresets, key = { it.id }) { preset ->
-                        val isPicked = preset.id == selectedAvId
-                        Box(
-                            modifier = Modifier
-                                .tvFocusable(
-                                    shape = CircleShape,
-                                    focusScale = 1.12f,
-                                    focusBorderColor = Color.White,
-                                    onClick = { onSelectAvatar(preset.id) }
-                                )
-                                .clip(CircleShape)
-                                .border(
-                                    width = if (isPicked) 2.5.dp else 1.dp,
-                                    color = if (isPicked) c.accent else Color(0x33FFFFFF),
-                                    shape = CircleShape
-                                )
-                                .padding(3.dp)
-                        ) {
-                            ProfileAvatarBadge(
-                                avatarId = preset.id,
-                                fallbackSlot = preset.id,
-                                size = 44.dp,
-                                iconSize = 22.dp
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        if (!isPrincipal) {
+        if (settings.isKidsModeActive) {
             kidsPinError = false
             pendingKidsPinAction = action
         } else {
@@ -1256,7 +1218,45 @@ private fun ProfilesSubScreen(
                 }
             }
         }
-        if (settings.isKidsModeActive) {
+        item {
+            val activeVp = settings.activeViewerProfile
+            val selectedAvId = resolveProfileAvatar(activeVp.avatarId, activeVp.slotIndex).id
+            SettingsGroupCard(title = "${strings.chooseAvatar.uppercase()} (${activeVp.name})") {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    items(ProfileAvatarPresets, key = { it.id }) { preset ->
+                        val isPicked = preset.id == selectedAvId
+                        Box(
+                            modifier = Modifier
+                                .tvFocusable(
+                                    shape = CircleShape,
+                                    focusScale = 1.12f,
+                                    focusBorderColor = Color.White,
+                                    onClick = { onSelectAvatar(preset.id) }
+                                )
+                                .clip(CircleShape)
+                                .border(
+                                    width = if (isPicked) 2.5.dp else 1.dp,
+                                    color = if (isPicked) c.accent else Color(0x33FFFFFF),
+                                    shape = CircleShape
+                                )
+                                .padding(3.dp)
+                        ) {
+                            ProfileAvatarBadge(
+                                avatarId = preset.id,
+                                fallbackSlot = preset.id,
+                                size = 44.dp,
+                                iconSize = 22.dp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (!isPrincipal) {
             item {
                 val hasOwnPin = !settings.activeViewerProfile.pin.isNullOrBlank()
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
