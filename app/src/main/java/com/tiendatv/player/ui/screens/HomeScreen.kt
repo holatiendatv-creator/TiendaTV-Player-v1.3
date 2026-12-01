@@ -75,6 +75,7 @@ import com.tiendatv.player.data.local.MediaItemEntity
 import com.tiendatv.player.data.local.WatchHistoryEntity
 import com.tiendatv.player.data.repository.CatalogCounts
 import com.tiendatv.player.ui.components.NavTab
+import com.tiendatv.player.ui.components.ProfileAvatarBadge
 import com.tiendatv.player.ui.components.tvFocusable
 import com.tiendatv.player.ui.i18n.AppStrings
 import com.tiendatv.player.ui.theme.LocalTiendaColors
@@ -110,6 +111,8 @@ fun HomeScreen(
     onExitApp: () -> Unit,
     activeProfileName: String = "",
     activeProfileSlot: Int = 0,
+    activeProfileAvatarId: Int? = null,
+    trendingUids: Set<String> = emptySet(),
     onOpenProfilePicker: (() -> Unit)? = null,
     primaryFocusRequester: FocusRequester? = null
 ) {
@@ -504,14 +507,32 @@ fun HomeScreen(
                                         .padding(horizontal = 18.dp, vertical = 14.dp),
                                     verticalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
-                                    Text(
-                                        text = currentItem.name,
-                                        color = Color.White,
-                                        fontSize = 18.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        if (trendingUids.contains(currentItem.uid)) {
+                                            Text(
+                                                text = "TRENDING",
+                                                color = Color.White,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                letterSpacing = 0.8.sp,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(Brush.horizontalGradient(listOf(c.accent, c.badgeGold)))
+                                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                        Text(
+                                            text = currentItem.name,
+                                            color = Color.White,
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                     val synopsis = currentItem.plot.ifBlank {
                                         if (currentItem.year.isNotBlank()) currentItem.year else ""
                                     }
@@ -576,14 +597,6 @@ fun HomeScreen(
 
         // Top-right Apple frosted-glass Active Profile pill (1-tap profile switcher)
         if (activeProfileName.isNotBlank() && onOpenProfilePicker != null) {
-            val pillGradients = listOf(
-                listOf(Color(0xFFFF5A1F), Color(0xFFF5B041)),
-                listOf(Color(0xFF00A8E8), Color(0xFF3A86FF)),
-                listOf(Color(0xFF9B5DE5), Color(0xFFF15BB5)),
-                listOf(Color(0xFF00B894), Color(0xFF00CEC9)),
-                listOf(Color(0xFFE63946), Color(0xFFFF9F1C))
-            )
-            val avatarGrad = pillGradients[activeProfileSlot.coerceAtLeast(0) % pillGradients.size]
             val pillShape = RoundedCornerShape(999.dp)
             Row(
                 modifier = Modifier
@@ -602,20 +615,12 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .background(Brush.linearGradient(avatarGrad)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Person,
-                        contentDescription = activeProfileName,
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
+                ProfileAvatarBadge(
+                    avatarId = activeProfileAvatarId,
+                    fallbackSlot = activeProfileSlot,
+                    size = 26.dp,
+                    iconSize = 15.dp
+                )
                 Text(
                     text = activeProfileName,
                     color = Color.White,

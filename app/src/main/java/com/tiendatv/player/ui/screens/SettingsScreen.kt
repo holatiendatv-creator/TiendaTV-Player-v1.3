@@ -101,6 +101,7 @@ import com.tiendatv.player.data.local.AppLanguage
 import com.tiendatv.player.data.local.CategoryEntity
 import com.tiendatv.player.data.local.MediaType
 import com.tiendatv.player.data.local.ProfileEntity
+import com.tiendatv.player.data.local.CatalogSyncFrequency
 import com.tiendatv.player.data.local.ResumeBehavior
 import com.tiendatv.player.data.local.UserSettings
 import com.tiendatv.player.data.local.ViewerProfile
@@ -112,6 +113,10 @@ import com.tiendatv.player.player.VideoAspectMode
 import com.tiendatv.player.ui.components.GlassCard
 import com.tiendatv.player.ui.components.GlassPillButton
 import com.tiendatv.player.ui.components.PinEntryDialog
+import androidx.compose.foundation.lazy.LazyRow
+import com.tiendatv.player.ui.components.ProfileAvatarBadge
+import com.tiendatv.player.ui.components.ProfileAvatarPresets
+import com.tiendatv.player.ui.components.resolveProfileAvatar
 import com.tiendatv.player.ui.components.WhatsAppQrDialog
 import com.tiendatv.player.ui.components.tvFocusable
 import com.tiendatv.player.ui.i18n.AppStrings
@@ -171,6 +176,7 @@ fun SettingsScreen(
     onSelectSubtitleScale: (Float) -> Unit,
     onToggleEpgOnlyWithProgram: (Boolean) -> Unit,
     onToggleUse24HourClock: (Boolean) -> Unit,
+    onSelectCatalogSyncFrequency: (CatalogSyncFrequency) -> Unit = {},
     onRefreshEpg: () -> Unit,
     onUpdateParental: (enabled: Boolean, pin: String) -> Unit,
     onClearHistory: () -> Unit,
@@ -190,6 +196,8 @@ fun SettingsScreen(
     onLinkWithSyncCode: (String) -> Unit,
     onClearCache: () -> Unit,
     onSetViewerProfilePin: (String) -> Unit = {},
+    onSelectViewerAvatar: (Int) -> Unit = {},
+    onUpdateViewerProfile: (targetId: String, childAge: Int?, pin: String?) -> Unit = { _, _, _ -> },
     onPreviewExpirationReminder: () -> Unit = {},
     resetToMainTick: Int = 0
 ) {
@@ -212,7 +220,45 @@ fun SettingsScreen(
     var kidsPinError by remember { mutableStateOf(false) }
 
     fun guardKidsProtected(action: () -> Unit) {
-        if (settings.isKidsModeActive) {
+        item {
+            val activeVp = settings.activeViewerProfile
+            val selectedAvId = resolveProfileAvatar(activeVp.avatarId, activeVp.slotIndex).id
+            SettingsGroupCard(title = "${strings.chooseAvatar.uppercase()} (${activeVp.name})") {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    items(ProfileAvatarPresets, key = { it.id }) { preset ->
+                        val isPicked = preset.id == selectedAvId
+                        Box(
+                            modifier = Modifier
+                                .tvFocusable(
+                                    shape = CircleShape,
+                                    focusScale = 1.12f,
+                                    focusBorderColor = Color.White,
+                                    onClick = { onSelectAvatar(preset.id) }
+                                )
+                                .clip(CircleShape)
+                                .border(
+                                    width = if (isPicked) 2.5.dp else 1.dp,
+                                    color = if (isPicked) c.accent else Color(0x33FFFFFF),
+                                    shape = CircleShape
+                                )
+                                .padding(3.dp)
+                        ) {
+                            ProfileAvatarBadge(
+                                avatarId = preset.id,
+                                fallbackSlot = preset.id,
+                                size = 44.dp,
+                                iconSize = 22.dp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (!isPrincipal) {
             kidsPinError = false
             pendingKidsPinAction = action
         } else {
@@ -296,7 +342,11 @@ fun SettingsScreen(
                 onSelectViewer = onSelectViewerProfile,
                 onAddViewer = onAddViewerProfile,
                 onDeleteViewer = onDeleteViewerProfile,
-                onToggleAskOnLaunch = onToggleAskProfileOnLaunch
+                onToggleAskOnLaunch = onToggleAskProfileOnLaunch,
+                onOpenMyProfilePin = { showChangeMyProfilePinDialog = true },
+                onRemoveMyProfilePin = { onSetViewerProfilePin("") },
+                onSelectAvatar = onSelectViewerAvatar,
+                onUpdateViewer = onUpdateViewerProfile
             )
         }
         SettingsSubScreen.MY_PLAYLISTS -> {
@@ -397,22 +447,12 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        Brush.linearGradient(listOf(c.accent, c.badgeGold))
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (activeViewer.isKids) Icons.Rounded.Person else Icons.Rounded.Home,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
+                            ProfileAvatarBadge(
+                                avatarId = activeViewer.avatarId,
+                                fallbackSlot = activeViewer.slotIndex,
+                                size = 44.dp,
+                                iconSize = 24.dp
+                            )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = activeViewer.name,
@@ -499,29 +539,11 @@ fun SettingsScreen(
                             is UpdateState.Error -> Text("${strings.updateError} ${st.message}", color = c.danger, fontSize = 13.sp)
                             else -> Unit
                         }
-                        if (settings.isKidsModeActive) {
-                            val hasOwnPin = !activeViewer.pin.isNullOrBlank()
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                GlassPillButton(
-                                    text = if (hasOwnPin) strings.changeMyProfilePin else strings.setMyProfilePin,
-                                    icon = Icons.Rounded.Lock,
-                                    primary = true,
-                                    onClick = { showChangeMyProfilePinDialog = true }
-                                )
-                                if (hasOwnPin) {
-                                    GlassPillButton(
-                                        text = strings.removeMyProfilePin,
-                                        icon = Icons.Rounded.Delete,
-                                        onClick = { onSetViewerProfilePin("") }
-                                    )
-                                }
-                            }
-                        }
                         SettingsChevronRow(
                             icon = Icons.Rounded.Group,
                             title = strings.manageProfiles,
                             modifier = Modifier.focusRequester(profilesRowFocus),
-                            onClick = { guardKidsProtected { subScreen = SettingsSubScreen.PROFILES } }
+                            onClick = { subScreen = SettingsSubScreen.PROFILES }
                         )
                     }
                 }
@@ -780,6 +802,42 @@ fun SettingsScreen(
                                 verticalPadding = 8.dp,
                                 onClick = onRefreshEpg
                             )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = strings.catalogSyncFreqLabel,
+                                color = c.textPrimary,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            GlassPillButton(
+                                text = strings.syncCatalog,
+                                icon = Icons.Rounded.Refresh,
+                                horizontalPadding = 14.dp,
+                                verticalPadding = 7.dp,
+                                onClick = onSyncActiveProfile
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                CatalogSyncFrequency.AUTO to strings.syncFreqAuto,
+                                CatalogSyncFrequency.DAILY to strings.syncFreqDaily,
+                                CatalogSyncFrequency.EVERY_2_DAYS to strings.syncFreqEvery2Days,
+                                CatalogSyncFrequency.WEEKLY to strings.syncFreqWeekly
+                            ).forEach { (freq, lbl) ->
+                                GlassPillButton(
+                                    text = lbl,
+                                    primary = settings.catalogSyncFrequency == freq,
+                                    horizontalPadding = 12.dp,
+                                    verticalPadding = 8.dp,
+                                    onClick = { onSelectCatalogSyncFrequency(freq) }
+                                )
+                            }
                         }
                     }
                 }
@@ -1112,13 +1170,19 @@ private fun ProfilesSubScreen(
     onSelectViewer: (ViewerProfile) -> Unit,
     onAddViewer: (String, Boolean, Int?) -> Unit,
     onDeleteViewer: (ViewerProfile) -> Unit,
-    onToggleAskOnLaunch: (Boolean) -> Unit
+    onToggleAskOnLaunch: (Boolean) -> Unit,
+    onOpenMyProfilePin: () -> Unit,
+    onRemoveMyProfilePin: () -> Unit,
+    onSelectAvatar: (Int) -> Unit,
+    onUpdateViewer: (targetId: String, childAge: Int?, pin: String?) -> Unit
 ) {
     val c = LocalTiendaColors.current
     var newName by remember { mutableStateOf("") }
     var newIsKids by remember { mutableStateOf(false) }
     var newChildAgeText by remember { mutableStateOf("") }
     var viewerPendingDelete by remember { mutableStateOf<ViewerProfile?>(null) }
+    var viewerPendingEdit by remember { mutableStateOf<ViewerProfile?>(null) }
+    val isPrincipal = settings.activeViewerProfile.id == "principal" 
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1149,20 +1213,12 @@ private fun ProfilesSubScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(Brush.linearGradient(listOf(c.accent, c.badgeGold))),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (vp.isKids) Icons.Rounded.Person else Icons.Rounded.Home,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
+                    ProfileAvatarBadge(
+                        avatarId = vp.avatarId,
+                        fallbackSlot = vp.slotIndex,
+                        size = 44.dp,
+                        iconSize = 24.dp
+                    )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(vp.name, color = c.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         val meta = buildList {
@@ -1184,7 +1240,13 @@ private fun ProfilesSubScreen(
                         }
                     }
                 }
-                if (vp.id != "principal") {
+                if (isPrincipal && vp.id != "principal") {
+                    GlassPillButton(
+                        text = "Edit",
+                        horizontalPadding = 12.dp,
+                        verticalPadding = 7.dp,
+                        onClick = { viewerPendingEdit = vp }
+                    )
                     GlassPillButton(
                         text = strings.deleteProfile,
                         horizontalPadding = 12.dp,
@@ -1194,56 +1256,133 @@ private fun ProfilesSubScreen(
                 }
             }
         }
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                TvClickToEditField(
-                    value = newName,
-                    placeholder = strings.newProfilePlaceholder,
-                    onValueChange = { newName = it },
-                    modifier = Modifier.weight(1f)
-                )
-                GlassPillButton(
-                    text = strings.kidsBadge,
-                    primary = newIsKids,
-                    onClick = {
-                        newIsKids = !newIsKids
-                        if (!newIsKids) newChildAgeText = ""
+        if (settings.isKidsModeActive) {
+            item {
+                val hasOwnPin = !settings.activeViewerProfile.pin.isNullOrBlank()
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassPillButton(
+                        text = if (hasOwnPin) strings.changeMyProfilePin else strings.setMyProfilePin,
+                        icon = Icons.Rounded.Lock,
+                        primary = true,
+                        onClick = onOpenMyProfilePin
+                    )
+                    if (hasOwnPin) {
+                        GlassPillButton(
+                            text = strings.removeMyProfilePin,
+                            icon = Icons.Rounded.Delete,
+                            onClick = onRemoveMyProfilePin
+                        )
                     }
-                )
-                if (newIsKids) {
+                }
+            }
+        } else {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     TvClickToEditField(
-                        value = newChildAgeText,
-                        placeholder = strings.childAgePlaceholder,
-                        onValueChange = { raw -> newChildAgeText = raw.filter { it.isDigit() }.take(2) },
-                        modifier = Modifier.width(128.dp)
+                        value = newName,
+                        placeholder = strings.newProfilePlaceholder,
+                        onValueChange = { newName = it },
+                        modifier = Modifier.weight(1f)
+                    )
+                    GlassPillButton(
+                        text = strings.kidsBadge,
+                        primary = newIsKids,
+                        onClick = {
+                            newIsKids = !newIsKids
+                            if (!newIsKids) newChildAgeText = ""
+                        }
+                    )
+                    if (newIsKids) {
+                        TvClickToEditField(
+                            value = newChildAgeText,
+                            placeholder = strings.childAgePlaceholder,
+                            onValueChange = { raw -> newChildAgeText = raw.filter { it.isDigit() }.take(2) },
+                            modifier = Modifier.width(128.dp)
+                        )
+                    }
+                    GlassPillButton(
+                        text = "+ ${strings.addButton}",
+                        primary = true,
+                        onClick = {
+                            if (newName.isNotBlank()) {
+                                val parsedAge = newChildAgeText.toIntOrNull()?.takeIf { it in 1..17 }
+                                onAddViewer(newName.trim(), newIsKids, parsedAge)
+                                newName = ""
+                                newIsKids = false
+                                newChildAgeText = ""
+                            }
+                        }
                     )
                 }
-                GlassPillButton(
-                    text = "+ ${strings.addButton}",
-                    primary = true,
-                    onClick = {
-                        if (newName.isNotBlank()) {
-                            val parsedAge = newChildAgeText.toIntOrNull()?.takeIf { it in 1..17 }
-                            onAddViewer(newName.trim(), newIsKids, parsedAge)
-                            newName = ""
-                            newIsKids = false
-                            newChildAgeText = ""
-                        }
-                    }
+            }
+            item {
+                SettingsToggleRow(
+                    title = strings.askOnLaunch,
+                    subtitle = "",
+                    checked = settings.askProfileOnLaunch,
+                    onCheckedChange = onToggleAskOnLaunch
                 )
             }
         }
-        item {
-            SettingsToggleRow(
-                title = strings.askOnLaunch,
-                subtitle = "",
-                checked = settings.askProfileOnLaunch,
-                onCheckedChange = onToggleAskOnLaunch
-            )
+    }
+
+    viewerPendingEdit?.let { targetVp ->
+        var editAge by remember(targetVp.id) { mutableStateOf(targetVp.childAge?.toString().orEmpty()) }
+        var editPin by remember(targetVp.id) { mutableStateOf(targetVp.pin.orEmpty()) }
+        Dialog(onDismissRequest = { viewerPendingEdit = null }) {
+            GlassCard(modifier = Modifier.width(400.dp), elevated = true) {
+                Column(
+                    modifier = Modifier.padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Text(
+                        text = targetVp.name,
+                        color = c.textPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (targetVp.isKids) {
+                        TvClickToEditField(
+                            value = editAge,
+                            placeholder = strings.childAgePlaceholder,
+                            onValueChange = { raw -> editAge = raw.filter { it.isDigit() }.take(2) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    TvClickToEditField(
+                        value = editPin,
+                        placeholder = "PIN (4 digits, blank = none)",
+                        onValueChange = { raw -> editPin = raw.filter { it.isDigit() }.take(4) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        GlassPillButton(
+                            text = strings.cancel,
+                            darkGlass = true,
+                            modifier = Modifier.weight(1f),
+                            onClick = { viewerPendingEdit = null }
+                        )
+                        GlassPillButton(
+                            text = strings.confirm,
+                            primary = true,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                val parsedAge = editAge.toIntOrNull()?.takeIf { it in 1..17 }
+                                val validPin = editPin.takeIf { it.length == 4 }
+                                onUpdateViewer(targetVp.id, parsedAge, validPin)
+                                viewerPendingEdit = null
+                            }
+                        )
+                    }
+                }
+            }
         }
     }
 

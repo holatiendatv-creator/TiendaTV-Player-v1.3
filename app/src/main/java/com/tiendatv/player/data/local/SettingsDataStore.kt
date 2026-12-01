@@ -44,13 +44,26 @@ enum class ResumeBehavior {
     }
 }
 
+enum class CatalogSyncFrequency(val intervalMs: Long) {
+    AUTO(12L * 60L * 60L * 1000L),          // Smart automatic (every 12h on open)
+    DAILY(24L * 60L * 60L * 1000L),         // Daily (24h)
+    EVERY_2_DAYS(48L * 60L * 60L * 1000L),  // Every 2 days (48h)
+    WEEKLY(7L * 24L * 60L * 60L * 1000L);   // Weekly (7 days)
+
+    companion object {
+        fun fromName(name: String?): CatalogSyncFrequency =
+            entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: AUTO
+    }
+}
+
 data class ViewerProfile(
     val id: String,
     val name: String,
     val isKids: Boolean = false,
     val slotIndex: Int = 0,
     val pin: String? = null,
-    val childAge: Int? = null
+    val childAge: Int? = null,
+    val avatarId: Int? = null
 )
 
 val DefaultViewerProfiles = listOf(
@@ -85,7 +98,10 @@ data class UserSettings(
     val lastLiveChannelUid: String = "",
     val syncCode: String = "",
     val syncEndpointUrl: String = AppConfig.SYNC_ENDPOINT_URL,
-    val lastRenewalReminderDay: Long = 0L
+    val lastRenewalReminderDay: Long = 0L,
+    val viewerProfilesUpdatedAt: Long = 0L,
+    val catalogSyncFrequency: CatalogSyncFrequency = CatalogSyncFrequency.AUTO,
+    val lastCatalogSyncMs: Long = 0L
 ) {
     val activeViewerProfile: ViewerProfile
         get() = viewerProfiles.firstOrNull { it.id == activeViewerProfileId }
@@ -138,6 +154,9 @@ class SettingsDataStore(private val context: Context) {
         val SYNC_CODE = stringPreferencesKey("sync_code")
         val SYNC_ENDPOINT_URL = stringPreferencesKey("sync_endpoint_url")
         val LAST_RENEWAL_REMINDER_DAY = longPreferencesKey("last_renewal_reminder_day")
+        val VIEWER_PROFILES_UPDATED_AT = longPreferencesKey("viewer_profiles_updated_at")
+        val CATALOG_SYNC_FREQ = stringPreferencesKey("catalog_sync_freq")
+        val LAST_CATALOG_SYNC_MS = longPreferencesKey("last_catalog_sync_ms")
     }
 
     val settingsFlow: Flow<UserSettings> = context.tiendaDataStore.data.map { prefs ->
@@ -175,7 +194,10 @@ class SettingsDataStore(private val context: Context) {
             lastLiveChannelUid = prefs[Keys.LAST_LIVE_UID] ?: "",
             syncCode = prefs[Keys.SYNC_CODE] ?: "",
             syncEndpointUrl = prefs[Keys.SYNC_ENDPOINT_URL]?.takeIf { it.isNotBlank() } ?: AppConfig.SYNC_ENDPOINT_URL,
-            lastRenewalReminderDay = prefs[Keys.LAST_RENEWAL_REMINDER_DAY] ?: 0L
+            lastRenewalReminderDay = prefs[Keys.LAST_RENEWAL_REMINDER_DAY] ?: 0L,
+            viewerProfilesUpdatedAt = prefs[Keys.VIEWER_PROFILES_UPDATED_AT] ?: 0L,
+            catalogSyncFrequency = CatalogSyncFrequency.fromName(prefs[Keys.CATALOG_SYNC_FREQ]),
+            lastCatalogSyncMs = prefs[Keys.LAST_CATALOG_SYNC_MS] ?: 0L
         )
     }
 
@@ -265,10 +287,15 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
-    suspend fun saveViewerProfiles(profiles: List<ViewerProfile>, activeId: String) {
+    suspend fun saveViewerProfiles(
+        profiles: List<ViewerProfile>,
+        activeId: String,
+        updatedAt: Long = System.currentTimeMillis()
+    ) {
         context.tiendaDataStore.edit {
             it[Keys.VIEWER_PROFILES_JSON] = gson.toJson(profiles)
             it[Keys.ACTIVE_VIEWER_PROFILE_ID] = activeId
+            it[Keys.VIEWER_PROFILES_UPDATED_AT] = updatedAt
         }
     }
 
@@ -276,17 +303,62 @@ class SettingsDataStore(private val context: Context) {
         context.tiendaDataStore.edit { it[Keys.ACTIVE_VIEWER_PROFILE_ID] = id }
     }
 
-    suspend fun setViewerProfilePin(profiles: List<ViewerProfile>, targetId: String, newPin: String) {
+    suspend fun setViewerProfilePin(
+        profiles: List<ViewerProfile>,
+        targetId: String,
+        newPin: String,
+        updatedAt: Long = System.currentTimeMillis()
+    ) {
         val updated = profiles.map { vp ->
             if (vp.id == targetId) vp.copy(pin = newPin.trim().ifBlank { null }) else vp
         }
         context.tiendaDataStore.edit {
             it[Keys.VIEWER_PROFILES_JSON] = gson.toJson(updated)
+            it[Keys.VIEWER_PROFILES_UPDATED_AT] = updatedAt
         }
     }
 
-    suspend fun setAskProfileOnLaunch(enabled: Boolean) {
-        context.tiendaDataStore.edit { it[Keys.ASK_PROFILE_ON_LAUNCH] = enabled }
+    suspend fun setViewerProfileAvatar(
+        profiles: List<ViewerProfile>,
+        targetId: String,
+        avatarId: Int,
+        updatedAt: Long = System.currentTimeMillis()
+    ) {
+        val updated = profiles.map { vp ->
+            if (vp.id == targetId) vp.copy(avatarId = avatarId) else vp
+        }
+        context.tiendaDataStore.edit {
+            it[Keys.VIEWER_PROFILES_JSON] = gson.toJson(updated)
+            it[Keys.VIEWER_PROFILES_UPDATED_AT] = updatedAt
+        }
+    }
+
+    suspend fun updateViewerProfile(
+        profiles: List<ViewerProfile>,
+        targetId: String,
+        newChildAge: Int?,
+        newPin: String?,
+        updatedAt: Long = System.currentTimeMillis()
+    ) {
+        val updated = profiles.map { vp ->
+            if (vp.id == targetId) {
+                vp.copy(
+                    childAge = if (vp.isKids) newChildAge?.coerceIn(1, 17) else null,
+                    pin = newPin?.trim()?.ifBlank { null }
+                )
+            } else vp
+        }
+        context.tiendaDataStore.edit {
+            it[Keys.VIEWER_PROFILES_JSON] = gson.toJson(updated)
+            it[Keys.VIEWER_PROFILES_UPDATED_AT] = updatedAt
+        }
+    }
+
+    suspend fun setAskProfileOnLaunch(enabled: Boolean, updatedAt: Long = System.currentTimeMillis()) {
+        context.tiendaDataStore.edit {
+            it[Keys.ASK_PROFILE_ON_LAUNCH] = enabled
+            it[Keys.VIEWER_PROFILES_UPDATED_AT] = updatedAt
+        }
     }
 
     suspend fun setLastLiveChannelUid(uid: String) {
@@ -299,5 +371,13 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setLastRenewalReminderDay(epochDay: Long) {
         context.tiendaDataStore.edit { it[Keys.LAST_RENEWAL_REMINDER_DAY] = epochDay }
+    }
+
+    suspend fun setCatalogSyncFrequency(freq: CatalogSyncFrequency) {
+        context.tiendaDataStore.edit { it[Keys.CATALOG_SYNC_FREQ] = freq.name }
+    }
+
+    suspend fun setLastCatalogSyncMs(timestampMs: Long) {
+        context.tiendaDataStore.edit { it[Keys.LAST_CATALOG_SYNC_MS] = timestampMs }
     }
 }

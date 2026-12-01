@@ -11,6 +11,7 @@ import com.tiendatv.player.data.local.EpgProgramEntity
 import com.tiendatv.player.data.local.MediaItemEntity
 import com.tiendatv.player.data.local.MediaType
 import com.tiendatv.player.data.local.ProfileEntity
+import com.tiendatv.player.data.local.CatalogSyncFrequency
 import com.tiendatv.player.data.local.ResumeBehavior
 import com.tiendatv.player.data.local.UserSettings
 import com.tiendatv.player.data.local.ViewerProfile
@@ -18,6 +19,7 @@ import com.tiendatv.player.data.local.WatchHistoryEntity
 import com.tiendatv.player.data.network.SeriesDetails
 import com.tiendatv.player.data.network.DeviceSyncClient
 import com.tiendatv.player.data.network.SyncPayload
+import com.tiendatv.player.data.network.TrendingClient
 import com.tiendatv.player.data.network.NetworkDiagResult
 import com.tiendatv.player.data.network.SeriesEpisode
 import com.tiendatv.player.data.network.XtreamAccountDetails
@@ -72,6 +74,7 @@ data class MainUiState(
     val favoriteItems: List<MediaItemEntity> = emptyList(),
     val featuredMovies: List<MediaItemEntity> = emptyList(),
     val featuredSeries: List<MediaItemEntity> = emptyList(),
+    val trendingUids: Set<String> = emptySet(),
     val favoriteUids: Set<String> = emptySet(),
 
     // Per-section catalog slices
@@ -275,6 +278,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private var didAutoOpenLastChannel = false
+    private var didCheckAutoCatalogSync = false
 
     private fun refreshAllSections(profile: ProfileEntity) {
         categoryCache.clear()
@@ -316,20 +320,51 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     childAge = _state.value.settings.activeViewerProfile.childAge,
                     limit = 16
                 )
+                val trendingMovies: List<MediaItemEntity>
+                val trendingSeries: List<MediaItemEntity>
+                if (!isKids) {
+                    val liveTrending = TrendingClient.getTrendingTitles()
+                    trendingMovies = repo.getTrendingCatalogMatches(
+                        profileId = profile.id,
+                        type = MediaType.MOVIE,
+                        trendingTitles = liveTrending.movieTitles,
+                        includeAdult = incAdult,
+                        hiddenCategoryIds = hiddenMovies,
+                        limit = 10
+                    )
+                    trendingSeries = repo.getTrendingCatalogMatches(
+                        profileId = profile.id,
+                        type = MediaType.SERIES,
+                        trendingTitles = liveTrending.seriesTitles,
+                        includeAdult = incAdult,
+                        hiddenCategoryIds = hiddenSeries,
+                        limit = 10
+                    )
+                } else {
+                    trendingMovies = emptyList()
+                    trendingSeries = emptyList()
+                }
+                val trendUidSet = (trendingMovies + trendingSeries).map { it.uid }.toSet()
+
                 val blendedMovies = if (isKids && recMovies.isNotEmpty()) {
                     recMovies.take(18)
                 } else {
-                    (recMovies.take(9) + freshMovies.take(12)).distinctBy { it.uid }.take(18)
+                    (trendingMovies.take(8) + recMovies.take(6) + freshMovies.take(10))
+                        .distinctBy { it.uid }
+                        .take(18)
                 }
                 val blendedSeries = if (isKids && recSeries.isNotEmpty()) {
                     recSeries.take(18)
                 } else {
-                    (recSeries.take(9) + freshSeries.take(12)).distinctBy { it.uid }.take(18)
+                    (trendingSeries.take(8) + recSeries.take(6) + freshSeries.take(10))
+                        .distinctBy { it.uid }
+                        .take(18)
                 }
                 _state.update {
                     it.copy(
                         featuredMovies = blendedMovies,
                         featuredSeries = blendedSeries,
+                        trendingUids = trendUidSet,
                         heroItem = blendedMovies.firstOrNull() ?: blendedSeries.firstOrNull() ?: it.heroItem
                     )
                 }
@@ -361,6 +396,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             refreshAccountDetails()
 
             val s = _state.value.settings
+            if (!didCheckAutoCatalogSync && !_state.value.syncProgress.isSyncing) {
+                didCheckAutoCatalogSync = true
+                val nowMs = System.currentTimeMillis()
+                val lastSync = s.lastCatalogSyncMs
+                if (lastSync <= 0L) {
+                    // First launch after update: baseline timestamp so we don't force an immediate resync
+                    settingsStore.setLastCatalogSyncMs(nowMs)
+                } else if (nowMs - lastSync >= s.catalogSyncFrequency.intervalMs) {
+                    syncProfile(profile)
+                }
+            }
             if (!didAutoOpenLastChannel && s.openOnLastChannel && s.lastLiveChannelUid.isNotBlank() && !s.askProfileOnLaunch) {
                 didAutoOpenLastChannel = true
                 val lastCh = repo.getMediaItemByUid(s.lastLiveChannelUid)
@@ -475,6 +521,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update {
                     it.copy(syncProgress = SyncProgress(isSyncing = true, stage = stage, progressFraction = fraction))
                 }
+            }
+            if (res.isSuccess) {
+                settingsStore.setLastCatalogSyncMs(System.currentTimeMillis())
             }
             _state.update {
                 it.copy(
@@ -650,13 +699,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val openSettings = _state.value.pendingSettingsAccess
 
         val isMasterMatch = enteredPin == masterPin
-        val isKidsOwnPinMatch = targetProfile != null &&
-            targetProfile.isKids &&
+        val isOwnPinMatch = targetProfile != null &&
+            targetProfile.id != "principal" &&
             !targetProfile.pin.isNullOrBlank() &&
             enteredPin == targetProfile.pin
 
         val allowed = if (targetProfile != null) {
-            isMasterMatch || isKidsOwnPinMatch
+            isMasterMatch || isOwnPinMatch
         } else {
             isMasterMatch
         }
@@ -943,7 +992,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setSubtitleScale(scale: Float) = viewModelScope.launch { settingsStore.setSubtitleScale(scale) }
     fun setEpgOnlyWithProgram(enabled: Boolean) = viewModelScope.launch { settingsStore.setEpgOnlyWithProgram(enabled) }
     fun setUse24HourClock(enabled: Boolean) = viewModelScope.launch { settingsStore.setUse24HourClock(enabled) }
-    fun setAskProfileOnLaunch(enabled: Boolean) = viewModelScope.launch { settingsStore.setAskProfileOnLaunch(enabled) }
+    fun setCatalogSyncFrequency(freq: CatalogSyncFrequency) = viewModelScope.launch { settingsStore.setCatalogSyncFrequency(freq) }
+    fun setAskProfileOnLaunch(enabled: Boolean) = viewModelScope.launch {
+        val ts = System.currentTimeMillis()
+        settingsStore.setAskProfileOnLaunch(enabled, updatedAt = ts)
+        pushProfileRosterIfLinked(
+            profiles = _state.value.settings.viewerProfiles,
+            askOnLaunch = enabled,
+            updatedAt = ts
+        )
+    }
 
     fun openStartupProfilePicker() {
         _state.update { it.copy(showStartupProfilePicker = true) }
@@ -986,11 +1044,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val fromPicker = _state.value.showStartupProfilePicker
 
         val needsPin = when {
-            // Entering Principal (or any non-Kids profile) when Kids profiles exist -> always requires Master PIN
-            !target.isKids && (current.isKids || (fromPicker && hasKidsProfiles)) -> true
-            // Entering a Kids profile that has its own personal PIN set -> requires kid's PIN or Master PIN
-            target.isKids && !target.pin.isNullOrBlank() && (current.id != target.id || fromPicker) -> true
-            // Kids switching to another Kids profile without a personal PIN -> free switch!
+            // Entering Principal when other profiles exist -> always requires Master PIN
+            target.id == "principal" && (current.id != "principal" || (fromPicker && s.viewerProfiles.size > 1)) -> true
+            // Entering any non-Principal profile that has its own personal PIN -> requires that profile's PIN or Master PIN
+            target.id != "principal" && !target.pin.isNullOrBlank() && (current.id != target.id || fromPicker) -> true
+            // Kids trying to enter a non-Kids profile -> requires Master PIN
+            current.isKids && !target.isKids -> true
             else -> false
         }
 
@@ -1014,8 +1073,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setActiveViewerProfilePin(newPin: String) {
         val s = _state.value.settings
         val active = s.activeViewerProfile
+        val ts = System.currentTimeMillis()
+        val updated = s.viewerProfiles.map { vp ->
+            if (vp.id == active.id) vp.copy(pin = newPin.trim().ifBlank { null }) else vp
+        }
         viewModelScope.launch {
-            settingsStore.setViewerProfilePin(s.viewerProfiles, active.id, newPin)
+            settingsStore.setViewerProfilePin(s.viewerProfiles, active.id, newPin, updatedAt = ts)
+            pushProfileRosterIfLinked(updated, s.askProfileOnLaunch, ts)
+        }
+    }
+
+    fun setActiveViewerProfileAvatar(avatarId: Int) {
+        val s = _state.value.settings
+        val active = s.activeViewerProfile
+        val ts = System.currentTimeMillis()
+        val updated = s.viewerProfiles.map { vp ->
+            if (vp.id == active.id) vp.copy(avatarId = avatarId) else vp
+        }
+        viewModelScope.launch {
+            settingsStore.setViewerProfileAvatar(s.viewerProfiles, active.id, avatarId, updatedAt = ts)
+            pushProfileRosterIfLinked(updated, s.askProfileOnLaunch, ts)
+        }
+    }
+
+    fun updateViewerProfileByPrincipal(targetId: String, childAge: Int?, pin: String?) {
+        val s = _state.value.settings
+        if (s.activeViewerProfile.id != "principal" || targetId == "principal") return
+        val ts = System.currentTimeMillis()
+        val updated = s.viewerProfiles.map { vp ->
+            if (vp.id == targetId) {
+                vp.copy(
+                    childAge = if (vp.isKids) childAge?.coerceIn(1, 17) else null,
+                    pin = pin?.trim()?.ifBlank { null }
+                )
+            } else vp
+        }
+        viewModelScope.launch {
+            settingsStore.updateViewerProfile(s.viewerProfiles, targetId, childAge, pin, updatedAt = ts)
+            pushProfileRosterIfLinked(updated, s.askProfileOnLaunch, ts)
         }
     }
 
@@ -1032,8 +1127,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             slotIndex = nextSlot,
             childAge = validAge
         )
+        val updated = existing + created
+        val ts = System.currentTimeMillis()
         viewModelScope.launch {
-            settingsStore.saveViewerProfiles(existing + created, _state.value.settings.activeViewerProfileId)
+            settingsStore.saveViewerProfiles(updated, _state.value.settings.activeViewerProfileId, updatedAt = ts)
+            pushProfileRosterIfLinked(updated, _state.value.settings.askProfileOnLaunch, ts)
         }
     }
 
@@ -1041,8 +1139,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (profile.id == "principal") return
         val remaining = _state.value.settings.viewerProfiles.filterNot { it.id == profile.id }
         val nextActive = if (_state.value.settings.activeViewerProfileId == profile.id) "principal" else _state.value.settings.activeViewerProfileId
+        val ts = System.currentTimeMillis()
         viewModelScope.launch {
-            settingsStore.saveViewerProfiles(remaining, nextActive)
+            settingsStore.saveViewerProfiles(remaining, nextActive, updatedAt = ts)
+            pushProfileRosterIfLinked(remaining, _state.value.settings.askProfileOnLaunch, ts)
         }
     }
 
@@ -1116,8 +1216,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private suspend fun pushProfileRosterIfLinked(
+        profiles: List<ViewerProfile>,
+        askOnLaunch: Boolean,
+        updatedAt: Long
+    ) {
+        val baseCode = _state.value.settings.syncCode.trim().uppercase()
+        if (baseCode.length < 4) return
+        val endpoint = _state.value.settings.syncEndpointUrl
+        DeviceSyncClient.pushProfileRoster(
+            endpointUrl = endpoint,
+            baseCode = baseCode,
+            viewerProfiles = profiles,
+            askProfileOnLaunch = askOnLaunch,
+            updatedAt = updatedAt
+        )
+    }
+
+    private suspend fun pullAndApplyProfileRoster(endpoint: String, baseCode: String) {
+        if (baseCode.length < 4) return
+        val remote = DeviceSyncClient.pullProfileRoster(endpoint, baseCode).getOrNull() ?: return
+        if (remote.viewerProfiles.isEmpty()) return
+        val s = _state.value.settings
+        val shouldApply = remote.updatedAt > s.viewerProfilesUpdatedAt ||
+            (s.viewerProfiles.size <= 1 && remote.viewerProfiles.size > 1)
+        if (shouldApply) {
+            val activeStillExists = remote.viewerProfiles.any { it.id == s.activeViewerProfileId }
+            val nextActive = if (activeStillExists) s.activeViewerProfileId else "principal"
+            settingsStore.saveViewerProfiles(remote.viewerProfiles, nextActive, updatedAt = remote.updatedAt)
+            settingsStore.setAskProfileOnLaunch(remote.askProfileOnLaunch, updatedAt = remote.updatedAt)
+        }
+    }
+
     fun pullCloudSyncIfLinked(force: Boolean = false) {
         val profile = _state.value.activeProfile ?: return
+        val baseCode = _state.value.settings.syncCode.trim().uppercase()
         val code = effectiveSyncCode()
         if (code.length < 4) return
         val now = System.currentTimeMillis()
@@ -1128,6 +1261,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         cloudSyncPullJob?.cancel()
         cloudSyncPullJob = viewModelScope.launch {
+            pullAndApplyProfileRoster(endpoint, baseCode)
             val res = DeviceSyncClient.pullSyncSnapshot(endpoint, code)
             res.onSuccess { payload ->
                 applyMergedCloudPayload(userPid, payload)
@@ -1243,6 +1377,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 favoriteUids = mergedFavs,
                 history = mergedHistory
             )
+            val sNow = _state.value.settings
+            DeviceSyncClient.pushProfileRoster(
+                endpointUrl = endpoint,
+                baseCode = baseCode,
+                viewerProfiles = sNow.viewerProfiles,
+                askProfileOnLaunch = sNow.askProfileOnLaunch,
+                updatedAt = sNow.viewerProfilesUpdatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
+            )
             lastCloudPullMs = System.currentTimeMillis()
             _state.update {
                 it.copy(
@@ -1269,6 +1411,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             res.fold(
                 onSuccess = { payload ->
                     settingsStore.setSyncCode(clean)
+                    pullAndApplyProfileRoster(endpoint, clean)
                     applyMergedCloudPayload(userPid, payload)
                     lastCloudPullMs = System.currentTimeMillis()
                     // Push merged state back so both TVs share everything automatically

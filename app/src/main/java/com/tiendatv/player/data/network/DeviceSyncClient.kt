@@ -6,6 +6,7 @@ import com.google.gson.JsonParser
 import com.tiendatv.player.config.AppConfig
 import com.tiendatv.player.data.local.ProfileEntity
 import com.tiendatv.player.data.local.ProfileType
+import com.tiendatv.player.data.local.ViewerProfile
 import com.tiendatv.player.data.local.WatchHistoryEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -58,6 +59,13 @@ data class SyncPayload(
     val updatedAt: Long = System.currentTimeMillis(),
     val favoriteUids: List<String> = emptyList(),
     val history: List<SyncedHistoryEntry> = emptyList()
+)
+
+data class ProfileRosterPayload(
+    val code: String = "",
+    val updatedAt: Long = System.currentTimeMillis(),
+    val askProfileOnLaunch: Boolean = false,
+    val viewerProfiles: List<ViewerProfile> = emptyList()
 )
 
 object DeviceSyncClient {
@@ -239,6 +247,55 @@ object DeviceSyncClient {
                 }
                 val raw = resp.body?.string().orEmpty()
                 gson.fromJson(raw, SyncPayload::class.java) ?: error("Empty sync response")
+            }
+        }
+    }
+
+    suspend fun pushProfileRoster(
+        endpointUrl: String,
+        baseCode: String,
+        viewerProfiles: List<ViewerProfile>,
+        askProfileOnLaunch: Boolean,
+        updatedAt: Long = System.currentTimeMillis()
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanBase = baseCode.trim().uppercase(Locale.ROOT)
+            val metaCode = "${cleanBase}META"
+            val payload = ProfileRosterPayload(
+                code = metaCode,
+                updatedAt = updatedAt,
+                askProfileOnLaunch = askProfileOnLaunch,
+                viewerProfiles = viewerProfiles
+            )
+            val body = gson.toJson(payload).toRequestBody(jsonMediaType)
+            val req = Request.Builder()
+                .url("$endpointUrl?action=push&code=${Uri.encode(metaCode)}")
+                .header("User-Agent", AppConfig.USER_AGENT)
+                .post(body)
+                .build()
+            NetworkModule.apiClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                metaCode
+            }
+        }
+    }
+
+    suspend fun pullProfileRoster(
+        endpointUrl: String,
+        baseCode: String
+    ): Result<ProfileRosterPayload> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanBase = baseCode.trim().uppercase(Locale.ROOT)
+            val metaCode = "${cleanBase}META"
+            val req = Request.Builder()
+                .url("$endpointUrl?action=pull&code=${Uri.encode(metaCode)}")
+                .header("User-Agent", AppConfig.USER_AGENT)
+                .get()
+                .build()
+            NetworkModule.apiClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val raw = resp.body?.string().orEmpty()
+                gson.fromJson(raw, ProfileRosterPayload::class.java) ?: error("Empty roster response")
             }
         }
     }

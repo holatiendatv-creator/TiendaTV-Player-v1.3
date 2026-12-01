@@ -83,6 +83,7 @@ import com.tiendatv.player.player.PlayerScreen
 import com.tiendatv.player.player.TiendaPlayerController
 import com.tiendatv.player.ui.components.FrostedCanvasBackground
 import com.tiendatv.player.ui.components.NavTab
+import com.tiendatv.player.ui.components.ProfileAvatarBadge
 import com.tiendatv.player.ui.components.PinEntryDialog
 import com.tiendatv.player.ui.components.ProvideSmoothTvScrolling
 import com.tiendatv.player.ui.components.TiendaNavigationRail
@@ -277,6 +278,8 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                         onExitApp = { showExitDialog = true },
                                         activeProfileName = state.settings.activeViewerProfile.name,
                                         activeProfileSlot = state.settings.activeViewerProfile.slotIndex,
+                                        activeProfileAvatarId = state.settings.activeViewerProfile.avatarId,
+                                        trendingUids = state.trendingUids,
                                         onOpenProfilePicker = if (state.settings.viewerProfiles.size > 1) {
                                             { viewModel.openStartupProfilePicker() }
                                         } else null,
@@ -458,6 +461,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         onSelectSubtitleScale = { viewModel.setSubtitleScale(it) },
                                                         onToggleEpgOnlyWithProgram = { viewModel.setEpgOnlyWithProgram(it) },
                                                         onToggleUse24HourClock = { viewModel.setUse24HourClock(it) },
+                                                        onSelectCatalogSyncFrequency = { viewModel.setCatalogSyncFrequency(it) },
                                                         onRefreshEpg = { viewModel.refreshEpg() },
                                                         onUpdateParental = { enabled, pin ->
                                                             viewModel.setParentalControl(enabled, pin)
@@ -479,6 +483,8 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         onLinkWithSyncCode = { viewModel.linkWithSyncCode(it) },
                                                         onClearCache = { viewModel.clearAppCache() },
                                                         onSetViewerProfilePin = { viewModel.setActiveViewerProfilePin(it) },
+                                                        onSelectViewerAvatar = { viewModel.setActiveViewerProfileAvatar(it) },
+                                                        onUpdateViewerProfile = { id, age, pin -> viewModel.updateViewerProfileByPrincipal(id, age, pin) },
                                                         onPreviewExpirationReminder = { viewModel.previewExpirationReminder() },
                                                         resetToMainTick = settingsResetTick
                                                     )
@@ -716,26 +722,14 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         },
                                                         shape = CircleShape
                                                     )
-                                                    .padding(3.dp)
-                                                    .clip(CircleShape)
-                                                    .background(Brush.linearGradient(grad)),
+                                                    .padding(3.dp),
                                                 contentAlignment = Alignment.Center
                                             ) {
-                                                // Subtle Apple glossy top sheen inside avatar
-                                                Box(
-                                                    modifier = Modifier
-                                                        .fillMaxSize()
-                                                        .background(
-                                                            Brush.verticalGradient(
-                                                                listOf(Color(0x40FFFFFF), Color.Transparent, Color(0x26000000))
-                                                            )
-                                                        )
-                                                )
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Person,
-                                                    contentDescription = vp.name,
-                                                    tint = Color.White,
-                                                    modifier = Modifier.size(30.dp)
+                                                ProfileAvatarBadge(
+                                                    avatarId = vp.avatarId,
+                                                    fallbackSlot = vp.slotIndex,
+                                                    size = 52.dp,
+                                                    iconSize = 28.dp
                                                 )
                                             }
                                             Text(

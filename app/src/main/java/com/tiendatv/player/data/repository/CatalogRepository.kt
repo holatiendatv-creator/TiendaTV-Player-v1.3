@@ -14,6 +14,7 @@ import com.tiendatv.player.data.local.WatchHistoryEntity
 import com.tiendatv.player.data.network.EpgParser
 import com.tiendatv.player.data.network.M3uParser
 import com.tiendatv.player.data.network.SeriesDetails
+import com.tiendatv.player.data.network.TrendingClient
 import com.tiendatv.player.data.network.XtreamApiClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -300,6 +301,50 @@ class CatalogRepository(
             if (scaryKeywords.any { text.contains(it) }) return false
         }
         return true
+    }
+
+    suspend fun getTrendingCatalogMatches(
+        profileId: Long,
+        type: String,
+        trendingTitles: List<String>,
+        includeAdult: Boolean,
+        hiddenCategoryIds: Set<String> = emptySet(),
+        limit: Int = 14
+    ): List<MediaItemEntity> = withContext(Dispatchers.IO) {
+        if (trendingTitles.isEmpty()) return@withContext emptyList()
+        val matched = ArrayList<MediaItemEntity>(limit)
+        val seenUids = HashSet<String>()
+        val seenNormNames = HashSet<String>()
+
+        for (rawTitle in trendingTitles) {
+            if (matched.size >= limit) break
+            val normTarget = TrendingClient.normalizeTitle(rawTitle)
+            if (normTarget.length < 3) continue
+            // Search local Room catalog with the core clean title
+            val queryTerm = rawTitle.replace(Regex("""\([^)]*\)"""), "").trim().take(28)
+            if (queryTerm.length < 3) continue
+            val candidates = mediaDao.searchGlobal(profileId, type, queryTerm, includeAdult, 12)
+                .filter { it.categoryId !in hiddenCategoryIds }
+            val best = candidates
+                .filter { cand ->
+                    val normCand = TrendingClient.normalizeTitle(cand.name)
+                    normCand == normTarget ||
+                        (normTarget.length >= 5 && normCand.contains(normTarget))
+                }
+                .maxByOrNull { cand ->
+                    var score = 0
+                    if (TrendingClient.normalizeTitle(cand.name) == normTarget) score += 10
+                    if (cand.backdropUrl.startsWith("http", ignoreCase = true)) score += 6
+                    if (cand.logoUrl.startsWith("http", ignoreCase = true)) score += 4
+                    if (cand.plot.length >= 25) score += 2
+                    if (cand.rating >= 6.0) score += 1
+                    score
+                }
+            if (best != null && seenUids.add(best.uid) && seenNormNames.add(normTarget)) {
+                matched.add(best)
+            }
+        }
+        matched
     }
 
     suspend fun getRecommendedItems(
