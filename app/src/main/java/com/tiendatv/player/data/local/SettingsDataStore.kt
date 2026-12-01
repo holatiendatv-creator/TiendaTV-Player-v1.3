@@ -49,7 +49,8 @@ data class ViewerProfile(
     val name: String,
     val isKids: Boolean = false,
     val slotIndex: Int = 0,
-    val pin: String? = null
+    val pin: String? = null,
+    val childAge: Int? = null
 )
 
 val DefaultViewerProfiles = listOf(

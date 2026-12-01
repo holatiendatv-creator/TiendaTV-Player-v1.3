@@ -468,7 +468,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         onDeleteProfile = { viewModel.deleteProfile(it) },
                                                         onOpenAddProfile = { viewModel.openAddProfileModal(true) },
                                                         onSelectViewerProfile = { viewModel.selectViewerProfile(it) },
-                                                        onAddViewerProfile = { name, kids -> viewModel.addViewerProfile(name, kids) },
+                                                        onAddViewerProfile = { name, kids, age -> viewModel.addViewerProfile(name, kids, age) },
                                                         onDeleteViewerProfile = { viewModel.deleteViewerProfile(it) },
                                                         onToggleAskProfileOnLaunch = { viewModel.setAskProfileOnLaunch(it) },
                                                         onToggleCategoryHidden = { type, catId -> viewModel.toggleCategoryHidden(type, catId) },
@@ -771,20 +771,28 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                             onDismissRequest = { viewModel.dismissExpirationReminder() },
                             properties = DialogProperties(usePlatformDefaultWidth = false)
                         ) {
+                            val isUrgentToday = expDays <= 0
+                            val cardBg = if (isUrgentToday) {
+                                listOf(Color(0xF22D1016), Color(0xF714070A)) // Deep Crimson-Ruby Glass (Expiry day)
+                            } else {
+                                listOf(Color(0xF22A1C0E), Color(0xF7140C06)) // Warm Amber Glass (Day 7 / Day 3)
+                            }
+                            val cardRim = if (isUrgentToday) {
+                                listOf(Color(0x99FF5A5F), Color(0x24FF5A5F))
+                            } else {
+                                listOf(Color(0xA6F5B041), Color(0x26F5B041))
+                            }
+                            val badgeGrad = if (isUrgentToday) {
+                                listOf(Color(0xFFFF4D5A), Color(0xFFFF7A59))
+                            } else {
+                                listOf(Color(0xFFF5B041), Color(0xFFFF6B2C))
+                            }
                             Column(
                                 modifier = Modifier
-                                    .width(430.dp)
+                                    .width(436.dp)
                                     .clip(RoundedCornerShape(24.dp))
-                                    .background(
-                                        Brush.verticalGradient(
-                                            listOf(Color(0xEB171B26), Color(0xF5090B12))
-                                        )
-                                    )
-                                    .border(
-                                        1.dp,
-                                        Brush.verticalGradient(listOf(Color(0x55FFFFFF), Color(0x14FFFFFF))),
-                                        RoundedCornerShape(24.dp)
-                                    )
+                                    .background(Brush.verticalGradient(cardBg))
+                                    .border(1.2.dp, Brush.verticalGradient(cardRim), RoundedCornerShape(24.dp))
                                     .padding(horizontal = 26.dp, vertical = 22.dp),
                                 verticalArrangement = Arrangement.spacedBy(18.dp)
                             ) {
@@ -794,11 +802,9 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(46.dp)
+                                            .size(48.dp)
                                             .clip(CircleShape)
-                                            .background(
-                                                Brush.linearGradient(listOf(Color(0xFFFF5A1F), Color(0xFFF5B041)))
-                                            ),
+                                            .background(Brush.linearGradient(badgeGrad)),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(

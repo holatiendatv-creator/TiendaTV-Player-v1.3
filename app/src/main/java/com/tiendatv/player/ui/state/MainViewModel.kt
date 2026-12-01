@@ -303,6 +303,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     includeAdult = incAdult,
                     hiddenCategoryIds = hiddenMovies,
                     isKidsMode = isKids,
+                    childAge = _state.value.settings.activeViewerProfile.childAge,
                     limit = 16
                 )
                 val recSeries = repo.getRecommendedItems(
@@ -312,6 +313,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     includeAdult = incAdult,
                     hiddenCategoryIds = hiddenSeries,
                     isKidsMode = isKids,
+                    childAge = _state.value.settings.activeViewerProfile.childAge,
                     limit = 16
                 )
                 val blendedMovies = if (isKids && recMovies.isNotEmpty()) {
@@ -575,7 +577,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 limit = AppConfig.CATALOG_PAGE_SIZE,
                 userProfileId = effectiveUserProfileId(profile.id),
                 hiddenCategoryIds = hiddenIds,
-                isKidsMode = _state.value.settings.isKidsModeActive
+                isKidsMode = _state.value.settings.isKidsModeActive,
+                childAge = _state.value.settings.activeViewerProfile.childAge
             )
             val filteredPage = if (hiddenIds.isEmpty()) rawPage else rawPage.filterNot { it.categoryId in hiddenIds }
             val total = if (hiddenIds.isEmpty()) rawTotal else filteredPage.size.coerceAtLeast(if (rawPage.size == filteredPage.size) rawTotal else filteredPage.size)
@@ -1016,16 +1019,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun addViewerProfile(name: String, isKids: Boolean) {
+    fun addViewerProfile(name: String, isKids: Boolean, childAge: Int? = null) {
         val clean = name.trim()
         if (clean.isBlank()) return
         val existing = _state.value.settings.viewerProfiles
         val nextSlot = (existing.maxOfOrNull { it.slotIndex } ?: 0) + 1
+        val validAge = if (isKids && childAge != null) childAge.coerceIn(1, 17) else null
         val created = ViewerProfile(
             id = "vp_${System.currentTimeMillis()}",
             name = clean,
             isKids = isKids,
-            slotIndex = nextSlot
+            slotIndex = nextSlot,
+            childAge = validAge
         )
         viewModelScope.launch {
             settingsStore.saveViewerProfiles(existing + created, _state.value.settings.activeViewerProfileId)
