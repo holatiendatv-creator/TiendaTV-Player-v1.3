@@ -43,6 +43,8 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.ListAlt
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.QrCode2
@@ -140,6 +142,14 @@ private enum class SettingsSubScreen {
     MANAGE_CATEGORIES
 }
 
+private enum class SettingsCategoryTab {
+    TOOLS,
+    THEME,
+    PLAYBACK,
+    SECURITY,
+    ACCOUNT
+}
+
 private fun openWhatsApp(context: Context, message: String) {
     val url = "https://wa.me/${AppConfig.SELLER_WHATSAPP_NUMBER}?text=${Uri.encode(message)}"
     runCatching {
@@ -206,6 +216,7 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
 
     var subScreen by remember { mutableStateOf(SettingsSubScreen.MAIN) }
+    var selectedCategoryTab by remember { mutableStateOf(SettingsCategoryTab.TOOLS) }
     var lastExitedSubScreen by remember { mutableStateOf<SettingsSubScreen?>(null) }
     val profilesRowFocus = remember { FocusRequester() }
     val playlistsRowFocus = remember { FocusRequester() }
@@ -510,495 +521,538 @@ fun SettingsScreen(
                     }
                 }
 
-                // 3. TOOLS Card (My playlists, My account, Link devices, Edit/hide categories, Diagnostics)
+                // 2. Horizontal Settings Category Tabs (no more endless up/down scrolling!)
                 item {
-                    SettingsGroupCard(title = strings.toolsSection) {
-                        SettingsChevronRow(
-                            icon = Icons.Rounded.ListAlt,
-                            title = strings.myPlaylists,
-                            modifier = Modifier.focusRequester(playlistsRowFocus),
-                            onClick = { subScreen = SettingsSubScreen.MY_PLAYLISTS }
-                        )
-                        SettingsChevronRow(
-                            icon = Icons.Rounded.AccountCircle,
-                            title = strings.myAccount,
-                            modifier = Modifier.focusRequester(accountRowFocus),
-                            onClick = { subScreen = SettingsSubScreen.MY_ACCOUNT }
-                        )
-                        SettingsChevronRow(
-                            icon = Icons.Rounded.Link,
-                            title = strings.linkDevices,
-                            subtitle = settings.syncCode.takeIf { it.isNotBlank() },
-                            modifier = Modifier.focusRequester(linkRowFocus),
-                            onClick = { subScreen = SettingsSubScreen.LINK_DEVICES }
-                        )
-                        SettingsChevronRow(
-                            icon = Icons.Rounded.Tune,
-                            title = strings.manageCategories,
-                            modifier = Modifier.focusRequester(categoriesRowFocus),
-                            onClick = { subScreen = SettingsSubScreen.MANAGE_CATEGORIES }
-                        )
-                        SettingsChevronRow(
-                            icon = Icons.Rounded.MonitorHeart,
-                            title = strings.diagnosticsMenu,
-                            modifier = Modifier.focusRequester(diagnosticsRowFocus),
-                            onClick = { subScreen = SettingsSubScreen.DIAGNOSTICS }
-                        )
-                    }
-                }
+                    fun formatTabLabel(raw: String): String =
+                        raw.lowercase(Locale.getDefault())
+                            .replaceFirstChar { it.titlecase(Locale.getDefault()) }
 
-                // 4. LANGUAGE Card (ES / EN / PT with flags)
-                item {
-                    SettingsGroupCard(title = strings.languageLabel.uppercase()) {
-                        Text(
-                            text = strings.languageSubtitle,
-                            color = c.textSecondary,
-                            fontSize = 13.sp
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            GlassPillButton(
-                                text = "🇪🇸 Español",
-                                primary = settings.language == AppLanguage.ES,
-                                onClick = { onSelectLanguage(AppLanguage.ES) }
-                            )
-                            GlassPillButton(
-                                text = "🇺🇸 English",
-                                primary = settings.language == AppLanguage.EN,
-                                onClick = { onSelectLanguage(AppLanguage.EN) }
-                            )
-                            GlassPillButton(
-                                text = "🇧🇷 Português",
-                                primary = settings.language == AppLanguage.PT,
-                                onClick = { onSelectLanguage(AppLanguage.PT) }
-                            )
-                        }
-                    }
-                }
-
-                // 5. THEME Picker Card (8 Light + 8 Dark with coloured dots; Dark Noche default)
-                item {
-                    SettingsGroupCard(title = strings.themeSection) {
-                        Text(
-                            text = strings.themeLight,
-                            color = c.textSecondary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp
-                        )
-                        ThemeSwatchGrid(
-                            presets = LightThemePresets,
-                            selectedThemeId = settings.themeId,
-                            onSelectTheme = onSelectTheme
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = strings.themeDark,
-                            color = c.textSecondary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp
-                        )
-                        ThemeSwatchGrid(
-                            presets = DarkThemePresets,
-                            selectedThemeId = settings.themeId,
-                            onSelectTheme = onSelectTheme
-                        )
-                    }
-                }
-
-                // 6. PLAYBACK & WATCHING Card
-                item {
-                    SettingsGroupCard(title = strings.playbackSection.uppercase()) {
-                        SettingsToggleRow(
-                            title = strings.openOnLastChannel,
-                            subtitle = "",
-                            checked = settings.openOnLastChannel,
-                            onCheckedChange = onToggleOpenOnLastChannel
-                        )
-                        SettingsToggleRow(
-                            title = strings.playNextEpisode,
-                            subtitle = "",
-                            checked = settings.autoPlayNextEpisode,
-                            onCheckedChange = onToggleAutoPlayNext
-                        )
-
-                        // Sleep Timer: Off / 15 / 30 / 60 / 90 min
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(strings.sleepTimerLabel, color = c.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf(0 to strings.off, 15 to "15m", 30 to "30m", 60 to "60m", 90 to "90m").forEach { (mins, lbl) ->
-                                    GlassPillButton(
-                                        text = lbl,
-                                        primary = settings.sleepTimerMinutes == mins,
-                                        horizontalPadding = 14.dp,
-                                        verticalPadding = 8.dp,
-                                        onClick = { onSelectSleepTimer(mins) }
-                                    )
-                                }
-                            }
-                        }
-
-                        // Resume choice: Ask / Always resume / Start over
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(strings.resumeChoiceLabel, color = c.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                GlassPillButton(
-                                    text = strings.resumeAsk,
-                                    primary = settings.resumeBehavior == ResumeBehavior.ASK,
-                                    horizontalPadding = 14.dp,
-                                    verticalPadding = 8.dp,
-                                    onClick = { onSelectResumeBehavior(ResumeBehavior.ASK) }
-                                )
-                                GlassPillButton(
-                                    text = strings.resumeAlways,
-                                    primary = settings.resumeBehavior == ResumeBehavior.ALWAYS_RESUME,
-                                    horizontalPadding = 14.dp,
-                                    verticalPadding = 8.dp,
-                                    onClick = { onSelectResumeBehavior(ResumeBehavior.ALWAYS_RESUME) }
-                                )
-                                GlassPillButton(
-                                    text = strings.resumeStartOver,
-                                    primary = settings.resumeBehavior == ResumeBehavior.START_OVER,
-                                    horizontalPadding = 14.dp,
-                                    verticalPadding = 8.dp,
-                                    onClick = { onSelectResumeBehavior(ResumeBehavior.START_OVER) }
-                                )
-                            }
-                        }
-
-                        // Buffer Size (preserved)
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(strings.bufferSizeLabel, color = c.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                GlassPillButton(text = strings.bufferLow, primary = settings.bufferPreset == BufferPreset.LOW, horizontalPadding = 12.dp, verticalPadding = 8.dp, onClick = { onSelectBuffer(BufferPreset.LOW) })
-                                GlassPillButton(text = strings.bufferBalanced, primary = settings.bufferPreset == BufferPreset.BALANCED, horizontalPadding = 12.dp, verticalPadding = 8.dp, onClick = { onSelectBuffer(BufferPreset.BALANCED) })
-                                GlassPillButton(text = strings.bufferHigh, primary = settings.bufferPreset == BufferPreset.HIGH, horizontalPadding = 12.dp, verticalPadding = 8.dp, onClick = { onSelectBuffer(BufferPreset.HIGH) })
-                                GlassPillButton(text = strings.bufferMax, primary = settings.bufferPreset == BufferPreset.MAX, horizontalPadding = 12.dp, verticalPadding = 8.dp, onClick = { onSelectBuffer(BufferPreset.MAX) })
-                            }
-                        }
-
-                        // Software Decoder (preserved)
-                        SettingsToggleRow(
-                            title = strings.softwareDecoderLabel,
-                            subtitle = strings.softwareDecoderSubtitle,
-                            checked = settings.preferSoftwareDecoder,
-                            onCheckedChange = onToggleSoftwareDecoder
-                        )
-
-                        // Default Aspect Ratio (preserved)
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(strings.defaultAspectLabel, color = c.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                GlassPillButton(text = strings.aspectFit, primary = settings.defaultAspectMode == VideoAspectMode.FIT, horizontalPadding = 12.dp, verticalPadding = 8.dp, onClick = { onSelectAspectMode(VideoAspectMode.FIT) })
-                                GlassPillButton(text = strings.aspectZoom, primary = settings.defaultAspectMode == VideoAspectMode.ZOOM, horizontalPadding = 12.dp, verticalPadding = 8.dp, onClick = { onSelectAspectMode(VideoAspectMode.ZOOM) })
-                                GlassPillButton(text = strings.aspectFill, primary = settings.defaultAspectMode == VideoAspectMode.FILL, horizontalPadding = 12.dp, verticalPadding = 8.dp, onClick = { onSelectAspectMode(VideoAspectMode.FILL) })
-                                GlassPillButton(text = strings.aspectWidth, primary = settings.defaultAspectMode == VideoAspectMode.FIXED_WIDTH, horizontalPadding = 12.dp, verticalPadding = 8.dp, onClick = { onSelectAspectMode(VideoAspectMode.FIXED_WIDTH) })
-                            }
-                        }
-
-                        // Subtitle Defaults (Language + Size)
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(strings.subtitleLangLabel, color = c.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf("off" to strings.off, "es" to "Español", "en" to "English", "pt" to "Português").forEach { (code, lbl) ->
-                                    GlassPillButton(
-                                        text = lbl,
-                                        primary = settings.defaultSubtitleLang.equals(code, ignoreCase = true),
-                                        horizontalPadding = 12.dp,
-                                        verticalPadding = 8.dp,
-                                        onClick = { onSelectDefaultSubtitleLang(code) }
-                                    )
-                                }
-                            }
-                            Text(strings.subtitleSizeLabel, color = c.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf(0.85f to strings.sizeSmall, 1.0f to strings.sizeNormal, 1.3f to strings.sizeLarge).forEach { (sc, lbl) ->
-                                    GlassPillButton(
-                                        text = lbl,
-                                        primary = kotlin.math.abs(settings.subtitleScale - sc) < 0.05f,
-                                        horizontalPadding = 14.dp,
-                                        verticalPadding = 8.dp,
-                                        onClick = { onSelectSubtitleScale(sc) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 7. EPG & CLOCK Card
-                item {
-                    SettingsGroupCard(title = strings.epgSection) {
-                        SettingsToggleRow(
-                            title = strings.epgOnlyWithInfo,
-                            subtitle = "",
-                            checked = settings.epgOnlyWithProgram,
-                            onCheckedChange = onToggleEpgOnlyWithProgram
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(strings.clockFormatLabel, color = c.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-                                GlassPillButton(
-                                    text = "12h",
-                                    primary = !settings.use24HourClock,
-                                    horizontalPadding = 14.dp,
-                                    verticalPadding = 7.dp,
-                                    onClick = { onToggleUse24HourClock(false) }
-                                )
-                                GlassPillButton(
-                                    text = "24h",
-                                    primary = settings.use24HourClock,
-                                    horizontalPadding = 14.dp,
-                                    verticalPadding = 7.dp,
-                                    onClick = { onToggleUse24HourClock(true) }
-                                )
-                            }
-                            GlassPillButton(
-                                text = strings.refreshEpg,
-                                icon = Icons.Rounded.Refresh,
-                                horizontalPadding = 14.dp,
-                                verticalPadding = 8.dp,
-                                onClick = onRefreshEpg
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = strings.catalogSyncFreqLabel,
-                                color = c.textPrimary,
-                                fontSize = 14.5.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            GlassPillButton(
-                                text = strings.syncCatalog,
-                                icon = Icons.Rounded.Refresh,
-                                horizontalPadding = 14.dp,
-                                verticalPadding = 7.dp,
-                                onClick = onSyncActiveProfile
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(
-                                CatalogSyncFrequency.AUTO to strings.syncFreqAuto,
-                                CatalogSyncFrequency.DAILY to strings.syncFreqDaily,
-                                CatalogSyncFrequency.EVERY_2_DAYS to strings.syncFreqEvery2Days,
-                                CatalogSyncFrequency.WEEKLY to strings.syncFreqWeekly
-                            ).forEach { (freq, lbl) ->
-                                GlassPillButton(
-                                    text = lbl,
-                                    primary = settings.catalogSyncFrequency == freq,
-                                    horizontalPadding = 12.dp,
-                                    verticalPadding = 8.dp,
-                                    onClick = { onSelectCatalogSyncFrequency(freq) }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // 8. SECURITY & PARENTAL CONTROL Card (Adult switch & Master PIN hidden in Kids profiles)
-                item {
-                    SettingsGroupCard(
-                        title = if (settings.isKidsModeActive) strings.securitySection else "${strings.securitySection} • ${strings.parentalSection.uppercase()}"
+                    val tabs = listOf(
+                        Triple(SettingsCategoryTab.TOOLS, Icons.Rounded.Tune, formatTabLabel(strings.toolsSection)),
+                        Triple(SettingsCategoryTab.THEME, Icons.Rounded.Palette, formatTabLabel(strings.themeSection)),
+                        Triple(SettingsCategoryTab.PLAYBACK, Icons.Rounded.PlayCircle, formatTabLabel(strings.playbackSection)),
+                        Triple(SettingsCategoryTab.SECURITY, Icons.Rounded.Lock, formatTabLabel(strings.securitySection)),
+                        Triple(SettingsCategoryTab.ACCOUNT, Icons.Rounded.AccountCircle, strings.myAccount)
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (!settings.isKidsModeActive) {
-                            SettingsToggleRow(
-                                title = strings.hideAdultContent,
-                                subtitle = "${strings.parentalPinLabel}: ${settings.parentalPin}",
-                                checked = settings.parentalEnabled,
-                                onCheckedChange = { enabled -> onUpdateParental(enabled, settings.parentalPin) }
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (!settings.isKidsModeActive) {
-                                GlassPillButton(
-                                    text = strings.changePin,
-                                    icon = Icons.Rounded.Lock,
-                                    onClick = { showChangePinDialog = true }
-                                )
-                            }
+                        items(tabs, key = { it.first.name }) { (tab, icon, label) ->
                             GlassPillButton(
-                                text = strings.clearWatchHistory,
-                                icon = Icons.Rounded.Delete,
-                                onClick = onClearHistory
+                                text = label,
+                                icon = icon,
+                                primary = selectedCategoryTab == tab,
+                                horizontalPadding = 16.dp,
+                                verticalPadding = 10.dp,
+                                onClick = { selectedCategoryTab = tab }
                             )
                         }
                     }
                 }
 
-                // 9. DEVICE & ACCOUNT Card (Renewal Warning + WhatsApp Seller link)
-                item {
-                    SettingsGroupCard(title = strings.deviceSection) {
-                        KeyValueRow(strings.username, activeProfile?.username?.ifBlank { "-" } ?: "-")
-                        KeyValueRow(strings.planLabel, accountDetails?.planName ?: "Personal (1)")
-                        KeyValueRow(strings.expiresLabel.trimEnd(':'), accountDetails?.expiresFormatted ?: activeProfile?.expirationDate?.ifBlank { "-" } ?: "-")
-                        KeyValueRow(
-                            label = strings.daysLeftLabel,
-                            value = daysLeft?.toString() ?: "-",
-                            valueColor = if (isRenewalUrgent) c.danger else c.textPrimary
-                        )
-                        if (isRenewalUrgent) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(c.danger.copy(alpha = 0.14f))
-                                    .border(1.dp, c.danger.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "${strings.renewalWarning} ($daysLeft d)",
-                                    color = c.danger,
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.Bold
+                when (selectedCategoryTab) {
+                    SettingsCategoryTab.TOOLS -> {
+                        // 3. TOOLS Card (My playlists, My account, Link devices, Edit/hide categories, Diagnostics)
+                        item {
+                            SettingsGroupCard(title = strings.toolsSection) {
+                                SettingsChevronRow(
+                                    icon = Icons.Rounded.ListAlt,
+                                    title = strings.myPlaylists,
+                                    modifier = Modifier.focusRequester(playlistsRowFocus),
+                                    onClick = { subScreen = SettingsSubScreen.MY_PLAYLISTS }
                                 )
-                                GlassPillButton(
-                                    text = strings.renewButton,
-                                    primary = true,
-                                    horizontalPadding = 14.dp,
-                                    verticalPadding = 7.dp,
-                                    onClick = {
-                                        val msg = "Hola TiendaTV, quiero renovar mi cuenta: ${activeProfile?.username.orEmpty()} (${accountDetails?.planName.orEmpty()})."
-                                        activeWhatsAppQr = strings.renewButton to msg
+                                SettingsChevronRow(
+                                    icon = Icons.Rounded.AccountCircle,
+                                    title = strings.myAccount,
+                                    modifier = Modifier.focusRequester(accountRowFocus),
+                                    onClick = { subScreen = SettingsSubScreen.MY_ACCOUNT }
+                                )
+                                SettingsChevronRow(
+                                    icon = Icons.Rounded.Link,
+                                    title = strings.linkDevices,
+                                    subtitle = settings.syncCode.takeIf { it.isNotBlank() },
+                                    modifier = Modifier.focusRequester(linkRowFocus),
+                                    onClick = { subScreen = SettingsSubScreen.LINK_DEVICES }
+                                )
+                                SettingsChevronRow(
+                                    icon = Icons.Rounded.Tune,
+                                    title = strings.manageCategories,
+                                    modifier = Modifier.focusRequester(categoriesRowFocus),
+                                    onClick = { subScreen = SettingsSubScreen.MANAGE_CATEGORIES }
+                                )
+                                SettingsChevronRow(
+                                    icon = Icons.Rounded.MonitorHeart,
+                                    title = strings.diagnosticsMenu,
+                                    modifier = Modifier.focusRequester(diagnosticsRowFocus),
+                                    onClick = { subScreen = SettingsSubScreen.DIAGNOSTICS }
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = strings.catalogSyncFreqLabel,
+                                        color = c.textPrimary,
+                                        fontSize = 14.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    GlassPillButton(
+                                        text = strings.syncCatalog,
+                                        icon = Icons.Rounded.Refresh,
+                                        horizontalPadding = 14.dp,
+                                        verticalPadding = 7.dp,
+                                        onClick = onSyncActiveProfile
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf(
+                                        CatalogSyncFrequency.AUTO to strings.syncFreqAuto,
+                                        CatalogSyncFrequency.DAILY to strings.syncFreqDaily,
+                                        CatalogSyncFrequency.EVERY_2_DAYS to strings.syncFreqEvery2Days,
+                                        CatalogSyncFrequency.WEEKLY to strings.syncFreqWeekly
+                                    ).forEach { (freq, lbl) ->
+                                        GlassPillButton(
+                                            text = lbl,
+                                            primary = settings.catalogSyncFrequency == freq,
+                                            horizontalPadding = 12.dp,
+                                            verticalPadding = 8.dp,
+                                            onClick = { onSelectCatalogSyncFrequency(freq) }
+                                        )
                                     }
-                                )
+                                }
                             }
                         }
-                        Row(
-                            modifier = Modifier
-                                .tvFocusable(
-                                    shape = RoundedCornerShape(10.dp),
-                                    focusScale = 1.02f,
-                                    onClick = {
-                                        val msg = "TiendaTV Account — User: ${activeProfile?.username.orEmpty()} | Plan: ${accountDetails?.planName.orEmpty()} | Expires: ${accountDetails?.expiresFormatted.orEmpty()}"
-                                        activeWhatsAppQr = strings.sendToMySeller to msg
-                                    }
-                                )
-                                .padding(horizontal = 6.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Send,
-                                contentDescription = null,
-                                tint = c.success,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "${strings.sendToMySeller} (${AppConfig.SELLER_WHATSAPP_DISPLAY})",
-                                color = c.success,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                }
 
-                // 10. SUPPORT & STORAGE Card
-                item {
-                    SettingsGroupCard(title = "${strings.supportSection} • ${strings.storageSection}") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Icon(Icons.Rounded.Storage, contentDescription = null, tint = c.accent, modifier = Modifier.size(20.dp))
+                    }
+                    SettingsCategoryTab.THEME -> {
+                        // 4. LANGUAGE Card (ES / EN / PT with flags)
+                        item {
+                            SettingsGroupCard(title = strings.languageLabel.uppercase()) {
                                 Text(
-                                    text = "${strings.storageSection}: ${String.format(Locale.US, "%.1f", posterCacheSizeMb)} MB",
-                                    color = c.textPrimary,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    text = strings.languageSubtitle,
+                                    color = c.textSecondary,
+                                    fontSize = 13.sp
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    GlassPillButton(
+                                        text = "🇪🇸 Español",
+                                        primary = settings.language == AppLanguage.ES,
+                                        onClick = { onSelectLanguage(AppLanguage.ES) }
+                                    )
+                                    GlassPillButton(
+                                        text = "🇺🇸 English",
+                                        primary = settings.language == AppLanguage.EN,
+                                        onClick = { onSelectLanguage(AppLanguage.EN) }
+                                    )
+                                    GlassPillButton(
+                                        text = "🇧🇷 Português",
+                                        primary = settings.language == AppLanguage.PT,
+                                        onClick = { onSelectLanguage(AppLanguage.PT) }
+                                    )
+                                }
+                            }
+                        }
+
+                        // 5. THEME Picker Card (8 Light + 8 Dark with coloured dots; Dark Noche default)
+                        item {
+                            SettingsGroupCard(title = strings.themeSection) {
+                                Text(
+                                    text = strings.themeLight,
+                                    color = c.textSecondary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.sp
+                                )
+                                ThemeSwatchGrid(
+                                    presets = LightThemePresets,
+                                    selectedThemeId = settings.themeId,
+                                    onSelectTheme = onSelectTheme
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = strings.themeDark,
+                                    color = c.textSecondary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.sp
+                                )
+                                ThemeSwatchGrid(
+                                    presets = DarkThemePresets,
+                                    selectedThemeId = settings.themeId,
+                                    onSelectTheme = onSelectTheme
                                 )
                             }
-                            GlassPillButton(
-                                text = if (cacheClearedBanner) strings.cacheCleared else strings.clearCache,
-                                icon = Icons.Rounded.Delete,
-                                horizontalPadding = 14.dp,
-                                verticalPadding = 8.dp,
-                                onClick = {
-                                    onClearCache()
-                                    cacheClearedBanner = true
-                                }
-                            )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            GlassPillButton(
-                                text = strings.messageMySeller,
-                                icon = Icons.Rounded.SupportAgent,
-                                onClick = {
-                                    activeWhatsAppQr = strings.messageMySeller to "Hola TiendaTV, necesito ayuda con mi cuenta (${activeProfile?.username.orEmpty()})."
-                                }
-                            )
-                            GlassPillButton(
-                                text = strings.reportProblem,
-                                icon = Icons.Rounded.BugReport,
-                                onClick = {
-                                    val snap = StreamDiagnostics.snapshot.value
-                                    val report = buildString {
-                                        append("TiendaTV Problem Report (v${AppConfig.APP_VERSION})\n")
-                                        append("User: ${activeProfile?.username.orEmpty()}\n")
-                                        if (snap.title.isNotBlank()) {
-                                            append("Stream: ${snap.title} | Server: ${snap.serverHost.ifBlank { "-" }} | Buf: ${snap.bufferPreset}\n")
-                                            append("Video: ${snap.videoInfo} | Audio: ${snap.audioInfo} | Dec: ${snap.decoderName}\n")
-                                            append("Speed: ${String.format(Locale.US, "%.1f", snap.lastSpeedMbps)} Mbps (peak ${String.format(Locale.US, "%.1f", snap.peakSpeedMbps)}) | Stalls: ${snap.stallCount} | Dropped: ${snap.droppedFrames}\n")
-                                            append(snap.events.take(5).joinToString("\n"))
+
+                    }
+                    SettingsCategoryTab.PLAYBACK -> {
+                        // 6. PLAYBACK & WATCHING Card
+                        item {
+                            SettingsGroupCard(title = strings.playbackSection.uppercase()) {
+                                SettingsToggleRow(
+                                    title = strings.openOnLastChannel,
+                                    subtitle = "",
+                                    checked = settings.openOnLastChannel,
+                                    onCheckedChange = onToggleOpenOnLastChannel
+                                )
+                                SettingsToggleRow(
+                                    title = strings.playNextEpisode,
+                                    subtitle = "",
+                                    checked = settings.autoPlayNextEpisode,
+                                    onCheckedChange = onToggleAutoPlayNext
+                                )
+
+                                // Sleep Timer: Off / 15 / 30 / 60 / 90 min
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(strings.sleepTimerLabel, color = c.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        listOf(0 to strings.off, 15 to "15m", 30 to "30m", 60 to "60m", 90 to "90m").forEach { (mins, lbl) ->
+                                            GlassPillButton(
+                                                text = lbl,
+                                                primary = settings.sleepTimerMinutes == mins,
+                                                horizontalPadding = 14.dp,
+                                                verticalPadding = 8.dp,
+                                                onClick = { onSelectSleepTimer(mins) }
+                                            )
                                         }
                                     }
-                                    activeWhatsAppQr = strings.reportProblem to report
                                 }
-                            )
-                        }
-                    }
-                }
 
-                // 11. ABOUT Card (TiendaTV Logo + Version — click to preview expiration reminder)
-                item {
-                    SettingsGroupCard(title = strings.aboutSection) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .tvFocusable(
-                                    shape = RoundedCornerShape(12.dp),
-                                    focusScale = 1.01f,
-                                    onClick = onPreviewExpirationReminder
+                                // Resume choice: Ask / Always resume / Start over
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(strings.resumeChoiceLabel, color = c.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        GlassPillButton(
+                                            text = strings.resumeAsk,
+                                            primary = settings.resumeBehavior == ResumeBehavior.ASK,
+                                            horizontalPadding = 14.dp,
+                                            verticalPadding = 8.dp,
+                                            onClick = { onSelectResumeBehavior(ResumeBehavior.ASK) }
+                                        )
+                                        GlassPillButton(
+                                            text = strings.resumeAlways,
+                                            primary = settings.resumeBehavior == ResumeBehavior.ALWAYS_RESUME,
+                                            horizontalPadding = 14.dp,
+                                            verticalPadding = 8.dp,
+                                            onClick = { onSelectResumeBehavior(ResumeBehavior.ALWAYS_RESUME) }
+                                        )
+                                        GlassPillButton(
+                                            text = strings.resumeStartOver,
+                                            primary = settings.resumeBehavior == ResumeBehavior.START_OVER,
+                                            horizontalPadding = 14.dp,
+                                            verticalPadding = 8.dp,
+                                            onClick = { onSelectResumeBehavior(ResumeBehavior.START_OVER) }
+                                        )
+                                    }
+                                }
+
+                                // Buffer Size (preserved)
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(strings.bufferSizeLabel, color = c.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        GlassPillButton(text = strings.bufferLow, primary = settings.bufferPreset == BufferPreset.LOW, horizontalPadding = 12.dp, verticalPadding = 8.dp, onClick = { onSelectBuffer(BufferPreset.LOW) })
+                                        GlassPillButton(text = strings.bufferBalanced, primary = settings.bufferPreset == BufferPreset.BALANCED, horizontalPadding = 12.dp, verticalPadding = 8.dp, onClick = { onSelectBuffer(BufferPreset.BALANCED) })
+                                        GlassPillButton(text = strings.bufferHigh, primary = settings.bufferPreset == BufferPreset.HIGH, horizontalPadding = 12.dp, verticalPadding = 8.dp, onClick = { onSelectBuffer(BufferPreset.HIGH) })
+                                        GlassPillButton(text = strings.bufferMax, primary = settings.bufferPreset == BufferPreset.MAX, horizontalPadding = 12.dp, verticalPadding = 8.dp, onClick = { onSelectBuffer(BufferPreset.MAX) })
+                                    }
+                                }
+
+                                // Software Decoder (preserved)
+                                SettingsToggleRow(
+                                    title = strings.softwareDecoderLabel,
+                                    subtitle = strings.softwareDecoderSubtitle,
+                                    checked = settings.preferSoftwareDecoder,
+                                    onCheckedChange = onToggleSoftwareDecoder
                                 )
-                                .padding(horizontal = 4.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.ic_launcher_fg),
-                                contentDescription = AppConfig.APP_NAME,
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                            )
-                            Column {
-                                Text(
-                                    text = AppConfig.APP_NAME,
-                                    color = c.textPrimary,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.ExtraBold
+
+                                // Default Aspect Ratio (preserved)
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(strings.defaultAspectLabel, color = c.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        GlassPillButton(text = strings.aspectFit, primary = settings.defaultAspectMode == VideoAspectMode.FIT, horizontalPadding = 12.dp, verticalPadding = 8.dp, onClick = { onSelectAspectMode(VideoAspectMode.FIT) })
+                                        GlassPillButton(text = strings.aspectZoom, primary = settings.defaultAspectMode == VideoAspectMode.ZOOM, horizontalPadding = 12.dp, verticalPadding = 8.dp, onClick = { onSelectAspectMode(VideoAspectMode.ZOOM) })
+                                        GlassPillButton(text = strings.aspectFill, primary = settings.defaultAspectMode == VideoAspectMode.FILL, horizontalPadding = 12.dp, verticalPadding = 8.dp, onClick = { onSelectAspectMode(VideoAspectMode.FILL) })
+                                        GlassPillButton(text = strings.aspectWidth, primary = settings.defaultAspectMode == VideoAspectMode.FIXED_WIDTH, horizontalPadding = 12.dp, verticalPadding = 8.dp, onClick = { onSelectAspectMode(VideoAspectMode.FIXED_WIDTH) })
+                                    }
+                                }
+
+                                // Subtitle Defaults (Language + Size)
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(strings.subtitleLangLabel, color = c.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        listOf("off" to strings.off, "es" to "Español", "en" to "English", "pt" to "Português").forEach { (code, lbl) ->
+                                            GlassPillButton(
+                                                text = lbl,
+                                                primary = settings.defaultSubtitleLang.equals(code, ignoreCase = true),
+                                                horizontalPadding = 12.dp,
+                                                verticalPadding = 8.dp,
+                                                onClick = { onSelectDefaultSubtitleLang(code) }
+                                            )
+                                        }
+                                    }
+                                    Text(strings.subtitleSizeLabel, color = c.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        listOf(0.85f to strings.sizeSmall, 1.0f to strings.sizeNormal, 1.3f to strings.sizeLarge).forEach { (sc, lbl) ->
+                                            GlassPillButton(
+                                                text = lbl,
+                                                primary = kotlin.math.abs(settings.subtitleScale - sc) < 0.05f,
+                                                horizontalPadding = 14.dp,
+                                                verticalPadding = 8.dp,
+                                                onClick = { onSelectSubtitleScale(sc) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 7. EPG & CLOCK Card
+                        item {
+                            SettingsGroupCard(title = strings.epgSection) {
+                                SettingsToggleRow(
+                                    title = strings.epgOnlyWithInfo,
+                                    subtitle = "",
+                                    checked = settings.epgOnlyWithProgram,
+                                    onCheckedChange = onToggleEpgOnlyWithProgram
                                 )
-                                Text(
-                                    text = "v${AppConfig.APP_VERSION} (Build ${AppConfig.VERSION_CODE})",
-                                    color = c.textSecondary,
-                                    fontSize = 12.5.sp
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(strings.clockFormatLabel, color = c.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                                        GlassPillButton(
+                                            text = "12h",
+                                            primary = !settings.use24HourClock,
+                                            horizontalPadding = 14.dp,
+                                            verticalPadding = 7.dp,
+                                            onClick = { onToggleUse24HourClock(false) }
+                                        )
+                                        GlassPillButton(
+                                            text = "24h",
+                                            primary = settings.use24HourClock,
+                                            horizontalPadding = 14.dp,
+                                            verticalPadding = 7.dp,
+                                            onClick = { onToggleUse24HourClock(true) }
+                                        )
+                                    }
+                                    GlassPillButton(
+                                        text = strings.refreshEpg,
+                                        icon = Icons.Rounded.Refresh,
+                                        horizontalPadding = 14.dp,
+                                        verticalPadding = 8.dp,
+                                        onClick = onRefreshEpg
+                                    )
+                                }
+                            }
+                        }
+
+                    }
+                    SettingsCategoryTab.SECURITY -> {
+                        // 8. SECURITY & PARENTAL CONTROL Card (Adult switch & Master PIN hidden in Kids profiles)
+                        item {
+                            SettingsGroupCard(
+                                title = if (settings.isKidsModeActive) strings.securitySection else "${strings.securitySection} • ${strings.parentalSection.uppercase()}"
+                            ) {
+                                if (!settings.isKidsModeActive) {
+                                    SettingsToggleRow(
+                                        title = strings.hideAdultContent,
+                                        subtitle = "${strings.parentalPinLabel}: ${settings.parentalPin}",
+                                        checked = settings.parentalEnabled,
+                                        onCheckedChange = { enabled -> onUpdateParental(enabled, settings.parentalPin) }
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    if (!settings.isKidsModeActive) {
+                                        GlassPillButton(
+                                            text = strings.changePin,
+                                            icon = Icons.Rounded.Lock,
+                                            onClick = { showChangePinDialog = true }
+                                        )
+                                    }
+                                    GlassPillButton(
+                                        text = strings.clearWatchHistory,
+                                        icon = Icons.Rounded.Delete,
+                                        onClick = onClearHistory
+                                    )
+                                }
+                            }
+                        }
+
+                        // 10. SUPPORT & STORAGE Card
+                        item {
+                            SettingsGroupCard(title = "${strings.supportSection} • ${strings.storageSection}") {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Storage, contentDescription = null, tint = c.accent, modifier = Modifier.size(20.dp))
+                                        Text(
+                                            text = "${strings.storageSection}: ${String.format(Locale.US, "%.1f", posterCacheSizeMb)} MB",
+                                            color = c.textPrimary,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                    GlassPillButton(
+                                        text = if (cacheClearedBanner) strings.cacheCleared else strings.clearCache,
+                                        icon = Icons.Rounded.Delete,
+                                        horizontalPadding = 14.dp,
+                                        verticalPadding = 8.dp,
+                                        onClick = {
+                                            onClearCache()
+                                            cacheClearedBanner = true
+                                        }
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    GlassPillButton(
+                                        text = strings.messageMySeller,
+                                        icon = Icons.Rounded.SupportAgent,
+                                        onClick = {
+                                            activeWhatsAppQr = strings.messageMySeller to "Hola TiendaTV, necesito ayuda con mi cuenta (${activeProfile?.username.orEmpty()})."
+                                        }
+                                    )
+                                    GlassPillButton(
+                                        text = strings.reportProblem,
+                                        icon = Icons.Rounded.BugReport,
+                                        onClick = {
+                                            val snap = StreamDiagnostics.snapshot.value
+                                            val report = buildString {
+                                                append("TiendaTV Problem Report (v${AppConfig.APP_VERSION})\n")
+                                                append("User: ${activeProfile?.username.orEmpty()}\n")
+                                                if (snap.title.isNotBlank()) {
+                                                    append("Stream: ${snap.title} | Server: ${snap.serverHost.ifBlank { "-" }} | Buf: ${snap.bufferPreset}\n")
+                                                    append("Video: ${snap.videoInfo} | Audio: ${snap.audioInfo} | Dec: ${snap.decoderName}\n")
+                                                    append("Speed: ${String.format(Locale.US, "%.1f", snap.lastSpeedMbps)} Mbps (peak ${String.format(Locale.US, "%.1f", snap.peakSpeedMbps)}) | Stalls: ${snap.stallCount} | Dropped: ${snap.droppedFrames}\n")
+                                                    append(snap.events.take(5).joinToString("\n"))
+                                                }
+                                            }
+                                            activeWhatsAppQr = strings.reportProblem to report
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                    }
+                    SettingsCategoryTab.ACCOUNT -> {
+                        // 9. DEVICE & ACCOUNT Card (Renewal Warning + WhatsApp Seller link)
+                        item {
+                            SettingsGroupCard(title = strings.deviceSection) {
+                                KeyValueRow(strings.username, activeProfile?.username?.ifBlank { "-" } ?: "-")
+                                KeyValueRow(strings.planLabel, accountDetails?.planName ?: "Personal (1)")
+                                KeyValueRow(strings.expiresLabel.trimEnd(':'), accountDetails?.expiresFormatted ?: activeProfile?.expirationDate?.ifBlank { "-" } ?: "-")
+                                KeyValueRow(
+                                    label = strings.daysLeftLabel,
+                                    value = daysLeft?.toString() ?: "-",
+                                    valueColor = if (isRenewalUrgent) c.danger else c.textPrimary
                                 )
+                                if (isRenewalUrgent) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(c.danger.copy(alpha = 0.14f))
+                                            .border(1.dp, c.danger.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "${strings.renewalWarning} ($daysLeft d)",
+                                            color = c.danger,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        GlassPillButton(
+                                            text = strings.renewButton,
+                                            primary = true,
+                                            horizontalPadding = 14.dp,
+                                            verticalPadding = 7.dp,
+                                            onClick = {
+                                                val msg = "Hola TiendaTV, quiero renovar mi cuenta: ${activeProfile?.username.orEmpty()} (${accountDetails?.planName.orEmpty()})."
+                                                activeWhatsAppQr = strings.renewButton to msg
+                                            }
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .tvFocusable(
+                                            shape = RoundedCornerShape(10.dp),
+                                            focusScale = 1.02f,
+                                            onClick = {
+                                                val msg = "TiendaTV Account — User: ${activeProfile?.username.orEmpty()} | Plan: ${accountDetails?.planName.orEmpty()} | Expires: ${accountDetails?.expiresFormatted.orEmpty()}"
+                                                activeWhatsAppQr = strings.sendToMySeller to msg
+                                            }
+                                        )
+                                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Send,
+                                        contentDescription = null,
+                                        tint = c.success,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "${strings.sendToMySeller} (${AppConfig.SELLER_WHATSAPP_DISPLAY})",
+                                        color = c.success,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+
+                        // 11. ABOUT Card (TiendaTV Logo + Version — click to preview expiration reminder)
+                        item {
+                            SettingsGroupCard(title = strings.aboutSection) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .tvFocusable(
+                                            shape = RoundedCornerShape(12.dp),
+                                            focusScale = 1.01f,
+                                            onClick = onPreviewExpirationReminder
+                                        )
+                                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Image(
+                                        painter = painterResource(id = R.drawable.ic_launcher_fg),
+                                        contentDescription = AppConfig.APP_NAME,
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(CircleShape)
+                                    )
+                                    Column {
+                                        Text(
+                                            text = AppConfig.APP_NAME,
+                                            color = c.textPrimary,
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                        Text(
+                                            text = "v${AppConfig.APP_VERSION} (Build ${AppConfig.VERSION_CODE})",
+                                            color = c.textSecondary,
+                                            fontSize = 12.5.sp
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
