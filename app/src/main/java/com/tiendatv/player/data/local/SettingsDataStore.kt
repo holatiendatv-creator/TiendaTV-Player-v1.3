@@ -63,7 +63,8 @@ data class ViewerProfile(
     val slotIndex: Int = 0,
     val pin: String? = null,
     val childAge: Int? = null,
-    val avatarId: Int? = null
+    val avatarId: Int? = null,
+    val languageCode: String? = null
 )
 
 val DefaultViewerProfiles = listOf(
@@ -170,10 +171,14 @@ class SettingsDataStore(private val context: Context) {
                 .ifEmpty { DefaultViewerProfiles }
         }.getOrDefault(DefaultViewerProfiles)
 
+        val activeVpId = prefs[Keys.ACTIVE_VIEWER_PROFILE_ID] ?: "principal"
+        val activeVp = parsedProfiles.firstOrNull { it.id == activeVpId }
+            ?: parsedProfiles.firstOrNull()
+            ?: DefaultViewerProfiles.first()
         UserSettings(
             darkCinemaMode = resolvedPreset.isDark,
             themeId = resolvedPreset.id,
-            language = AppLanguage.fromCode(prefs[Keys.LANGUAGE]),
+            language = AppLanguage.fromCode(activeVp.languageCode ?: prefs[Keys.LANGUAGE]),
             bufferPreset = BufferPreset.fromName(prefs[Keys.BUFFER_PRESET]),
             preferSoftwareDecoder = prefs[Keys.PREFER_SOFTWARE_DECODER] ?: false,
             defaultAspectMode = VideoAspectMode.fromName(prefs[Keys.DEFAULT_ASPECT_MODE]),
@@ -351,6 +356,24 @@ class SettingsDataStore(private val context: Context) {
         context.tiendaDataStore.edit {
             it[Keys.VIEWER_PROFILES_JSON] = gson.toJson(updated)
             it[Keys.VIEWER_PROFILES_UPDATED_AT] = updatedAt
+        }
+    }
+
+    suspend fun setViewerProfileLanguage(
+        profiles: List<ViewerProfile>,
+        targetId: String,
+        language: AppLanguage,
+        updatedAt: Long = System.currentTimeMillis()
+    ) {
+        val updated = profiles.map { vp ->
+            if (vp.id == targetId) vp.copy(languageCode = language.code) else vp
+        }
+        context.tiendaDataStore.edit {
+            it[Keys.VIEWER_PROFILES_JSON] = gson.toJson(updated)
+            it[Keys.VIEWER_PROFILES_UPDATED_AT] = updatedAt
+            if (targetId == "principal") {
+                it[Keys.LANGUAGE] = language.code
+            }
         }
     }
 

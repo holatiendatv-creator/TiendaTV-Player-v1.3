@@ -941,7 +941,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // Settings mutators
     fun setDarkCinemaMode(enabled: Boolean) = viewModelScope.launch { settingsStore.setDarkCinemaMode(enabled) }
-    fun setLanguage(lang: AppLanguage) = viewModelScope.launch { settingsStore.setLanguage(lang) }
+    fun setLanguage(lang: AppLanguage) = viewModelScope.launch {
+        val s = _state.value.settings
+        val active = s.activeViewerProfile
+        val ts = System.currentTimeMillis()
+        val updated = s.viewerProfiles.map { vp ->
+            if (vp.id == active.id) vp.copy(languageCode = lang.code) else vp
+        }
+        settingsStore.setViewerProfileLanguage(s.viewerProfiles, active.id, lang, updatedAt = ts)
+        pushProfileRosterIfLinked(updated, s.askProfileOnLaunch, ts)
+    }
     fun setBufferPreset(preset: BufferPreset) = viewModelScope.launch { settingsStore.setBufferPreset(preset) }
     fun setSoftwareDecoder(prefer: Boolean) = viewModelScope.launch { settingsStore.setPreferSoftwareDecoder(prefer) }
     fun setDefaultAspectMode(mode: VideoAspectMode) = viewModelScope.launch { settingsStore.setDefaultAspectMode(mode) }
