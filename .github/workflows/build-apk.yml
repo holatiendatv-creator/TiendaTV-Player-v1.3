@@ -61,6 +61,8 @@ jobs:
 
       - name: Prepare TiendaTV-latest.apk & version.json
         shell: bash
+        env:
+          HAS_PUBLIC_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN != '' }}
         run: |
           mkdir -p dist
           if [ -f app/build/outputs/apk/release/app-release.apk ]; then
@@ -71,11 +73,16 @@ jobs:
           fi
           VERSION_CODE=$(grep -E 'versionCode\s*=' app/build.gradle.kts | head -n1 | grep -oE '[0-9]+')
           VERSION_NAME=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          if [ "$HAS_PUBLIC_TOKEN" = "true" ]; then
+            APK_URL="https://github.com/holatiendatv-creator/tiendatv/releases/download/latest/TiendaTV-latest.apk"
+          else
+            APK_URL="https://github.com/holatiendatv-creator/TiendaTV-Player-v1.3/releases/download/latest/TiendaTV-latest.apk"
+          fi
           cat > dist/version.json <<EOF
           {
             "versionCode": ${VERSION_CODE},
             "versionName": "${VERSION_NAME}",
-            "apkUrl": "https://github.com/holatiendatv-creator/TiendaTV-Player-v1.3/releases/download/latest/TiendaTV-latest.apk"
+            "apkUrl": "${APK_URL}"
           }
           EOF
           ls -lh dist/
