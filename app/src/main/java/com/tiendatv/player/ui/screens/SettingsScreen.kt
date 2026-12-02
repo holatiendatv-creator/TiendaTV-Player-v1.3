@@ -716,7 +716,7 @@ fun SettingsScreen(
                                 // "Are you still watching?" Idle Check: Off / 2h / 3h / 4h / 6h
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(strings.stillWatchingLabel, color = c.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-                                    Text(strings.stillWatchingSubtitle, color = c.textMuted, fontSize = 12.sp)
+                                    Text(strings.stillWatchingSubtitle, color = c.textSecondary, fontSize = 12.sp)
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         listOf(0 to strings.off, 2 to "2h", 3 to "3h", 4 to "4h", 6 to "6h").forEach { (hrs, lbl) ->
                                             GlassPillButton(

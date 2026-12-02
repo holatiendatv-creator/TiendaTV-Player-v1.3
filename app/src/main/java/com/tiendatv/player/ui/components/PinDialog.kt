@@ -295,7 +295,7 @@ fun ArrowPinDialog(
                 Spacer(modifier = Modifier.height(18.dp))
                 Text(
                     text = strings.arrowPinClearHint,
-                    color = c.textMuted,
+                    color = c.textSecondary,
                     fontSize = 12.sp,
                     textAlign = TextAlign.Center
                 )
