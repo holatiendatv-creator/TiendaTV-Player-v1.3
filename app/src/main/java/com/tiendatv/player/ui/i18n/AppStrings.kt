@@ -244,7 +244,20 @@ data class AppStrings(
     val categoriesManageSubtitle: String,
     val showAllCategories: String,
     val whoIsWatching: String,
-    val resumePromptTitle: String
+    val resumePromptTitle: String,
+    val stillWatchingLabel: String,
+    val stillWatchingSubtitle: String,
+    val stillWatchingKeepWatching: String,
+    val stillWatchingStop: String,
+    val stillWatchingStoppingIn: String,
+    val requirePinForPrincipalLabel: String,
+    val requirePinForPrincipalSubtitle: String,
+    val arrowPinToggleLabel: String,
+    val arrowPinToggleSubtitle: String,
+    val setArrowPinButton: String,
+    val arrowPinPromptHint: String,
+    val arrowPinClearHint: String,
+    val sleepCounterShort: String
 )
 
 val StringsEs = AppStrings(
@@ -479,7 +492,20 @@ val StringsEs = AppStrings(
     categoriesManageSubtitle = "Marca las categorías visibles y oculta el resto solo en este dispositivo.",
     showAllCategories = "Mostrar todas",
     whoIsWatching = "¿Quién está viendo?",
-    resumePromptTitle = "¿Continuar donde lo dejaste?"
+    resumePromptTitle = "¿Continuar donde lo dejaste?",
+    stillWatchingLabel = "¿Sigues viendo?",
+    stillWatchingSubtitle = "Pregunta tras horas de reproducción sin usar el control",
+    stillWatchingKeepWatching = "Sí, seguir viendo",
+    stillWatchingStop = "Detener",
+    stillWatchingStoppingIn = "Deteniendo en",
+    requirePinForPrincipalLabel = "Pedir PIN al cambiar a Principal",
+    requirePinForPrincipalSubtitle = "Desactívalo para cambiar de perfil libremente en familia",
+    arrowPinToggleLabel = "Bloqueo privado con flechas (D-Pad)",
+    arrowPinToggleSubtitle = "4 flechas sin números en pantalla para que nadie vea tu clave",
+    setArrowPinButton = "Cambiar combo de flechas",
+    arrowPinPromptHint = "Presiona 4 flechas en tu control (↑ ↓ ← →)",
+    arrowPinClearHint = "OK: reiniciar  •  Atrás: cancelar",
+    sleepCounterShort = "Apagar"
 )
 
 val StringsEn = AppStrings(
@@ -714,7 +740,20 @@ val StringsEn = AppStrings(
     categoriesManageSubtitle = "Tick categories to show and hide the rest on this device only.",
     showAllCategories = "Show all",
     whoIsWatching = "Who's watching?",
-    resumePromptTitle = "Resume where you left off?"
+    resumePromptTitle = "Resume where you left off?",
+    stillWatchingLabel = "Are you still watching?",
+    stillWatchingSubtitle = "Prompts after idle playback with no remote activity",
+    stillWatchingKeepWatching = "Yes, keep watching",
+    stillWatchingStop = "Stop playback",
+    stillWatchingStoppingIn = "Stopping in",
+    requirePinForPrincipalLabel = "Require PIN to switch to Principal",
+    requirePinForPrincipalSubtitle = "Turn off to switch profiles freely with family",
+    arrowPinToggleLabel = "Private D-Pad arrow lock",
+    arrowPinToggleSubtitle = "4 remote arrows with no numbers shown on screen",
+    setArrowPinButton = "Set arrow combo",
+    arrowPinPromptHint = "Press 4 arrows on your remote (↑ ↓ ← →)",
+    arrowPinClearHint = "OK: reset  •  Back: cancel",
+    sleepCounterShort = "Sleep"
 )
 
 val StringsPt = StringsEs.copy(
@@ -888,7 +927,20 @@ val StringsPt = StringsEs.copy(
     categoriesManageSubtitle = "Marque as categorias visíveis e oculte o resto apenas neste dispositivo.",
     showAllCategories = "Mostrar todas",
     whoIsWatching = "Quem está assistindo?",
-    resumePromptTitle = "Continuar de onde parou?"
+    resumePromptTitle = "Continuar de onde parou?",
+    stillWatchingLabel = "Ainda está assistindo?",
+    stillWatchingSubtitle = "Pergunta após inatividade sem usar o controle",
+    stillWatchingKeepWatching = "Sim, continuar assistindo",
+    stillWatchingStop = "Parar reprodução",
+    stillWatchingStoppingIn = "Parando em",
+    requirePinForPrincipalLabel = "Pedir PIN ao mudar para Principal",
+    requirePinForPrincipalSubtitle = "Desative para trocar de perfil livremente em família",
+    arrowPinToggleLabel = "Bloqueio privado com setas (D-Pad)",
+    arrowPinToggleSubtitle = "4 setas no controle sem números na tela",
+    setArrowPinButton = "Definir combo de setas",
+    arrowPinPromptHint = "Pressione 4 setas no controle (↑ ↓ ← →)",
+    arrowPinClearHint = "OK: reiniciar  •  Voltar: cancelar",
+    sleepCounterShort = "Dormir"
 )
 
 fun stringsFor(language: AppLanguage): AppStrings = when (language) {

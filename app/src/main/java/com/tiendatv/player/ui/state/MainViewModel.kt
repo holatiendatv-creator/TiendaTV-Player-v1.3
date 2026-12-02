@@ -693,12 +693,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun verifyParentalPin(enteredPin: String) {
-        val masterPin = _state.value.settings.parentalPin
+        val s = _state.value.settings
+        val masterPin = s.parentalPin
         val targetProfile = _state.value.pendingViewerProfileSwitch
         val targetItem = _state.value.pendingParentalItem
         val openSettings = _state.value.pendingSettingsAccess
 
-        val isMasterMatch = enteredPin == masterPin
+        val isMasterMatch = enteredPin == masterPin || (s.useArrowPin && enteredPin.equals(s.arrowPinCode, ignoreCase = true))
         val isOwnPinMatch = targetProfile != null &&
             targetProfile.id != "principal" &&
             !targetProfile.pin.isNullOrBlank() &&
@@ -996,6 +997,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setOpenOnLastChannel(enabled: Boolean) = viewModelScope.launch { settingsStore.setOpenOnLastChannel(enabled) }
     fun setAutoPlayNextEpisode(enabled: Boolean) = viewModelScope.launch { settingsStore.setAutoPlayNextEpisode(enabled) }
     fun setSleepTimerMinutes(minutes: Int) = viewModelScope.launch { settingsStore.setSleepTimerMinutes(minutes) }
+    fun setStillWatchingHours(hours: Int) = viewModelScope.launch { settingsStore.setStillWatchingHours(hours) }
+    fun setRequirePinForPrincipal(enabled: Boolean) = viewModelScope.launch { settingsStore.setRequirePinForPrincipal(enabled) }
+    fun setUseArrowPin(enabled: Boolean) = viewModelScope.launch { settingsStore.setUseArrowPin(enabled) }
+    fun setArrowPinCode(code: String) = viewModelScope.launch { settingsStore.setArrowPinCode(code) }
     fun setResumeBehavior(behavior: ResumeBehavior) = viewModelScope.launch { settingsStore.setResumeBehavior(behavior) }
     fun setDefaultSubtitleLang(lang: String) = viewModelScope.launch { settingsStore.setDefaultSubtitleLang(lang) }
     fun setSubtitleScale(scale: Float) = viewModelScope.launch { settingsStore.setSubtitleScale(scale) }
@@ -1053,12 +1058,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val fromPicker = _state.value.showStartupProfilePicker
 
         val needsPin = when {
-            // Entering Principal when other profiles exist -> always requires Master PIN
-            target.id == "principal" && (current.id != "principal" || (fromPicker && s.viewerProfiles.size > 1)) -> true
+            // Entering Principal when other profiles exist -> only requires PIN when enabled in Settings -> Security
+            target.id == "principal" && s.requirePinForPrincipal && (current.id != "principal" || (fromPicker && s.viewerProfiles.size > 1)) -> true
             // Entering any non-Principal profile that has its own personal PIN -> requires that profile's PIN or Master PIN
             target.id != "principal" && !target.pin.isNullOrBlank() && (current.id != target.id || fromPicker) -> true
-            // Kids trying to enter a non-Kids profile -> requires Master PIN
-            current.isKids && !target.isKids -> true
+            // Kids trying to enter a non-Kids profile -> only requires PIN when enabled in Settings -> Security
+            current.isKids && !target.isKids && s.requirePinForPrincipal -> true
             else -> false
         }
 

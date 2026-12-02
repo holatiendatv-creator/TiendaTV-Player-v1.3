@@ -102,7 +102,11 @@ data class UserSettings(
     val lastRenewalReminderDay: Long = 0L,
     val viewerProfilesUpdatedAt: Long = 0L,
     val catalogSyncFrequency: CatalogSyncFrequency = CatalogSyncFrequency.AUTO,
-    val lastCatalogSyncMs: Long = 0L
+    val lastCatalogSyncMs: Long = 0L,
+    val stillWatchingHours: Int = 4,
+    val requirePinForPrincipal: Boolean = false,
+    val useArrowPin: Boolean = false,
+    val arrowPinCode: String = "UUDR"
 ) {
     val activeViewerProfile: ViewerProfile
         get() = viewerProfiles.firstOrNull { it.id == activeViewerProfileId }
@@ -158,6 +162,10 @@ class SettingsDataStore(private val context: Context) {
         val VIEWER_PROFILES_UPDATED_AT = longPreferencesKey("viewer_profiles_updated_at")
         val CATALOG_SYNC_FREQ = stringPreferencesKey("catalog_sync_freq")
         val LAST_CATALOG_SYNC_MS = longPreferencesKey("last_catalog_sync_ms")
+        val STILL_WATCHING_HOURS = intPreferencesKey("still_watching_hours")
+        val REQUIRE_PIN_FOR_PRINCIPAL = booleanPreferencesKey("require_pin_for_principal")
+        val USE_ARROW_PIN = booleanPreferencesKey("use_arrow_pin")
+        val ARROW_PIN_CODE = stringPreferencesKey("arrow_pin_code")
     }
 
     val settingsFlow: Flow<UserSettings> = context.tiendaDataStore.data.map { prefs ->
@@ -202,7 +210,11 @@ class SettingsDataStore(private val context: Context) {
             lastRenewalReminderDay = prefs[Keys.LAST_RENEWAL_REMINDER_DAY] ?: 0L,
             viewerProfilesUpdatedAt = prefs[Keys.VIEWER_PROFILES_UPDATED_AT] ?: 0L,
             catalogSyncFrequency = CatalogSyncFrequency.fromName(prefs[Keys.CATALOG_SYNC_FREQ]),
-            lastCatalogSyncMs = prefs[Keys.LAST_CATALOG_SYNC_MS] ?: 0L
+            lastCatalogSyncMs = prefs[Keys.LAST_CATALOG_SYNC_MS] ?: 0L,
+            stillWatchingHours = prefs[Keys.STILL_WATCHING_HOURS] ?: 4,
+            requirePinForPrincipal = prefs[Keys.REQUIRE_PIN_FOR_PRINCIPAL] ?: false,
+            useArrowPin = prefs[Keys.USE_ARROW_PIN] ?: false,
+            arrowPinCode = prefs[Keys.ARROW_PIN_CODE]?.takeIf { it.length == 4 } ?: "UUDR"
         )
     }
 
@@ -256,6 +268,25 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setSleepTimerMinutes(minutes: Int) {
         context.tiendaDataStore.edit { it[Keys.SLEEP_TIMER_MIN] = minutes }
+    }
+
+    suspend fun setStillWatchingHours(hours: Int) {
+        context.tiendaDataStore.edit { it[Keys.STILL_WATCHING_HOURS] = hours.coerceAtLeast(0) }
+    }
+
+    suspend fun setRequirePinForPrincipal(enabled: Boolean) {
+        context.tiendaDataStore.edit { it[Keys.REQUIRE_PIN_FOR_PRINCIPAL] = enabled }
+    }
+
+    suspend fun setUseArrowPin(enabled: Boolean) {
+        context.tiendaDataStore.edit { it[Keys.USE_ARROW_PIN] = enabled }
+    }
+
+    suspend fun setArrowPinCode(code: String) {
+        val clean = code.uppercase().filter { it in "UDLR" }
+        if (clean.length == 4) {
+            context.tiendaDataStore.edit { it[Keys.ARROW_PIN_CODE] = clean }
+        }
     }
 
     suspend fun setResumeBehavior(behavior: ResumeBehavior) {

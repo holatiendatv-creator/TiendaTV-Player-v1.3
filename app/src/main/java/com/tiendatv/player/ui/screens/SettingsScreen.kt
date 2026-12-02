@@ -114,7 +114,9 @@ import com.tiendatv.player.player.StreamDiagnostics
 import com.tiendatv.player.player.VideoAspectMode
 import com.tiendatv.player.ui.components.GlassCard
 import com.tiendatv.player.ui.components.GlassPillButton
+import com.tiendatv.player.ui.components.ArrowPinDialog
 import com.tiendatv.player.ui.components.PinEntryDialog
+import com.tiendatv.player.ui.components.formatArrowCombo
 import androidx.compose.foundation.lazy.LazyRow
 import com.tiendatv.player.ui.components.ProfileAvatarBadge
 import com.tiendatv.player.ui.components.ProfileAvatarPresets
@@ -181,6 +183,10 @@ fun SettingsScreen(
     onToggleOpenOnLastChannel: (Boolean) -> Unit,
     onToggleAutoPlayNext: (Boolean) -> Unit,
     onSelectSleepTimer: (Int) -> Unit,
+    onSelectStillWatchingHours: (Int) -> Unit = {},
+    onToggleRequirePinForPrincipal: (Boolean) -> Unit = {},
+    onToggleUseArrowPin: (Boolean) -> Unit = {},
+    onUpdateArrowPinCode: (String) -> Unit = {},
     onSelectResumeBehavior: (ResumeBehavior) -> Unit,
     onSelectDefaultSubtitleLang: (String) -> Unit,
     onSelectSubtitleScale: (Float) -> Unit,
@@ -226,6 +232,7 @@ fun SettingsScreen(
     val diagnosticsRowFocus = remember { FocusRequester() }
 
     var showChangePinDialog by remember { mutableStateOf(false) }
+    var showSetArrowPinDialog by remember { mutableStateOf(false) }
     var showChangeMyProfilePinDialog by remember { mutableStateOf(false) }
     var pendingKidsPinAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var kidsPinError by remember { mutableStateOf(false) }
@@ -706,17 +713,18 @@ fun SettingsScreen(
                                     onCheckedChange = onToggleAutoPlayNext
                                 )
 
-                                // Sleep Timer: Off / 15 / 30 / 60 / 90 min
+                                // "Are you still watching?" Idle Check: Off / 2h / 3h / 4h / 6h
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(strings.sleepTimerLabel, color = c.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(strings.stillWatchingLabel, color = c.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(strings.stillWatchingSubtitle, color = c.textMuted, fontSize = 12.sp)
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        listOf(0 to strings.off, 15 to "15m", 30 to "30m", 60 to "60m", 90 to "90m").forEach { (mins, lbl) ->
+                                        listOf(0 to strings.off, 2 to "2h", 3 to "3h", 4 to "4h", 6 to "6h").forEach { (hrs, lbl) ->
                                             GlassPillButton(
                                                 text = lbl,
-                                                primary = settings.sleepTimerMinutes == mins,
+                                                primary = settings.stillWatchingHours == hrs,
                                                 horizontalPadding = 14.dp,
                                                 verticalPadding = 8.dp,
-                                                onClick = { onSelectSleepTimer(mins) }
+                                                onClick = { onSelectStillWatchingHours(hrs) }
                                             )
                                         }
                                     }
@@ -866,6 +874,18 @@ fun SettingsScreen(
                                         checked = settings.parentalEnabled,
                                         onCheckedChange = { enabled -> onUpdateParental(enabled, settings.parentalPin) }
                                     )
+                                    SettingsToggleRow(
+                                        title = strings.requirePinForPrincipalLabel,
+                                        subtitle = strings.requirePinForPrincipalSubtitle,
+                                        checked = settings.requirePinForPrincipal,
+                                        onCheckedChange = onToggleRequirePinForPrincipal
+                                    )
+                                    SettingsToggleRow(
+                                        title = strings.arrowPinToggleLabel,
+                                        subtitle = "${strings.arrowPinToggleSubtitle} (${formatArrowCombo(settings.arrowPinCode)})",
+                                        checked = settings.useArrowPin,
+                                        onCheckedChange = onToggleUseArrowPin
+                                    )
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     if (!settings.isKidsModeActive) {
@@ -873,6 +893,11 @@ fun SettingsScreen(
                                             text = strings.changePin,
                                             icon = Icons.Rounded.Lock,
                                             onClick = { showChangePinDialog = true }
+                                        )
+                                        GlassPillButton(
+                                            text = strings.setArrowPinButton,
+                                            icon = Icons.Rounded.Lock,
+                                            onClick = { showSetArrowPinDialog = true }
                                         )
                                     }
                                     GlassPillButton(
@@ -1102,6 +1127,20 @@ fun SettingsScreen(
                 showChangeMyProfilePinDialog = false
             },
             onDismiss = { showChangeMyProfilePinDialog = false }
+        )
+    }
+
+    if (showSetArrowPinDialog) {
+        ArrowPinDialog(
+            title = strings.setArrowPinButton,
+            strings = strings,
+            showEnteredArrows = true,
+            onConfirm = { newCombo ->
+                onUpdateArrowPinCode(newCombo)
+                onToggleUseArrowPin(true)
+                showSetArrowPinDialog = false
+            },
+            onDismiss = { showSetArrowPinDialog = false }
         )
     }
 

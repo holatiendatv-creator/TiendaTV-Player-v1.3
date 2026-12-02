@@ -84,6 +84,7 @@ import com.tiendatv.player.player.TiendaPlayerController
 import com.tiendatv.player.ui.components.FrostedCanvasBackground
 import com.tiendatv.player.ui.components.NavTab
 import com.tiendatv.player.ui.components.ProfileAvatarBadge
+import com.tiendatv.player.ui.components.ArrowPinDialog
 import com.tiendatv.player.ui.components.PinEntryDialog
 import com.tiendatv.player.ui.components.ProvideSmoothTvScrolling
 import com.tiendatv.player.ui.components.TiendaNavigationRail
@@ -456,6 +457,10 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         onToggleOpenOnLastChannel = { viewModel.setOpenOnLastChannel(it) },
                                                         onToggleAutoPlayNext = { viewModel.setAutoPlayNextEpisode(it) },
                                                         onSelectSleepTimer = { viewModel.setSleepTimerMinutes(it) },
+                                                        onSelectStillWatchingHours = { viewModel.setStillWatchingHours(it) },
+                                                        onToggleRequirePinForPrincipal = { viewModel.setRequirePinForPrincipal(it) },
+                                                        onToggleUseArrowPin = { viewModel.setUseArrowPin(it) },
+                                                        onUpdateArrowPinCode = { viewModel.setArrowPinCode(it) },
                                                         onSelectResumeBehavior = { viewModel.setResumeBehavior(it) },
                                                         onSelectDefaultSubtitleLang = { viewModel.setDefaultSubtitleLang(it) },
                                                         onSelectSubtitleScale = { viewModel.setSubtitleScale(it) },
@@ -860,13 +865,26 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                     }
 
                     if (state.pendingParentalItem != null || state.pendingViewerProfileSwitch != null || state.pendingSettingsAccess) {
-                        PinEntryDialog(
-                            title = if (state.pendingViewerProfileSwitch != null || state.pendingSettingsAccess) strings.kidsPinRequired else strings.enterPinTitle,
-                            strings = strings,
-                            errorText = if (state.pinError) strings.wrongPin else null,
-                            onConfirm = { viewModel.verifyParentalPin(it) },
-                            onDismiss = { viewModel.dismissParentalPrompt() }
-                        )
+                        val pendingTarget = state.pendingViewerProfileSwitch
+                        val isKidsOwnNumericPin = pendingTarget != null && pendingTarget.id != "principal" && !pendingTarget.pin.isNullOrBlank()
+                        val dialogTitle = if (pendingTarget != null || state.pendingSettingsAccess) strings.kidsPinRequired else strings.enterPinTitle
+                        if (state.settings.useArrowPin && !isKidsOwnNumericPin) {
+                            ArrowPinDialog(
+                                title = dialogTitle,
+                                strings = strings,
+                                errorText = if (state.pinError) strings.wrongPin else null,
+                                onConfirm = { viewModel.verifyParentalPin(it) },
+                                onDismiss = { viewModel.dismissParentalPrompt() }
+                            )
+                        } else {
+                            PinEntryDialog(
+                                title = dialogTitle,
+                                strings = strings,
+                                errorText = if (state.pinError) strings.wrongPin else null,
+                                onConfirm = { viewModel.verifyParentalPin(it) },
+                                onDismiss = { viewModel.dismissParentalPrompt() }
+                            )
+                        }
                     }
                 }
             }

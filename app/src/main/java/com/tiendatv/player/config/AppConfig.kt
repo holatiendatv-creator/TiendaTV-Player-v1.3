@@ -15,12 +15,12 @@ object AppConfig {
     const val STREAM_USER_AGENT = "VLC/3.0.20 LibVLC/3.0.20"
 
     const val VERSION_CHECK_URL =
-        "https://github.com/holatiendatv-creator/TiendaTV-Player-v1.3/releases/download/latest/version.json"
+        "https://github.com/holatiendatv-creator/tiendatv/releases/download/latest/version.json"
     const val SELLER_WHATSAPP_NUMBER = "16047219815"
     const val SELLER_WHATSAPP_DISPLAY = "+1 (604) 721-9815"
     const val SYNC_ENDPOINT_URL = "https://books.tiendatv.net/tiendatv-sync.php"
     const val LATEST_APK_URL =
-        "https://github.com/holatiendatv-creator/TiendaTV-Player-v1.3/releases/download/latest/TiendaTV-latest.apk"
+        "https://github.com/holatiendatv-creator/tiendatv/releases/download/latest/TiendaTV-latest.apk"
 
     /**
      * Optional pre-configured Xtream server URL (e.g., "http://tv.tiendatv.example:8080").

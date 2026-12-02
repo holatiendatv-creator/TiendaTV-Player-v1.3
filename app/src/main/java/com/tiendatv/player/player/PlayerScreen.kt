@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
@@ -105,8 +106,11 @@ import com.tiendatv.player.data.local.CategoryEntity
 import com.tiendatv.player.data.local.EpgProgramEntity
 import com.tiendatv.player.data.local.MediaItemEntity
 import com.tiendatv.player.data.local.UserSettings
+import com.tiendatv.player.ui.components.GlassCard
+import com.tiendatv.player.ui.components.GlassPillButton
 import com.tiendatv.player.ui.components.tvFocusable
 import com.tiendatv.player.ui.i18n.AppStrings
+import com.tiendatv.player.ui.theme.LocalTiendaColors
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -165,12 +169,50 @@ fun PlayerScreen(
         )
     }
 
-    // Sleep timer: cleanly persist progress & exit player after configured minutes
-    LaunchedEffect(settings.sleepTimerMinutes, request.uid) {
-        if (settings.sleepTimerMinutes > 0) {
-            delay(settings.sleepTimerMinutes * 60_000L)
+    // In-player Sleep Timer (controlled from D-pad Down tools drawer: Off / 15m / 30m / 60m / 90m)
+    var sessionSleepMinutes by remember { mutableIntStateOf(0) }
+    var sleepRemainingSec by remember { mutableIntStateOf(0) }
+    LaunchedEffect(sessionSleepMinutes) {
+        if (sessionSleepMinutes > 0) {
+            sleepRemainingSec = sessionSleepMinutes * 60
+            while (sleepRemainingSec > 0) {
+                delay(1_000L)
+                sleepRemainingSec--
+            }
             controller.persistProgressNow()
             onClose()
+        } else {
+            sleepRemainingSec = 0
+        }
+    }
+
+    // "Are you still watching?" idle check (configured in Settings -> Playback: Off / 2h / 3h / 4h / 6h)
+    var lastRemoteActivityMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var showStillWatchingDialog by remember { mutableStateOf(false) }
+    var stillWatchingSeconds by remember { mutableIntStateOf(60) }
+    val stillWatchingKeepFocus = remember { FocusRequester() }
+    LaunchedEffect(settings.stillWatchingHours, lastRemoteActivityMs, showStillWatchingDialog) {
+        if (settings.stillWatchingHours > 0 && !showStillWatchingDialog) {
+            delay(settings.stillWatchingHours * 3_600_000L)
+            stillWatchingSeconds = 60
+            showStillWatchingDialog = true
+        }
+    }
+    LaunchedEffect(showStillWatchingDialog) {
+        if (showStillWatchingDialog) {
+            delay(80L)
+            try {
+                stillWatchingKeepFocus.requestFocus()
+            } catch (_: Exception) {
+            }
+            while (stillWatchingSeconds > 0 && showStillWatchingDialog) {
+                delay(1_000L)
+                stillWatchingSeconds--
+            }
+            if (showStillWatchingDialog && stillWatchingSeconds <= 0) {
+                controller.persistProgressNow()
+                onClose()
+            }
         }
     }
 
@@ -294,6 +336,10 @@ fun PlayerScreen(
     // 2nd Back (or Back on VOD) exits the player.
     BackHandler {
         when {
+            showStillWatchingDialog -> {
+                showStillWatchingDialog = false
+                lastRemoteActivityMs = System.currentTimeMillis()
+            }
             showAudioDialog -> showAudioDialog = false
             showSubtitleDialog -> showSubtitleDialog = false
             showChannelOverlay -> showChannelOverlay = false
@@ -314,7 +360,10 @@ fun PlayerScreen(
             .background(Color.Black)
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown) {
-                    if (showChannelOverlay || showAudioDialog || showSubtitleDialog || state.errorMessage != null || state.isEnded) {
+                    if (!showStillWatchingDialog) {
+                        lastRemoteActivityMs = System.currentTimeMillis()
+                    }
+                    if (showStillWatchingDialog || showChannelOverlay || showAudioDialog || showSubtitleDialog || state.errorMessage != null || state.isEnded) {
                         if (showChannelOverlay) {
                             overlayLastInteractionMs = System.currentTimeMillis()
                         }
@@ -1204,6 +1253,22 @@ fun PlayerScreen(
                                     controller.cycleAspectMode()
                                 }
                             )
+                            val sleepLabel = if (sessionSleepMinutes <= 0) {
+                                "${strings.sleepCounterShort}: ${strings.off}"
+                            } else {
+                                val remMin = ((sleepRemainingSec + 59) / 60).coerceAtLeast(1)
+                                "${strings.sleepCounterShort}: ${remMin}m"
+                            }
+                            PlayerActionPill(
+                                label = sleepLabel,
+                                icon = Icons.Rounded.Timer,
+                                onClick = {
+                                    pokeControls()
+                                    val steps = listOf(0, 15, 30, 60, 90)
+                                    val nextIdx = (steps.indexOf(sessionSleepMinutes) + 1) % steps.size
+                                    sessionSleepMinutes = steps[nextIdx]
+                                }
+                            )
                             if (!request.isLive) {
                                 PlayerActionPill(
                                     label = strings.startOver,
@@ -1308,6 +1373,67 @@ fun PlayerScreen(
                 },
                 onDismiss = { showSubtitleDialog = false }
             )
+        }
+
+        // "Are you still watching?" 60-Second Idle Prompt Overlay
+        if (showStillWatchingDialog) {
+            val c = LocalTiendaColors.current
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xAA05060A)),
+                contentAlignment = Alignment.Center
+            ) {
+                GlassCard(
+                    modifier = Modifier.width(440.dp),
+                    elevated = true
+                ) {
+                    Column(
+                        modifier = Modifier.padding(26.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Timer,
+                            contentDescription = null,
+                            tint = c.accent,
+                            modifier = Modifier.size(34.dp)
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = strings.stillWatchingLabel,
+                            color = c.textPrimary,
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "${strings.stillWatchingStoppingIn} ${stillWatchingSeconds}s...",
+                            color = c.textSecondary,
+                            fontSize = 14.sp
+                        )
+                        Spacer(modifier = Modifier.height(22.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            GlassPillButton(
+                                text = strings.stillWatchingKeepWatching,
+                                primary = true,
+                                modifier = Modifier.focusRequester(stillWatchingKeepFocus),
+                                onClick = {
+                                    showStillWatchingDialog = false
+                                    lastRemoteActivityMs = System.currentTimeMillis()
+                                }
+                            )
+                            GlassPillButton(
+                                text = strings.stillWatchingStop,
+                                onClick = {
+                                    showStillWatchingDialog = false
+                                    controller.persistProgressNow()
+                                    onClose()
+                                }
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
