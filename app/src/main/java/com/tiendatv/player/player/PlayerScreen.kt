@@ -1245,14 +1245,17 @@ fun PlayerScreen(
                                     showSubtitleDialog = true
                                 }
                             )
-                            PlayerActionPill(
-                                label = aspectModeLabel(state.aspectMode, strings),
-                                icon = Icons.Rounded.AspectRatio,
-                                onClick = {
-                                    pokeControls()
-                                    controller.cycleAspectMode()
-                                }
-                            )
+                            if (!request.isLive) {
+                                PlayerActionPill(
+                                    label = strings.startOver,
+                                    icon = Icons.Rounded.RestartAlt,
+                                    onClick = {
+                                        pokeControls()
+                                        controller.seekTo(0L)
+                                        if (!state.isPlaying) controller.togglePlayPause()
+                                    }
+                                )
+                            }
                             val sleepLabel = if (sessionSleepMinutes <= 0) {
                                 "${strings.sleepCounterShort}: ${strings.off}"
                             } else {
@@ -1269,17 +1272,14 @@ fun PlayerScreen(
                                     sessionSleepMinutes = steps[nextIdx]
                                 }
                             )
-                            if (!request.isLive) {
-                                PlayerActionPill(
-                                    label = strings.startOver,
-                                    icon = Icons.Rounded.RestartAlt,
-                                    onClick = {
-                                        pokeControls()
-                                        controller.seekTo(0L)
-                                        if (!state.isPlaying) controller.togglePlayPause()
-                                    }
-                                )
-                            }
+                            PlayerActionPill(
+                                label = aspectModeLabel(state.aspectMode, strings),
+                                icon = Icons.Rounded.AspectRatio,
+                                onClick = {
+                                    pokeControls()
+                                    controller.cycleAspectMode()
+                                }
+                            )
                         }
                     }
                 }

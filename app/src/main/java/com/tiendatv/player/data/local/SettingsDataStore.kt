@@ -249,12 +249,13 @@ class SettingsDataStore(private val context: Context) {
         context.tiendaDataStore.edit { it[Keys.DEFAULT_ASPECT_MODE] = mode.name }
     }
 
-    suspend fun setParentalControl(enabled: Boolean, pin: String) {
+    suspend fun setParentalControl(enabled: Boolean, pin: String, updatedAt: Long = System.currentTimeMillis()) {
         context.tiendaDataStore.edit {
             it[Keys.PARENTAL_ENABLED] = enabled
             if (pin.length == 4) {
                 it[Keys.PARENTAL_PIN] = pin
             }
+            it[Keys.VIEWER_PROFILES_UPDATED_AT] = updatedAt
         }
     }
 
@@ -274,18 +275,27 @@ class SettingsDataStore(private val context: Context) {
         context.tiendaDataStore.edit { it[Keys.STILL_WATCHING_HOURS] = hours.coerceAtLeast(0) }
     }
 
-    suspend fun setRequirePinForPrincipal(enabled: Boolean) {
-        context.tiendaDataStore.edit { it[Keys.REQUIRE_PIN_FOR_PRINCIPAL] = enabled }
+    suspend fun setRequirePinForPrincipal(enabled: Boolean, updatedAt: Long = System.currentTimeMillis()) {
+        context.tiendaDataStore.edit {
+            it[Keys.REQUIRE_PIN_FOR_PRINCIPAL] = enabled
+            it[Keys.VIEWER_PROFILES_UPDATED_AT] = updatedAt
+        }
     }
 
-    suspend fun setUseArrowPin(enabled: Boolean) {
-        context.tiendaDataStore.edit { it[Keys.USE_ARROW_PIN] = enabled }
+    suspend fun setUseArrowPin(enabled: Boolean, updatedAt: Long = System.currentTimeMillis()) {
+        context.tiendaDataStore.edit {
+            it[Keys.USE_ARROW_PIN] = enabled
+            it[Keys.VIEWER_PROFILES_UPDATED_AT] = updatedAt
+        }
     }
 
-    suspend fun setArrowPinCode(code: String) {
+    suspend fun setArrowPinCode(code: String, updatedAt: Long = System.currentTimeMillis()) {
         val clean = code.uppercase().filter { it in "UDLR" }
         if (clean.length == 4) {
-            context.tiendaDataStore.edit { it[Keys.ARROW_PIN_CODE] = clean }
+            context.tiendaDataStore.edit {
+                it[Keys.ARROW_PIN_CODE] = clean
+                it[Keys.VIEWER_PROFILES_UPDATED_AT] = updatedAt
+            }
         }
     }
 

@@ -65,7 +65,12 @@ data class ProfileRosterPayload(
     val code: String = "",
     val updatedAt: Long = System.currentTimeMillis(),
     val askProfileOnLaunch: Boolean = false,
-    val viewerProfiles: List<ViewerProfile> = emptyList()
+    val viewerProfiles: List<ViewerProfile> = emptyList(),
+    val parentalEnabled: Boolean? = null,
+    val parentalPin: String? = null,
+    val requirePinForPrincipal: Boolean? = null,
+    val useArrowPin: Boolean? = null,
+    val arrowPinCode: String? = null
 )
 
 object DeviceSyncClient {
@@ -256,7 +261,12 @@ object DeviceSyncClient {
         baseCode: String,
         viewerProfiles: List<ViewerProfile>,
         askProfileOnLaunch: Boolean,
-        updatedAt: Long = System.currentTimeMillis()
+        updatedAt: Long = System.currentTimeMillis(),
+        parentalEnabled: Boolean? = null,
+        parentalPin: String? = null,
+        requirePinForPrincipal: Boolean? = null,
+        useArrowPin: Boolean? = null,
+        arrowPinCode: String? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val cleanBase = baseCode.trim().uppercase(Locale.ROOT)
@@ -265,7 +275,12 @@ object DeviceSyncClient {
                 code = metaCode,
                 updatedAt = updatedAt,
                 askProfileOnLaunch = askProfileOnLaunch,
-                viewerProfiles = viewerProfiles
+                viewerProfiles = viewerProfiles,
+                parentalEnabled = parentalEnabled,
+                parentalPin = parentalPin,
+                requirePinForPrincipal = requirePinForPrincipal,
+                useArrowPin = useArrowPin,
+                arrowPinCode = arrowPinCode
             )
             val body = gson.toJson(payload).toRequestBody(jsonMediaType)
             val req = Request.Builder()

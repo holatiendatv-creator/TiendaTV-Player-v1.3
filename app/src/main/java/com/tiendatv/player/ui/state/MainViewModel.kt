@@ -956,8 +956,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setSoftwareDecoder(prefer: Boolean) = viewModelScope.launch { settingsStore.setPreferSoftwareDecoder(prefer) }
     fun setDefaultAspectMode(mode: VideoAspectMode) = viewModelScope.launch { settingsStore.setDefaultAspectMode(mode) }
     fun setParentalControl(enabled: Boolean, pin: String) = viewModelScope.launch {
-        settingsStore.setParentalControl(enabled, pin)
+        val ts = System.currentTimeMillis()
+        val s = _state.value.settings
+        val cleanPin = if (pin.length == 4) pin else s.parentalPin
+        settingsStore.setParentalControl(enabled, cleanPin, updatedAt = ts)
         if (!enabled) _state.update { it.copy(parentalUnlockedSession = false) }
+        pushProfileRosterIfLinked(
+            profiles = s.viewerProfiles,
+            askOnLaunch = s.askProfileOnLaunch,
+            updatedAt = ts,
+            parentalEnabledOverride = enabled,
+            parentalPinOverride = cleanPin
+        )
     }
     fun clearHistory() {
         val profile = _state.value.activeProfile ?: return
@@ -998,9 +1008,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAutoPlayNextEpisode(enabled: Boolean) = viewModelScope.launch { settingsStore.setAutoPlayNextEpisode(enabled) }
     fun setSleepTimerMinutes(minutes: Int) = viewModelScope.launch { settingsStore.setSleepTimerMinutes(minutes) }
     fun setStillWatchingHours(hours: Int) = viewModelScope.launch { settingsStore.setStillWatchingHours(hours) }
-    fun setRequirePinForPrincipal(enabled: Boolean) = viewModelScope.launch { settingsStore.setRequirePinForPrincipal(enabled) }
-    fun setUseArrowPin(enabled: Boolean) = viewModelScope.launch { settingsStore.setUseArrowPin(enabled) }
-    fun setArrowPinCode(code: String) = viewModelScope.launch { settingsStore.setArrowPinCode(code) }
+    fun setRequirePinForPrincipal(enabled: Boolean) = viewModelScope.launch {
+        val ts = System.currentTimeMillis()
+        val s = _state.value.settings
+        settingsStore.setRequirePinForPrincipal(enabled, updatedAt = ts)
+        pushProfileRosterIfLinked(
+            profiles = s.viewerProfiles,
+            askOnLaunch = s.askProfileOnLaunch,
+            updatedAt = ts,
+            requirePinForPrincipalOverride = enabled
+        )
+    }
+    fun setUseArrowPin(enabled: Boolean) = viewModelScope.launch {
+        val ts = System.currentTimeMillis()
+        val s = _state.value.settings
+        settingsStore.setUseArrowPin(enabled, updatedAt = ts)
+        pushProfileRosterIfLinked(
+            profiles = s.viewerProfiles,
+            askOnLaunch = s.askProfileOnLaunch,
+            updatedAt = ts,
+            useArrowPinOverride = enabled
+        )
+    }
+    fun setArrowPinCode(code: String) = viewModelScope.launch {
+        val clean = code.uppercase().filter { it in "UDLR" }
+        if (clean.length != 4) return@launch
+        val ts = System.currentTimeMillis()
+        val s = _state.value.settings
+        settingsStore.setArrowPinCode(clean, updatedAt = ts)
+        pushProfileRosterIfLinked(
+            profiles = s.viewerProfiles,
+            askOnLaunch = s.askProfileOnLaunch,
+            updatedAt = ts,
+            arrowPinCodeOverride = clean
+        )
+    }
     fun setResumeBehavior(behavior: ResumeBehavior) = viewModelScope.launch { settingsStore.setResumeBehavior(behavior) }
     fun setDefaultSubtitleLang(lang: String) = viewModelScope.launch { settingsStore.setDefaultSubtitleLang(lang) }
     fun setSubtitleScale(scale: Float) = viewModelScope.launch { settingsStore.setSubtitleScale(scale) }
@@ -1233,17 +1275,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun pushProfileRosterIfLinked(
         profiles: List<ViewerProfile>,
         askOnLaunch: Boolean,
-        updatedAt: Long
+        updatedAt: Long,
+        parentalEnabledOverride: Boolean? = null,
+        parentalPinOverride: String? = null,
+        requirePinForPrincipalOverride: Boolean? = null,
+        useArrowPinOverride: Boolean? = null,
+        arrowPinCodeOverride: String? = null
     ) {
-        val baseCode = _state.value.settings.syncCode.trim().uppercase()
+        val s = _state.value.settings
+        val baseCode = s.syncCode.trim().uppercase()
         if (baseCode.length < 4) return
-        val endpoint = _state.value.settings.syncEndpointUrl
         DeviceSyncClient.pushProfileRoster(
-            endpointUrl = endpoint,
+            endpointUrl = s.syncEndpointUrl,
             baseCode = baseCode,
             viewerProfiles = profiles,
             askProfileOnLaunch = askOnLaunch,
-            updatedAt = updatedAt
+            updatedAt = updatedAt,
+            parentalEnabled = parentalEnabledOverride ?: s.parentalEnabled,
+            parentalPin = parentalPinOverride ?: s.parentalPin,
+            requirePinForPrincipal = requirePinForPrincipalOverride ?: s.requirePinForPrincipal,
+            useArrowPin = useArrowPinOverride ?: s.useArrowPin,
+            arrowPinCode = arrowPinCodeOverride ?: s.arrowPinCode
         )
     }
 
@@ -1259,6 +1311,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val nextActive = if (activeStillExists) s.activeViewerProfileId else "principal"
             settingsStore.saveViewerProfiles(remote.viewerProfiles, nextActive, updatedAt = remote.updatedAt)
             settingsStore.setAskProfileOnLaunch(remote.askProfileOnLaunch, updatedAt = remote.updatedAt)
+            if (remote.parentalEnabled != null || !remote.parentalPin.isNullOrBlank()) {
+                settingsStore.setParentalControl(
+                    enabled = remote.parentalEnabled ?: s.parentalEnabled,
+                    pin = remote.parentalPin ?: s.parentalPin,
+                    updatedAt = remote.updatedAt
+                )
+            }
+            remote.requirePinForPrincipal?.let {
+                settingsStore.setRequirePinForPrincipal(it, updatedAt = remote.updatedAt)
+            }
+            remote.useArrowPin?.let {
+                settingsStore.setUseArrowPin(it, updatedAt = remote.updatedAt)
+            }
+            remote.arrowPinCode?.takeIf { it.length == 4 }?.let {
+                settingsStore.setArrowPinCode(it, updatedAt = remote.updatedAt)
+            }
         }
     }
 
@@ -1397,7 +1465,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 baseCode = baseCode,
                 viewerProfiles = sNow.viewerProfiles,
                 askProfileOnLaunch = sNow.askProfileOnLaunch,
-                updatedAt = sNow.viewerProfilesUpdatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
+                updatedAt = sNow.viewerProfilesUpdatedAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                parentalEnabled = sNow.parentalEnabled,
+                parentalPin = sNow.parentalPin,
+                requirePinForPrincipal = sNow.requirePinForPrincipal,
+                useArrowPin = sNow.useArrowPin,
+                arrowPinCode = sNow.arrowPinCode
             )
             lastCloudPullMs = System.currentTimeMillis()
             _state.update {
