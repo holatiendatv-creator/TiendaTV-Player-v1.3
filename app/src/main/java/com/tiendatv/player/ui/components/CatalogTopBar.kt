@@ -46,7 +46,11 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import android.content.Context
+import android.view.inputmethod.InputMethodManager
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
@@ -151,22 +155,41 @@ fun CatalogTopBar(
 
             // Rounded pill Search Bar with clean focus handback (never drops D-pad focus after searching!)
             var isEditingSearch by remember { mutableStateOf(false) }
+            var editRequestTick by remember { mutableIntStateOf(0) }
             var hadEditFocus by remember { mutableStateOf(false) }
             var returnFocusToPill by remember { mutableStateOf(false) }
             val searchPillFocus = remember { FocusRequester() }
             val searchFieldFocus = remember { FocusRequester() }
             val keyboardController = LocalSoftwareKeyboardController.current
-            LaunchedEffect(isEditingSearch, returnFocusToPill) {
+            val view = LocalView.current
+            fun forceShowKeyboard() {
+                keyboardController?.show()
+                val imm = view.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
+            }
+            LaunchedEffect(isEditingSearch, editRequestTick, returnFocusToPill) {
                 if (isEditingSearch) {
                     hadEditFocus = false
-                    delay(40L)
-                    runCatching { searchFieldFocus.requestFocus() }
-                    keyboardController?.show()
+                    returnFocusToPill = false
+                    repeat(4) {
+                        delay(40L)
+                        if (runCatching { searchFieldFocus.requestFocus() }.isSuccess) {
+                            delay(90L)
+                            forceShowKeyboard()
+                            return@LaunchedEffect
+                        }
+                    }
+                    forceShowKeyboard()
                 } else {
                     keyboardController?.hide()
                     if (returnFocusToPill) {
-                        delay(50L)
-                        runCatching { searchPillFocus.requestFocus() }
+                        repeat(4) {
+                            delay(45L)
+                            if (runCatching { searchPillFocus.requestFocus() }.isSuccess) {
+                                returnFocusToPill = false
+                                return@LaunchedEffect
+                            }
+                        }
                         returnFocusToPill = false
                     }
                 }
@@ -179,7 +202,7 @@ fun CatalogTopBar(
                         .tvFocusable(
                             shape = RoundedCornerShape(16.dp),
                             focusScale = 1.015f,
-                            onClick = { isEditingSearch = true }
+                            onClick = { isEditingSearch = true; editRequestTick++ }
                         )
                         .clip(RoundedCornerShape(16.dp))
                         .background(c.glassSurfaceElevated)
@@ -255,7 +278,10 @@ fun CatalogTopBar(
                                     }
                                 }
                                 .onPreviewKeyEvent { ev ->
-                                    if (ev.type == KeyEventType.KeyDown &&
+                                    if (ev.type == KeyEventType.KeyDown && (ev.key == Key.DirectionCenter || ev.key == Key.Enter)) {
+                                        forceShowKeyboard()
+                                        false
+                                    } else if (ev.type == KeyEventType.KeyDown &&
                                         (ev.key == Key.DirectionDown || ev.key == Key.Back)
                                     ) {
                                         keyboardController?.hide()
@@ -275,8 +301,9 @@ fun CatalogTopBar(
                             shape = RoundedCornerShape(12.dp),
                             onClick = {
                                 onSearchQueryChange("")
-                                returnFocusToPill = true
-                                isEditingSearch = false
+                                returnFocusToPill = false
+                                isEditingSearch = true
+                                editRequestTick++
                             }
                         )
                         .clip(RoundedCornerShape(12.dp))

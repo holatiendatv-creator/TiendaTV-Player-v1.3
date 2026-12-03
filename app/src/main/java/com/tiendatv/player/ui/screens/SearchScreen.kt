@@ -45,7 +45,11 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import android.content.Context
+import android.view.inputmethod.InputMethodManager
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -78,12 +82,26 @@ fun SearchScreen(
     val gridState = rememberLazyGridState()
 
     var isEditingSearch by remember { mutableStateOf(false) }
+    var editRequestTick by remember { mutableIntStateOf(0) }
     var hadEditFocus by remember { mutableStateOf(false) }
     var pendingFocusTarget by remember { mutableStateOf<String?>(null) } // "pill" | "filters"
     val searchPillFocus = remember { FocusRequester() }
     val searchFieldFocus = remember { FocusRequester() }
     val filterAllFocus = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
+    val view = LocalView.current
+
+    fun forceShowKeyboard() {
+        keyboardController?.show()
+        val imm = view.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    fun enterEditMode() {
+        pendingFocusTarget = null
+        isEditingSearch = true
+        editRequestTick++
+    }
 
     fun exitEditMode(target: String = "pill") {
         keyboardController?.hide()
@@ -97,24 +115,25 @@ fun SearchScreen(
         exitEditMode("pill")
     }
 
-    LaunchedEffect(isEditingSearch, pendingFocusTarget) {
+    LaunchedEffect(isEditingSearch, editRequestTick, pendingFocusTarget) {
         if (isEditingSearch) {
             hadEditFocus = false
-            repeat(3) {
-                delay(35L)
+            repeat(4) {
+                delay(40L)
                 if (runCatching { searchFieldFocus.requestFocus() }.isSuccess) {
-                    keyboardController?.show()
+                    delay(90L)
+                    forceShowKeyboard()
                     return@LaunchedEffect
                 }
             }
-            keyboardController?.show()
+            forceShowKeyboard()
         } else {
             keyboardController?.hide()
             val target = pendingFocusTarget
             if (target != null) {
                 val requester = if (target == "filters") filterAllFocus else searchPillFocus
-                repeat(4) {
-                    delay(40L)
+                repeat(5) {
+                    delay(45L)
                     if (runCatching { requester.requestFocus() }.isSuccess) {
                         pendingFocusTarget = null
                         return@LaunchedEffect
@@ -174,7 +193,7 @@ fun SearchScreen(
                         .tvFocusable(
                             shape = RoundedCornerShape(16.dp),
                             focusScale = 1.01f,
-                            onClick = { isEditingSearch = true }
+                            onClick = { enterEditMode() }
                         )
                         .clip(RoundedCornerShape(16.dp))
                         .background(c.glassSurfaceElevated)
@@ -251,6 +270,10 @@ fun SearchScreen(
                                 .onPreviewKeyEvent { ev ->
                                     if (ev.type == KeyEventType.KeyDown) {
                                         when (ev.key) {
+                                            Key.DirectionCenter, Key.Enter -> {
+                                                forceShowKeyboard()
+                                                false
+                                            }
                                             Key.DirectionDown -> {
                                                 exitEditMode("filters")
                                                 true
@@ -276,7 +299,7 @@ fun SearchScreen(
                             shape = RoundedCornerShape(12.dp),
                             onClick = {
                                 onQueryChange("")
-                                exitEditMode("pill")
+                                enterEditMode()
                             }
                         )
                         .clip(RoundedCornerShape(12.dp))

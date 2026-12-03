@@ -340,7 +340,7 @@ val StringsEs = AppStrings(
     nextEpisode = "Siguiente episodio",
 
     searchTitle = "Buscar en todo el catálogo",
-    searchMinChars = "Escribe al menos 2 letras para buscar en canales, películas y series.",
+    searchMinChars = "Escribe al menos 2 letras para buscar películas, series, actores o canales.",
     searchNoResults = "No se encontraron resultados.",
     filterAll = "Todo",
 
@@ -588,7 +588,7 @@ val StringsEn = AppStrings(
     nextEpisode = "Next Episode",
 
     searchTitle = "Search Entire Catalog",
-    searchMinChars = "Type at least 2 characters to search channels, movies, and series.",
+    searchMinChars = "Type at least 2 characters to search movies, series, actors, or channels.",
     searchNoResults = "No matching results found.",
     filterAll = "All",
 
@@ -826,7 +826,7 @@ val StringsPt = StringsEs.copy(
     prevEpisode = "Episódio anterior",
     nextEpisode = "Próximo episódio",
     searchTitle = "Buscar em todo o catálogo",
-    searchMinChars = "Digite pelo menos 2 letras para buscar.",
+    searchMinChars = "Digite pelo menos 2 letras para buscar filmes, séries, atores ou canais.",
     searchNoResults = "Nenhum resultado encontrado.",
     filterAll = "Tudo",
     settingsTitle = "Ajustes",

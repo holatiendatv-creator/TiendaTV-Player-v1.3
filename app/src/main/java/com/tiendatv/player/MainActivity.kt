@@ -19,6 +19,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusRequester
@@ -131,6 +132,9 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
 
     TiendaTvTheme(darkCinemaMode = state.settings.darkCinemaMode, themeId = state.settings.themeId) {
         ProvideSmoothTvScrolling {
+            val moviesScrollMemory = remember { mutableStateMapOf<String, Triple<String?, Int, Int>>() }
+            val seriesScrollMemory = remember { mutableStateMapOf<String, Triple<String?, Int, Int>>() }
+            val liveScrollMemory = remember { mutableStateMapOf<String, Triple<String?, Int, Int>>() }
             val activePlayback = state.activePlayback
             if (activePlayback != null) {
                 val liveList = state.liveSlice.items
@@ -359,7 +363,9 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         onExitApp = { activity?.finish() }
                                                     )
 
-                                                    NavTab.LIVE -> LiveTvScreen(
+                                                    NavTab.LIVE -> {
+                                                        val liveSaved = liveScrollMemory[state.liveSlice.selectedCategoryId]
+                                                        LiveTvScreen(
                                                         categories = state.liveSlice.categories,
                                                         selectedCategoryId = state.liveSlice.selectedCategoryId,
                                                         searchQuery = state.liveSlice.searchQuery,
@@ -380,48 +386,72 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         onPlayChannel = { viewModel.openMedia(it) },
                                                         onToggleFavorite = { viewModel.toggleFavorite(it) },
                                                         onRefreshEpg = { viewModel.refreshEpg() },
-                                                        onRemoveFromHistory = { viewModel.removeMediaFromHistory(it) }
+                                                        onRemoveFromHistory = { viewModel.removeMediaFromHistory(it) },
+                                                        initialScrollIndex = liveSaved?.second ?: 0,
+                                                        initialScrollOffset = liveSaved?.third ?: 0,
+                                                        onSaveScrollFocus = { catId, uid, idx, off ->
+                                                            liveScrollMemory[catId] = Triple(uid, idx, off)
+                                                        }
                                                     )
+                                                    }
 
-                                                    NavTab.MOVIES -> CatalogGridScreen(
-                                                        categories = state.moviesSlice.categories,
-                                                        selectedCategoryId = state.moviesSlice.selectedCategoryId,
-                                                        searchQuery = state.moviesSlice.searchQuery,
-                                                        totalCount = state.moviesSlice.totalCount,
-                                                        sortMode = state.moviesSlice.sortMode,
-                                                        items = state.moviesSlice.items,
-                                                        hasMore = state.moviesSlice.hasMore,
-                                                        favoriteUids = state.favoriteUids,
-                                                        strings = strings,
-                                                        onSelectCategory = { viewModel.updateSliceCategory(MediaType.MOVIE, it) },
-                                                        onSearchQueryChange = { viewModel.updateSliceQuery(MediaType.MOVIE, it) },
-                                                        onCycleSort = { viewModel.cycleSliceSort(MediaType.MOVIE) },
-                                                        onLoadMore = { viewModel.loadMoreSlice(MediaType.MOVIE) },
-                                                        onOpenItem = { viewModel.openMedia(it) },
-                                                        onToggleFavorite = { viewModel.toggleFavorite(it) },
-                                                        watchProgressByMediaUid = watchProgressMap,
-                                                        onRemoveFromHistory = { viewModel.removeMediaFromHistory(it) }
-                                                    )
+                                                    NavTab.MOVIES -> {
+                                                        val movieSaved = moviesScrollMemory[state.moviesSlice.selectedCategoryId]
+                                                        CatalogGridScreen(
+                                                            categories = state.moviesSlice.categories,
+                                                            selectedCategoryId = state.moviesSlice.selectedCategoryId,
+                                                            searchQuery = state.moviesSlice.searchQuery,
+                                                            totalCount = state.moviesSlice.totalCount,
+                                                            sortMode = state.moviesSlice.sortMode,
+                                                            items = state.moviesSlice.items,
+                                                            hasMore = state.moviesSlice.hasMore,
+                                                            favoriteUids = state.favoriteUids,
+                                                            strings = strings,
+                                                            onSelectCategory = { viewModel.updateSliceCategory(MediaType.MOVIE, it) },
+                                                            onSearchQueryChange = { viewModel.updateSliceQuery(MediaType.MOVIE, it) },
+                                                            onCycleSort = { viewModel.cycleSliceSort(MediaType.MOVIE) },
+                                                            onLoadMore = { viewModel.loadMoreSlice(MediaType.MOVIE) },
+                                                            onOpenItem = { viewModel.openMedia(it) },
+                                                            onToggleFavorite = { viewModel.toggleFavorite(it) },
+                                                            watchProgressByMediaUid = watchProgressMap,
+                                                            onRemoveFromHistory = { viewModel.removeMediaFromHistory(it) },
+                                                            initialFocusedUid = movieSaved?.first,
+                                                            initialScrollIndex = movieSaved?.second ?: 0,
+                                                            initialScrollOffset = movieSaved?.third ?: 0,
+                                                            onSaveScrollFocus = { catId, uid, idx, off ->
+                                                                moviesScrollMemory[catId] = Triple(uid, idx, off)
+                                                            }
+                                                        )
+                                                    }
 
-                                                    NavTab.SERIES -> CatalogGridScreen(
-                                                        categories = state.seriesSlice.categories,
-                                                        selectedCategoryId = state.seriesSlice.selectedCategoryId,
-                                                        searchQuery = state.seriesSlice.searchQuery,
-                                                        totalCount = state.seriesSlice.totalCount,
-                                                        sortMode = state.seriesSlice.sortMode,
-                                                        items = state.seriesSlice.items,
-                                                        hasMore = state.seriesSlice.hasMore,
-                                                        favoriteUids = state.favoriteUids,
-                                                        strings = strings,
-                                                        onSelectCategory = { viewModel.updateSliceCategory(MediaType.SERIES, it) },
-                                                        onSearchQueryChange = { viewModel.updateSliceQuery(MediaType.SERIES, it) },
-                                                        onCycleSort = { viewModel.cycleSliceSort(MediaType.SERIES) },
-                                                        onLoadMore = { viewModel.loadMoreSlice(MediaType.SERIES) },
-                                                        onOpenItem = { viewModel.openMedia(it) },
-                                                        onToggleFavorite = { viewModel.toggleFavorite(it) },
-                                                        watchProgressByMediaUid = watchProgressMap,
-                                                        onRemoveFromHistory = { viewModel.removeMediaFromHistory(it) }
-                                                    )
+                                                    NavTab.SERIES -> {
+                                                        val seriesSaved = seriesScrollMemory[state.seriesSlice.selectedCategoryId]
+                                                        CatalogGridScreen(
+                                                            categories = state.seriesSlice.categories,
+                                                            selectedCategoryId = state.seriesSlice.selectedCategoryId,
+                                                            searchQuery = state.seriesSlice.searchQuery,
+                                                            totalCount = state.seriesSlice.totalCount,
+                                                            sortMode = state.seriesSlice.sortMode,
+                                                            items = state.seriesSlice.items,
+                                                            hasMore = state.seriesSlice.hasMore,
+                                                            favoriteUids = state.favoriteUids,
+                                                            strings = strings,
+                                                            onSelectCategory = { viewModel.updateSliceCategory(MediaType.SERIES, it) },
+                                                            onSearchQueryChange = { viewModel.updateSliceQuery(MediaType.SERIES, it) },
+                                                            onCycleSort = { viewModel.cycleSliceSort(MediaType.SERIES) },
+                                                            onLoadMore = { viewModel.loadMoreSlice(MediaType.SERIES) },
+                                                            onOpenItem = { viewModel.openMedia(it) },
+                                                            onToggleFavorite = { viewModel.toggleFavorite(it) },
+                                                            watchProgressByMediaUid = watchProgressMap,
+                                                            onRemoveFromHistory = { viewModel.removeMediaFromHistory(it) },
+                                                            initialFocusedUid = seriesSaved?.first,
+                                                            initialScrollIndex = seriesSaved?.second ?: 0,
+                                                            initialScrollOffset = seriesSaved?.third ?: 0,
+                                                            onSaveScrollFocus = { catId, uid, idx, off ->
+                                                                seriesScrollMemory[catId] = Triple(uid, idx, off)
+                                                            }
+                                                        )
+                                                    }
 
                                                     NavTab.SEARCH -> SearchScreen(
                                                         query = state.globalSearchQuery,

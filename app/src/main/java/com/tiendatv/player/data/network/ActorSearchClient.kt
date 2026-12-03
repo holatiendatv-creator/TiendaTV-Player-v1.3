@@ -1,0 +1,150 @@
+package com.tiendatv.player.data.network
+
+import android.net.Uri
+import com.google.gson.JsonParser
+import com.tiendatv.player.config.AppConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withContext
+import okhttp3.Request
+import java.util.concurrent.ConcurrentHashMap
+
+data class ActorTitleMatches(
+    val movieTitles: List<String> = emptyList(),
+    val seriesTitles: List<String> = emptyList(),
+    val fetchedAtMs: Long = 0L
+)
+
+/**
+ * Looks up movies & TV shows starring a given actor/actress using zero-key public APIs:
+ * - Apple iTunes Search API (US + MX storefronts, attribute=actorTerm) for English & Spanish titles
+ * - TVMaze People & Cast Credits API for TV shows / series
+ * Results are cached in memory for 30 minutes and fail silently if offline.
+ */
+object ActorSearchClient {
+    private const val CACHE_TTL_MS = 30L * 60L * 1000L
+    private const val MAX_CACHE_ENTRIES = 60
+    private val SEASON_SUFFIX_REGEX = Regex("[,:\\-]?\\s*(season|temporada|series|part)\\s*\\d+.*$", RegexOption.IGNORE_CASE)
+
+    private val cache = ConcurrentHashMap<String, ActorTitleMatches>()
+
+    private fun fetchItunesByActor(query: String, media: String, entity: String, country: String, limit: Int): List<String> = runCatching {
+        val encoded = Uri.encode(query)
+        val url = "https://itunes.apple.com/search?term=$encoded&media=$media&entity=$entity&attribute=actorTerm&country=$country&limit=$limit"
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", AppConfig.USER_AGENT)
+            .get()
+            .build()
+        NetworkModule.apiClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@runCatching emptyList()
+            val body = resp.body?.string().orEmpty()
+            if (body.isBlank()) return@runCatching emptyList()
+            val root = JsonParser.parseString(body).asJsonObject
+            val results = root.getAsJsonArray("results") ?: return@runCatching emptyList()
+            val out = ArrayList<String>(results.size())
+            for (el in results) {
+                val obj = el.asJsonObject
+                val rawTitle = if (media == "movie") {
+                    obj.get("trackName")?.asString
+                } else {
+                    obj.get("artistName")?.asString?.takeIf { it.isNotBlank() }
+                        ?: obj.get("collectionName")?.asString
+                } ?: continue
+                val clean = SEASON_SUFFIX_REGEX.replace(rawTitle, "").trim()
+                if (clean.length >= 2) out.add(clean)
+            }
+            out
+        }
+    }.getOrDefault(emptyList())
+
+    private fun fetchTvMazeShowsByActor(query: String): List<String> = runCatching {
+        val encoded = Uri.encode(query)
+        val peopleReq = Request.Builder()
+            .url("https://api.tvmaze.com/search/people?q=$encoded")
+            .header("User-Agent", AppConfig.USER_AGENT)
+            .get()
+            .build()
+        val personId: Int = NetworkModule.apiClient.newCall(peopleReq).execute().use { resp ->
+            if (!resp.isSuccessful) return@runCatching emptyList()
+            val body = resp.body?.string().orEmpty()
+            if (body.isBlank()) return@runCatching emptyList()
+            val arr = JsonParser.parseString(body).asJsonArray
+            if (arr.size() == 0) return@runCatching emptyList()
+            val normQuery = TrendingClient.normalizeTitle(query)
+            val best = arr.firstOrNull { el ->
+                val person = el.asJsonObject.getAsJsonObject("person")
+                val name = person?.get("name")?.asString.orEmpty()
+                val normName = TrendingClient.normalizeTitle(name)
+                normName.contains(normQuery) || normQuery.contains(normName)
+            } ?: arr[0]
+            best.asJsonObject.getAsJsonObject("person")?.get("id")?.asInt ?: return@runCatching emptyList()
+        }
+
+        val creditsReq = Request.Builder()
+            .url("https://api.tvmaze.com/people/$personId/castcredits?embed=show")
+            .header("User-Agent", AppConfig.USER_AGENT)
+            .get()
+            .build()
+        NetworkModule.apiClient.newCall(creditsReq).execute().use { resp ->
+            if (!resp.isSuccessful) return@runCatching emptyList()
+            val body = resp.body?.string().orEmpty()
+            if (body.isBlank()) return@runCatching emptyList()
+            val arr = JsonParser.parseString(body).asJsonArray
+            val out = ArrayList<String>(arr.size())
+            for (el in arr) {
+                val showName = el.asJsonObject
+                    .getAsJsonObject("_embedded")
+                    ?.getAsJsonObject("show")
+                    ?.get("name")?.asString
+                    ?.trim()
+                if (!showName.isNullOrBlank() && showName.length >= 2) {
+                    out.add(showName)
+                }
+            }
+            out
+        }
+    }.getOrDefault(emptyList())
+
+    private fun dedupeTitles(lists: List<List<String>>, maxItems: Int): List<String> {
+        val out = ArrayList<String>(maxItems)
+        val seen = HashSet<String>()
+        for (list in lists) {
+            for (raw in list) {
+                if (out.size >= maxItems) return out
+                val norm = TrendingClient.normalizeTitle(raw)
+                if (norm.length >= 3 && seen.add(norm)) {
+                    out.add(raw)
+                }
+            }
+        }
+        return out
+    }
+
+    suspend fun findTitlesByActor(query: String): ActorTitleMatches = withContext(Dispatchers.IO) {
+        val clean = query.trim()
+        if (clean.length < 3) return@withContext ActorTitleMatches()
+        val key = clean.lowercase()
+        val now = System.currentTimeMillis()
+        cache[key]?.let { hit ->
+            if ((now - hit.fetchedAtMs) < CACHE_TTL_MS) return@withContext hit
+        }
+
+        val usMoviesJob = async { fetchItunesByActor(clean, "movie", "movie", "us", 30) }
+        val mxMoviesJob = async { fetchItunesByActor(clean, "movie", "movie", "mx", 25) }
+        val usTvJob = async { fetchItunesByActor(clean, "tvShow", "tvSeason", "us", 20) }
+        val tvMazeJob = async { fetchTvMazeShowsByActor(clean) }
+
+        val movieTitles = dedupeTitles(listOf(usMoviesJob.await(), mxMoviesJob.await()), maxItems = 35)
+        val seriesTitles = dedupeTitles(listOf(tvMazeJob.await(), usTvJob.await()), maxItems = 30)
+
+        val result = ActorTitleMatches(
+            movieTitles = movieTitles,
+            seriesTitles = seriesTitles,
+            fetchedAtMs = now
+        )
+        if (cache.size >= MAX_CACHE_ENTRIES) cache.clear()
+        cache[key] = result
+        result
+    }
+}

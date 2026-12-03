@@ -62,7 +62,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import android.content.Context
+import android.view.inputmethod.InputMethodManager
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -112,12 +116,19 @@ fun CatalogGridScreen(
     onOpenItem: (MediaItemEntity) -> Unit,
     onToggleFavorite: (MediaItemEntity) -> Unit,
     watchProgressByMediaUid: Map<String, Float> = emptyMap(),
-    onRemoveFromHistory: (MediaItemEntity) -> Unit = {}
+    onRemoveFromHistory: (MediaItemEntity) -> Unit = {},
+    initialFocusedUid: String? = null,
+    initialScrollIndex: Int = 0,
+    initialScrollOffset: Int = 0,
+    onSaveScrollFocus: (categoryId: String, focusedUid: String?, index: Int, offset: Int) -> Unit = { _, _, _, _ -> }
 ) {
     val c = LocalTiendaColors.current
     val useCategorySidebar = LocalConfiguration.current.screenWidthDp >= 640
-    var pendingFocusedItem by remember(selectedCategoryId) { mutableStateOf<MediaItemEntity?>(null) }
-    var settledFocusedItem by remember(selectedCategoryId) { mutableStateOf<MediaItemEntity?>(null) }
+    val restoredHero = remember(selectedCategoryId, initialFocusedUid, items) {
+        if (initialFocusedUid != null) items.firstOrNull { it.uid == initialFocusedUid } else null
+    }
+    var pendingFocusedItem by remember(selectedCategoryId) { mutableStateOf<MediaItemEntity?>(restoredHero) }
+    var settledFocusedItem by remember(selectedCategoryId) { mutableStateOf<MediaItemEntity?>(restoredHero) }
     LaunchedEffect(pendingFocusedItem) {
         if (pendingFocusedItem != null) {
             delay(220L)
@@ -354,22 +365,41 @@ fun CatalogGridScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         var isEditingSearch by remember { mutableStateOf(false) }
+                        var editRequestTick by remember { mutableIntStateOf(0) }
                         var hadEditFocus by remember { mutableStateOf(false) }
                         var returnFocusToPill by remember { mutableStateOf(false) }
                         val searchPillFocus = remember { FocusRequester() }
                         val searchFieldFocus = remember { FocusRequester() }
                         val keyboardController = LocalSoftwareKeyboardController.current
-                        LaunchedEffect(isEditingSearch, returnFocusToPill) {
+                        val view = LocalView.current
+                        fun forceShowKeyboard() {
+                            keyboardController?.show()
+                            val imm = view.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                            imm?.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
+                        }
+                        LaunchedEffect(isEditingSearch, editRequestTick, returnFocusToPill) {
                             if (isEditingSearch) {
                                 hadEditFocus = false
-                                delay(40L)
-                                runCatching { searchFieldFocus.requestFocus() }
-                                keyboardController?.show()
+                                returnFocusToPill = false
+                                repeat(4) {
+                                    delay(40L)
+                                    if (runCatching { searchFieldFocus.requestFocus() }.isSuccess) {
+                                        delay(90L)
+                                        forceShowKeyboard()
+                                        return@LaunchedEffect
+                                    }
+                                }
+                                forceShowKeyboard()
                             } else {
                                 keyboardController?.hide()
                                 if (returnFocusToPill) {
-                                    delay(50L)
-                                    runCatching { searchPillFocus.requestFocus() }
+                                    repeat(4) {
+                                        delay(45L)
+                                        if (runCatching { searchPillFocus.requestFocus() }.isSuccess) {
+                                            returnFocusToPill = false
+                                            return@LaunchedEffect
+                                        }
+                                    }
                                     returnFocusToPill = false
                                 }
                             }
@@ -382,7 +412,7 @@ fun CatalogGridScreen(
                                     .tvFocusable(
                                         shape = RoundedCornerShape(12.dp),
                                         focusScale = 1.02f,
-                                        onClick = { isEditingSearch = true }
+                                        onClick = { isEditingSearch = true; editRequestTick++ }
                                     )
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(Color(0xB3000000))
@@ -458,7 +488,10 @@ fun CatalogGridScreen(
                                                 }
                                             }
                                             .onPreviewKeyEvent { ev ->
-                                                if (ev.type == KeyEventType.KeyDown &&
+                                                if (ev.type == KeyEventType.KeyDown && (ev.key == Key.DirectionCenter || ev.key == Key.Enter)) {
+                                                    forceShowKeyboard()
+                                                    false
+                                                } else if (ev.type == KeyEventType.KeyDown &&
                                                     (ev.key == Key.DirectionDown || ev.key == Key.Back)
                                                 ) {
                                                     keyboardController?.hide()
@@ -479,8 +512,9 @@ fun CatalogGridScreen(
                                         shape = RoundedCornerShape(10.dp),
                                         onClick = {
                                             onSearchQueryChange("")
-                                            returnFocusToPill = true
-                                            isEditingSearch = false
+                                            returnFocusToPill = false
+                                            isEditingSearch = true
+                                            editRequestTick++
                                         }
                                     )
                                     .clip(RoundedCornerShape(10.dp))
@@ -544,16 +578,47 @@ fun CatalogGridScreen(
                 )
             }
 
-            // Bottom Dense Poster Grid (smooth scrolling + race-free focus memory when returning from Categories)
-            val gridState = rememberLazyGridState()
-            var lastFocusedMediaUid by remember(selectedCategoryId) { mutableStateOf<String?>(null) }
+            // Bottom Dense Poster Grid (preserves exact row & poster focus across Player/SeriesDetail returns)
+            val gridState = rememberLazyGridState(
+                initialFirstVisibleItemIndex = initialScrollIndex,
+                initialFirstVisibleItemScrollOffset = initialScrollOffset
+            )
+            var lastFocusedMediaUid by remember(selectedCategoryId) { mutableStateOf(initialFocusedUid) }
             val lastFocusedPosterFocus = remember { FocusRequester() }
             var composedPosterUid by remember(selectedCategoryId) { mutableStateOf<String?>(null) }
             var historyActionItem by remember { mutableStateOf<MediaItemEntity?>(null) }
             var historyDialogOpenedAtMs by remember { mutableStateOf(0L) }
+            var prevCategoryId by remember { mutableStateOf(selectedCategoryId) }
 
             LaunchedEffect(selectedCategoryId) {
-                gridState.scrollToItem(0)
+                if (prevCategoryId != selectedCategoryId) {
+                    prevCategoryId = selectedCategoryId
+                    gridState.scrollToItem(0)
+                }
+            }
+            LaunchedEffect(Unit) {
+                val restoreUid = initialFocusedUid
+                if (restoreUid != null) {
+                    val targetIdx = items.indexOfFirst { it.uid == restoreUid }
+                    if (targetIdx >= 0) {
+                        val isVisible = gridState.layoutInfo.visibleItemsInfo.any { it.index == targetIdx }
+                        if (!isVisible) {
+                            gridState.scrollToItem((targetIdx - 4).coerceAtLeast(0))
+                        }
+                        delay(80L)
+                        runCatching { lastFocusedPosterFocus.requestFocus() }
+                    }
+                }
+            }
+            DisposableEffect(selectedCategoryId) {
+                onDispose {
+                    onSaveScrollFocus(
+                        selectedCategoryId,
+                        lastFocusedMediaUid,
+                        gridState.firstVisibleItemIndex,
+                        gridState.firstVisibleItemScrollOffset
+                    )
+                }
             }
             LaunchedEffect(gridState, hasMore, items.size) {
                 snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
@@ -603,8 +668,23 @@ fun CatalogGridScreen(
                         onFocused = {
                             lastFocusedMediaUid = media.uid
                             pendingFocusedItem = media
+                            onSaveScrollFocus(
+                                selectedCategoryId,
+                                media.uid,
+                                gridState.firstVisibleItemIndex,
+                                gridState.firstVisibleItemScrollOffset
+                            )
                         },
-                        onClick = { onOpenItem(media) },
+                        onClick = {
+                            lastFocusedMediaUid = media.uid
+                            onSaveScrollFocus(
+                                selectedCategoryId,
+                                media.uid,
+                                gridState.firstVisibleItemIndex,
+                                gridState.firstVisibleItemScrollOffset
+                            )
+                            onOpenItem(media)
+                        },
                         onToggleFavorite = {
                             if (selectedCategoryId == CatalogRepository.CAT_HISTORY) {
                                 historyDialogOpenedAtMs = System.currentTimeMillis()

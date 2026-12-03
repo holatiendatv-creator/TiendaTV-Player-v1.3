@@ -19,6 +19,7 @@ import com.tiendatv.player.data.local.WatchHistoryEntity
 import com.tiendatv.player.data.network.SeriesDetails
 import com.tiendatv.player.data.network.DeviceSyncClient
 import com.tiendatv.player.data.network.SyncPayload
+import com.tiendatv.player.data.network.ActorSearchClient
 import com.tiendatv.player.data.network.TrendingClient
 import com.tiendatv.player.data.network.NetworkDiagResult
 import com.tiendatv.player.data.network.SeriesEpisode
@@ -664,11 +665,45 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         searchDebounceJob?.cancel()
         searchDebounceJob = viewModelScope.launch {
             delay(220L)
-            val rawResults = repo.searchGlobal(profile.id, typeFilter, query, includeAdultContent())
-            val results = rawResults.filterNot { item ->
+            val includeAdult = includeAdultContent()
+            val rawResults = repo.searchGlobal(profile.id, typeFilter, query, includeAdult)
+            val titleResults = rawResults.filterNot { item ->
                 item.categoryId in hiddenCategoryIdsFor(profile.id, item.type)
             }
-            _state.update { it.copy(globalSearchResults = results) }
+            _state.update { it.copy(globalSearchResults = titleResults) }
+
+            // Enrich with actor/actress filmography matches (Movies & Series) without blocking title results
+            val trimmed = query.trim()
+            if (trimmed.length >= 3 && typeFilter != MediaType.LIVE) {
+                delay(220L)
+                val actorTitles = ActorSearchClient.findTitlesByActor(trimmed)
+                val extra = ArrayList<MediaItemEntity>()
+                if ((typeFilter.isBlank() || typeFilter == MediaType.MOVIE) && actorTitles.movieTitles.isNotEmpty()) {
+                    extra += repo.getTrendingCatalogMatches(
+                        profileId = profile.id,
+                        type = MediaType.MOVIE,
+                        trendingTitles = actorTitles.movieTitles,
+                        includeAdult = includeAdult,
+                        hiddenCategoryIds = hiddenCategoryIdsFor(profile.id, MediaType.MOVIE),
+                        limit = 24
+                    )
+                }
+                if ((typeFilter.isBlank() || typeFilter == MediaType.SERIES) && actorTitles.seriesTitles.isNotEmpty()) {
+                    extra += repo.getTrendingCatalogMatches(
+                        profileId = profile.id,
+                        type = MediaType.SERIES,
+                        trendingTitles = actorTitles.seriesTitles,
+                        includeAdult = includeAdult,
+                        hiddenCategoryIds = hiddenCategoryIdsFor(profile.id, MediaType.SERIES),
+                        limit = 20
+                    )
+                }
+                if (extra.isNotEmpty()) {
+                    val seen = titleResults.mapTo(HashSet()) { it.uid }
+                    val merged = titleResults + extra.filter { seen.add(it.uid) }
+                    _state.update { it.copy(globalSearchResults = merged) }
+                }
+            }
         }
     }
 

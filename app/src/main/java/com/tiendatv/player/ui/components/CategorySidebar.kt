@@ -29,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,10 +70,32 @@ fun CategorySidebar(
     showRecommended: Boolean = false
 ) {
     val c = LocalTiendaColors.current
-    val listState = rememberLazyListState()
+    val normalizedSelectedKey = selectedCategoryId.ifBlank { "" }
+    val selectedListIndex = remember(normalizedSelectedKey, categories, showRecommended) {
+        val recOffset = if (showRecommended) 1 else 0
+        when (normalizedSelectedKey) {
+            "" -> 0
+            CatalogRepository.CAT_FAVORITES -> 1
+            CatalogRepository.CAT_HISTORY -> 2
+            CatalogRepository.CAT_RECOMMENDED -> if (showRecommended) 3 else 0
+            CatalogRepository.CAT_RECENTLY_ADDED -> 3 + recOffset
+            else -> {
+                val idx = categories.indexOfFirst { it.categoryId == normalizedSelectedKey }
+                if (idx >= 0) 4 + recOffset + idx else 0
+            }
+        }
+    }
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = (selectedListIndex - 2).coerceAtLeast(0)
+    )
     val selectedCatFocus = remember { FocusRequester() }
     var composedSelectedKey by remember { mutableStateOf<String?>(null) }
-    val normalizedSelectedKey = selectedCategoryId.ifBlank { "" }
+    LaunchedEffect(selectedListIndex) {
+        val visible = listState.layoutInfo.visibleItemsInfo
+        if (selectedListIndex >= 0 && visible.none { it.index == selectedListIndex }) {
+            listState.scrollToItem((selectedListIndex - 2).coerceAtLeast(0))
+        }
+    }
 
     Column(
         modifier = modifier

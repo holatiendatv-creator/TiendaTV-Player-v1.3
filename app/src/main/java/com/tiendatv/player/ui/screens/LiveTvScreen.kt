@@ -114,7 +114,10 @@ fun LiveTvScreen(
     onPlayChannel: (MediaItemEntity) -> Unit,
     onToggleFavorite: (MediaItemEntity) -> Unit,
     onRefreshEpg: () -> Unit,
-    onRemoveFromHistory: (MediaItemEntity) -> Unit = {}
+    onRemoveFromHistory: (MediaItemEntity) -> Unit = {},
+    initialScrollIndex: Int = 0,
+    initialScrollOffset: Int = 0,
+    onSaveScrollFocus: (categoryId: String, focusedUid: String?, index: Int, offset: Int) -> Unit = { _, _, _, _ -> }
 ) {
     val c = LocalTiendaColors.current
     val context = LocalContext.current
@@ -209,10 +212,27 @@ fun LiveTvScreen(
                 modifier = Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Left: Smooth, zero-glitch channel list
-                val listState = rememberLazyListState()
+                // Left: Smooth, zero-glitch channel list (preserves exact row & focus across player returns)
+                val listState = rememberLazyListState(
+                    initialFirstVisibleItemIndex = initialScrollIndex,
+                    initialFirstVisibleItemScrollOffset = initialScrollOffset
+                )
+                var prevCategoryId by remember { mutableStateOf(selectedCategoryId) }
                 LaunchedEffect(selectedCategoryId) {
-                    listState.scrollToItem(0)
+                    if (prevCategoryId != selectedCategoryId) {
+                        prevCategoryId = selectedCategoryId
+                        listState.scrollToItem(0)
+                    }
+                }
+                DisposableEffect(selectedCategoryId) {
+                    onDispose {
+                        onSaveScrollFocus(
+                            selectedCategoryId,
+                            target?.uid,
+                            listState.firstVisibleItemIndex,
+                            listState.firstVisibleItemScrollOffset
+                        )
+                    }
                 }
                 LaunchedEffect(listState, hasMore, channels.size) {
                     snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
@@ -225,6 +245,19 @@ fun LiveTvScreen(
 
                 val lastFocusedChannelFocus = remember { FocusRequester() }
                 var composedChannelUid by remember(selectedCategoryId) { mutableStateOf<String?>(null) }
+                LaunchedEffect(Unit) {
+                    val restoreUid = focusedChannel?.uid
+                    if (restoreUid != null) {
+                        val idx = channels.indexOfFirst { it.uid == restoreUid }
+                        if (idx >= 0) {
+                            if (listState.layoutInfo.visibleItemsInfo.none { it.index == idx }) {
+                                listState.scrollToItem((idx - 2).coerceAtLeast(0))
+                            }
+                            delay(80L)
+                            runCatching { lastFocusedChannelFocus.requestFocus() }
+                        }
+                    }
+                }
 
                 LazyColumn(
                     state = listState,
