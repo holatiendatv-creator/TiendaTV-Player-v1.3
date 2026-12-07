@@ -5,10 +5,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
@@ -67,8 +68,10 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import android.content.Context
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.runtime.mutableIntStateOf
@@ -204,38 +207,36 @@ fun CatalogGridScreen(
             )
         }
 
-        Row(modifier = Modifier.fillMaxSize()) {
+        val screenWidthDp = LocalConfiguration.current.screenWidthDp
+        val density = LocalDensity.current
         var sidebarRestoreTick by remember { mutableIntStateOf(0) }
         var pendingEnterGrid by remember { mutableStateOf(false) }
+        val sidebarProgress by animateFloatAsState(
+            targetValue = if (useCategorySidebar && !sidebarsCollapsed) 1f else 0f,
+            animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing),
+            label = "catalogSidebarSlide"
+        )
+        val totalSidebarShiftPx = with(density) { 284.dp.toPx() }
+        val fixedColumns = when {
+            screenWidthDp >= 900 -> 7
+            screenWidthDp >= 640 -> 5
+            else -> 3
+        }
 
         BackHandler(enabled = useCategorySidebar && sidebarsCollapsed) {
             onSetSidebarsCollapsed(false)
             sidebarRestoreTick++
         }
 
-        AnimatedVisibility(
-            visible = useCategorySidebar && !sidebarsCollapsed,
-            enter = fadeIn(tween(200)) + expandHorizontally(tween(250, easing = FastOutSlowInEasing)),
-            exit = fadeOut(tween(150)) + shrinkHorizontally(tween(230, easing = FastOutSlowInEasing))
-        ) {
-            CategorySidebar(
-                categories = categories,
-                selectedCategoryId = selectedCategoryId,
-                strings = strings,
-                onSelectCategory = { catId ->
-                    onSelectCategory(catId)
-                    pendingEnterGrid = true
-                },
-                favoritesLabel = strings.myList,
-                showRecommended = true,
-                focusRestoreTick = sidebarRestoreTick
-            )
-        }
-
+        Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
+                .fillMaxSize()
+                .graphicsLayer {
+                    if (useCategorySidebar) {
+                        translationX = totalSidebarShiftPx * sidebarProgress
+                    }
+                }
         ) {
             if (!useCategorySidebar) {
                 CatalogTopBar(
@@ -575,7 +576,7 @@ fun CatalogGridScreen(
 
             LazyVerticalGrid(
                 state = gridState,
-                columns = GridCells.Adaptive(minSize = 116.dp),
+                columns = GridCells.Fixed(fixedColumns),
                 contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -749,6 +750,28 @@ fun CatalogGridScreen(
                     }
                 }
             }
+        }
+
+        AnimatedVisibility(
+            visible = useCategorySidebar && !sidebarsCollapsed,
+            enter = slideInHorizontally(tween(380, easing = FastOutSlowInEasing)) { -it } + fadeIn(tween(280)),
+            exit = slideOutHorizontally(tween(380, easing = FastOutSlowInEasing)) { -it } + fadeOut(tween(240)),
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = 56.dp)
+        ) {
+            CategorySidebar(
+                categories = categories,
+                selectedCategoryId = selectedCategoryId,
+                strings = strings,
+                onSelectCategory = { catId ->
+                    onSelectCategory(catId)
+                    pendingEnterGrid = true
+                },
+                favoritesLabel = strings.myList,
+                showRecommended = true,
+                focusRestoreTick = sidebarRestoreTick
+            )
         }
     }
     }

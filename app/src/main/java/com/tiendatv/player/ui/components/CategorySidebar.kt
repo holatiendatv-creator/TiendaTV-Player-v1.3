@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -105,12 +106,17 @@ fun CategorySidebar(
         }
     }
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxHeight()
             .width(228.dp)
-            .background(if (c.isDark) Color.Transparent else c.glassRail)
-            .padding(top = 18.dp, bottom = 12.dp, start = 6.dp, end = 8.dp),
+            .background(if (c.isDark) Color(0xE6090C15) else c.glassRail)
+    ) {
+    Column(
+        modifier = Modifier
+            .fillMaxHeight()
+            .fillMaxWidth()
+            .padding(top = 20.dp, bottom = 14.dp, start = 10.dp, end = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
@@ -253,6 +259,14 @@ fun CategorySidebar(
                 )
             }
         }
+    }
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .width(1.dp)
+                .background(if (c.isDark) Color(0x1AFFFFFF) else c.glassBorder)
+        )
     }
 }
 

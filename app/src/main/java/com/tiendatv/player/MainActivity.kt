@@ -40,8 +40,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.scaleIn
@@ -333,15 +333,14 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                         primaryFocusRequester = homeFocusRequester
                                     )
                                 } else {
+                                    val isOverlayCatalogMode = (state.selectedTab == NavTab.MOVIES || state.selectedTab == NavTab.SERIES) &&
+                                        state.activeSeries == null
+                                    Box(modifier = Modifier.fillMaxSize()) {
                                     Row(
                                 modifier = Modifier.fillMaxSize(),
                                 horizontalArrangement = Arrangement.spacedBy(0.dp)
                             ) {
-                                AnimatedVisibility(
-                                    visible = !collapseCatalogSidebars || state.activeSeries != null,
-                                    enter = fadeIn(tween(200)) + expandHorizontally(tween(250, easing = FastOutSlowInEasing)),
-                                    exit = fadeOut(tween(150)) + shrinkHorizontally(tween(230, easing = FastOutSlowInEasing))
-                                ) {
+                                if (!isOverlayCatalogMode) {
                                     TiendaNavigationRail(
                                         selectedTab = state.selectedTab,
                                         strings = strings,
@@ -583,6 +582,31 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                     }
                                 }
                                 }
+                                    if (isOverlayCatalogMode) {
+                                        AnimatedVisibility(
+                                            visible = !collapseCatalogSidebars,
+                                            enter = slideInHorizontally(tween(380, easing = FastOutSlowInEasing)) { -it } + fadeIn(tween(280)),
+                                            exit = slideOutHorizontally(tween(380, easing = FastOutSlowInEasing)) { -it } + fadeOut(tween(240)),
+                                            modifier = Modifier.align(Alignment.CenterStart)
+                                        ) {
+                                            TiendaNavigationRail(
+                                                selectedTab = state.selectedTab,
+                                                strings = strings,
+                                                onSelectTab = { tab ->
+                                                    collapseCatalogSidebars = false
+                                                    if (tab == NavTab.SETTINGS && state.selectedTab == NavTab.SETTINGS) {
+                                                        settingsResetTick++
+                                                    } else {
+                                                        viewModel.selectTab(tab)
+                                                    }
+                                                },
+                                                floatingOverlay = true,
+                                                railFocusRequester = railFocusRequester,
+                                                onFocusStateChanged = { isRailFocused = it }
+                                            )
+                                        }
+                                    }
+                                    }
                             }
                         }
                     }
