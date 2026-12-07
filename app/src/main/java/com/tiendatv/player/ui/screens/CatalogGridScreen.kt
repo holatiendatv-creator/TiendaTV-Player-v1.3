@@ -218,8 +218,16 @@ fun CatalogGridScreen(
             animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing),
             label = "catalogSidebarSlide"
         )
+        val railExtraProgress by animateFloatAsState(
+            targetValue = if (useCategorySidebar && !sidebarsCollapsed && railExpanded) 1f else 0f,
+            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+            label = "catalogRailLockstepShift"
+        )
+        val railExtraPx = with(density) { 88.dp.toPx() }
         val totalSidebarShiftPx = with(density) { 284.dp.toPx() }
-        val activeShiftPx = if (useCategorySidebar) totalSidebarShiftPx * sidebarProgress else 0f
+        val activeShiftPx = if (useCategorySidebar) {
+            (totalSidebarShiftPx * sidebarProgress) + (railExtraPx * railExtraProgress)
+        } else 0f
         val fixedColumns = when {
             screenWidthDp >= 900 -> 7
             screenWidthDp >= 640 -> 5
@@ -774,6 +782,9 @@ fun CatalogGridScreen(
             modifier = Modifier
                 .align(Alignment.CenterStart)
                 .padding(start = 56.dp)
+                .graphicsLayer {
+                    translationX = railExtraPx * railExtraProgress
+                }
         ) {
             CategorySidebar(
                 categories = categories,
