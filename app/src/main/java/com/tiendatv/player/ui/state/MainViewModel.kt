@@ -1480,7 +1480,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             rawUid.substringBefore("::") + "::"
         } else ""
         val core = if (vpPrefix.isNotEmpty()) rawUid.substringAfter("::") else rawUid
-        val remappedCore = core.replaceFirst(Regex("^\d+_(?=(LIVE|MOVIE|SERIES)_)"), "${profileId}_")
+        val remappedCore = core.replaceFirst(Regex("""^\d+_(?=(LIVE|MOVIE|SERIES)_)"""), "${profileId}_")
         return vpPrefix + remappedCore
     }
 
