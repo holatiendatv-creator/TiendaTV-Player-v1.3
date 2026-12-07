@@ -11,6 +11,7 @@ import com.tiendatv.player.data.local.EpgProgramEntity
 import com.tiendatv.player.data.local.MediaItemEntity
 import com.tiendatv.player.data.local.MediaType
 import com.tiendatv.player.data.local.ProfileEntity
+import com.tiendatv.player.data.local.ProfileType
 import com.tiendatv.player.data.local.CatalogSyncFrequency
 import com.tiendatv.player.data.local.ResumeBehavior
 import com.tiendatv.player.data.local.UserSettings
