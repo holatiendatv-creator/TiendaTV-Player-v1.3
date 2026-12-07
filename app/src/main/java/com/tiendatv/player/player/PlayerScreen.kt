@@ -1650,11 +1650,25 @@ private fun TrackPickerOverlay(
         }
     }
 
+    BackHandler(enabled = true) {
+        onDismiss()
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xB3000000))
-            .clickable(onClick = onDismiss),
+            .focusProperties { canFocus = false }
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown &&
+                    (ev.key == Key.DirectionLeft || ev.key == Key.Escape || ev.key == Key.Back)
+                ) {
+                    onDismiss()
+                    true
+                } else {
+                    false
+                }
+            },
         contentAlignment = Alignment.Center
     ) {
         Column(

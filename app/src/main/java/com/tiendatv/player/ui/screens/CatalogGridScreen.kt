@@ -550,10 +550,8 @@ fun CatalogGridScreen(
             var guardInitialPosterFocus by remember { mutableStateOf(useCategorySidebar && !sidebarsCollapsed) }
             LaunchedEffect(Unit) {
                 if (useCategorySidebar && !sidebarsCollapsed) {
-                    // Arriving from Home / tab switch: keep sidebars open (focus stays on Rail if requested, else Categories)
-                    if (!startFocusOnRail) {
-                        sidebarRestoreTick++
-                    }
+                    // Keep D-pad focus on Sidebar #1 (Navigation Rail) when switching Home/Movies/Series;
+                    // Sidebar #2 only highlights the active category until the user deliberately presses Right.
                     delay(280L)
                     guardInitialPosterFocus = false
                 } else {

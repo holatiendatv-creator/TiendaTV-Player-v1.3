@@ -237,6 +237,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                         val railFocusRequester = remember { FocusRequester() }
                         val homeFocusRequester = remember { FocusRequester() }
                         val settingsEntryFocus = remember { FocusRequester() }
+                        val searchEntryFocus = remember { FocusRequester() }
                         var isRailFocused by remember { mutableStateOf(false) }
                         var settingsResetTick by remember { mutableStateOf(0) }
                         var collapseCatalogSidebars by remember { mutableStateOf(false) }
@@ -366,9 +367,11 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                         floatingOverlay = false,
                                         railFocusRequester = railFocusRequester,
                                         onFocusStateChanged = { isRailFocused = it },
-                                        onExitRight = if (state.selectedTab == NavTab.SETTINGS) {
-                                            { runCatching { settingsEntryFocus.requestFocus() } }
-                                        } else null
+                                        onExitRight = when (state.selectedTab) {
+                                            NavTab.SETTINGS -> { { runCatching { settingsEntryFocus.requestFocus() } } }
+                                            NavTab.SEARCH -> { { runCatching { searchEntryFocus.requestFocus() } } }
+                                            else -> null
+                                        }
                                     )
                                 }
 
@@ -536,7 +539,8 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                             viewModel.updateGlobalSearch(state.globalSearchQuery, it)
                                                         },
                                                         onOpenItem = { viewModel.openMedia(it) },
-                                                        onToggleFavorite = { viewModel.toggleFavorite(it) }
+                                                        onToggleFavorite = { viewModel.toggleFavorite(it) },
+                                                        entryFocusRequester = searchEntryFocus
                                                     )
 
                                                     NavTab.SETTINGS -> SettingsScreen(
@@ -594,7 +598,8 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         onUpdateViewerProfile = { id, age, pin -> viewModel.updateViewerProfileByPrincipal(id, age, pin) },
                                                         onPreviewExpirationReminder = { viewModel.previewExpirationReminder() },
                                                         resetToMainTick = settingsResetTick,
-                                                        entryFocusRequester = settingsEntryFocus
+                                                        entryFocusRequester = settingsEntryFocus,
+                                                        onExitLeft = { runCatching { railFocusRequester.requestFocus() } }
                                                     )
                                                 }
                                         }

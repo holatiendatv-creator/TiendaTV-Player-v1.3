@@ -216,7 +216,8 @@ fun SettingsScreen(
     onUpdateViewerProfile: (targetId: String, childAge: Int?, pin: String?) -> Unit = { _, _, _ -> },
     onPreviewExpirationReminder: () -> Unit = {},
     resetToMainTick: Int = 0,
-    entryFocusRequester: FocusRequester? = null
+    entryFocusRequester: FocusRequester? = null,
+    onExitLeft: (() -> Unit)? = null
 ) {
     val c = LocalTiendaColors.current
     val context = LocalContext.current
@@ -523,7 +524,15 @@ fun SettingsScreen(
                         SettingsChevronRow(
                             icon = Icons.Rounded.Group,
                             title = strings.manageProfiles,
-                            modifier = Modifier.focusRequester(profilesRowFocus).then(if (entryFocusRequester != null) Modifier.focusRequester(entryFocusRequester) else Modifier),
+                            modifier = Modifier
+                                .focusRequester(profilesRowFocus)
+                                .then(if (entryFocusRequester != null) Modifier.focusRequester(entryFocusRequester) else Modifier)
+                                .onPreviewKeyEvent { ev ->
+                                    if (onExitLeft != null && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
+                                        onExitLeft()
+                                        true
+                                    } else false
+                                },
                             onClick = { subScreen = SettingsSubScreen.PROFILES }
                         )
                     }
@@ -554,6 +563,14 @@ fun SettingsScreen(
                                 primary = selectedCategoryTab == tab,
                                 horizontalPadding = 16.dp,
                                 verticalPadding = 10.dp,
+                                modifier = if (tab == SettingsCategoryTab.TOOLS && onExitLeft != null) {
+                                    Modifier.onPreviewKeyEvent { ev ->
+                                        if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
+                                            onExitLeft()
+                                            true
+                                        } else false
+                                    }
+                                } else Modifier,
                                 onClick = { selectedCategoryTab = tab }
                             )
                         }

@@ -76,7 +76,8 @@ fun SearchScreen(
     onQueryChange: (String) -> Unit,
     onSelectTypeFilter: (String) -> Unit,
     onOpenItem: (MediaItemEntity) -> Unit,
-    onToggleFavorite: (MediaItemEntity) -> Unit
+    onToggleFavorite: (MediaItemEntity) -> Unit,
+    entryFocusRequester: FocusRequester? = null
 ) {
     val c = LocalTiendaColors.current
     val gridState = rememberLazyGridState()
@@ -189,6 +190,7 @@ fun SearchScreen(
                     modifier = Modifier
                         .weight(1f)
                         .focusRequester(searchPillFocus)
+                        .then(if (entryFocusRequester != null) Modifier.focusRequester(entryFocusRequester) else Modifier)
                         .focusProperties { down = filterAllFocus }
                         .tvFocusable(
                             shape = RoundedCornerShape(16.dp),
