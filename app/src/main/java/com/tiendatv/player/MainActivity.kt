@@ -239,7 +239,10 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                         var isRailFocused by remember { mutableStateOf(false) }
                         var settingsResetTick by remember { mutableStateOf(0) }
                         var collapseCatalogSidebars by remember { mutableStateOf(false) }
-                        LaunchedEffect(state.selectedTab, state.activeSeries, state.activeMovie) {
+                        LaunchedEffect(state.selectedTab, state.activeSeries, state.activeMovie, collapseCatalogSidebars) {
+                            if (collapseCatalogSidebars || state.activeMovie != null) {
+                                isRailFocused = false
+                            }
                             if (state.selectedTab != NavTab.MOVIES && state.selectedTab != NavTab.SERIES) {
                                 collapseCatalogSidebars = false
                             }

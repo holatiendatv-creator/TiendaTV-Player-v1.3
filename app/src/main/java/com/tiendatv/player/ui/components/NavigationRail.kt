@@ -2,6 +2,7 @@ package com.tiendatv.player.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,10 +87,13 @@ fun TiendaNavigationRail(
     val c = LocalTiendaColors.current
     var isRailFocused by remember { mutableStateOf(false) }
 
+    DisposableEffect(Unit) {
+        onDispose { onFocusStateChanged?.invoke(false) }
+    }
     val isExpanded = isRailFocused || selectedTab == NavTab.SETTINGS || selectedTab == NavTab.SEARCH
     val railWidth by animateDpAsState(
         targetValue = if (isExpanded) 144.dp else 56.dp,
-        animationSpec = tween(durationMillis = 130),
+        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
         label = "railWidth"
     )
 

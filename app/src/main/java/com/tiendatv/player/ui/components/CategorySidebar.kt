@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -117,22 +119,31 @@ fun CategorySidebar(
         modifier = Modifier
             .fillMaxHeight()
             .fillMaxWidth()
-            .padding(top = 20.dp, bottom = 14.dp, start = 10.dp, end = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(top = 16.dp, bottom = 14.dp, start = 10.dp, end = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(
-            text = strings.categoriesHeader.uppercase(),
-            color = c.textSecondary,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.2.sp,
-            maxLines = 1,
-            modifier = Modifier.padding(horizontal = 8.dp)
-        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(36.dp)
+                .padding(horizontal = 8.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Text(
+                text = strings.categoriesHeader.uppercase(),
+                color = c.textSecondary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.2.sp,
+                maxLines = 1
+            )
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
 
         LazyColumn(
             state = listState,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(bottom = 20.dp),
             modifier = Modifier
                 .fillMaxHeight()
@@ -314,7 +325,7 @@ private fun CategorySidebarRow(
             .clip(shape)
             .background(bgColor)
             .border(1.dp, if (c.isDark) borderColor else c.glassBorder, shape)
-            .padding(horizontal = 11.dp, vertical = 9.dp),
+            .padding(horizontal = 11.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp)
     ) {
