@@ -154,145 +154,42 @@ fun CatalogTopBar(
             }
 
             // Rounded pill Search Bar with clean focus handback (never drops D-pad focus after searching!)
-            var isEditingSearch by remember { mutableStateOf(false) }
-            var editRequestTick by remember { mutableIntStateOf(0) }
-            var hadEditFocus by remember { mutableStateOf(false) }
-            var returnFocusToPill by remember { mutableStateOf(false) }
+            var showSearchDialog by remember { mutableStateOf(false) }
             val searchPillFocus = remember { FocusRequester() }
-            val searchFieldFocus = remember { FocusRequester() }
-            val keyboardController = LocalSoftwareKeyboardController.current
-            val view = LocalView.current
-            fun forceShowKeyboard() {
-                keyboardController?.show()
-                val imm = view.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-                imm?.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
-            }
-            LaunchedEffect(isEditingSearch, editRequestTick, returnFocusToPill) {
-                if (isEditingSearch) {
-                    hadEditFocus = false
-                    returnFocusToPill = false
-                    repeat(4) {
-                        delay(40L)
-                        if (runCatching { searchFieldFocus.requestFocus() }.isSuccess) {
-                            delay(90L)
-                            forceShowKeyboard()
-                            return@LaunchedEffect
-                        }
-                    }
-                    forceShowKeyboard()
-                } else {
-                    keyboardController?.hide()
-                    if (returnFocusToPill) {
-                        repeat(4) {
-                            delay(45L)
-                            if (runCatching { searchPillFocus.requestFocus() }.isSuccess) {
-                                returnFocusToPill = false
-                                return@LaunchedEffect
-                            }
-                        }
-                        returnFocusToPill = false
-                    }
-                }
-            }
-            if (!isEditingSearch) {
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .focusRequester(searchPillFocus)
-                        .tvFocusable(
-                            shape = RoundedCornerShape(16.dp),
-                            focusScale = 1.015f,
-                            onClick = { isEditingSearch = true; editRequestTick++ }
-                        )
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(c.glassSurfaceElevated)
-                        .border(1.dp, c.glassBorder, RoundedCornerShape(16.dp))
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = c.textSecondary,
-                        modifier = Modifier.size(18.dp)
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .focusRequester(searchPillFocus)
+                    .tvFocusable(
+                        shape = RoundedCornerShape(16.dp),
+                        focusScale = 1.015f,
+                        onClick = { showSearchDialog = true }
                     )
-                    Text(
-                        text = searchQuery.ifEmpty { searchHint },
-                        color = if (searchQuery.isEmpty()) c.textSecondary else c.textPrimary,
-                        fontSize = 14.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(c.glassSurfaceElevated)
+                    .border(
+                        1.dp,
+                        if (searchQuery.isNotEmpty()) c.accent else c.glassBorder,
+                        RoundedCornerShape(16.dp)
                     )
-                }
-            } else {
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(c.glassSurfaceElevated)
-                        .border(2.dp, c.accent, RoundedCornerShape(16.dp))
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = c.accent,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Box(modifier = Modifier.weight(1f)) {
-                        if (searchQuery.isEmpty()) {
-                            Text(
-                                text = searchHint,
-                                color = c.textSecondary,
-                                fontSize = 14.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        BasicTextField(
-                            value = searchQuery,
-                            onValueChange = onSearchQueryChange,
-                            singleLine = true,
-                            textStyle = TextStyle(color = c.textPrimary, fontSize = 14.sp),
-                            cursorBrush = SolidColor(c.accent),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(
-                                onSearch = {
-                                    keyboardController?.hide()
-                                    returnFocusToPill = true
-                                    isEditingSearch = false
-                                }
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusRequester(searchFieldFocus)
-                                .onFocusChanged { state ->
-                                    if (state.isFocused) {
-                                        hadEditFocus = true
-                                    } else if (hadEditFocus) {
-                                        isEditingSearch = false
-                                    }
-                                }
-                                .onPreviewKeyEvent { ev ->
-                                    if (ev.type == KeyEventType.KeyDown && (ev.key == Key.DirectionCenter || ev.key == Key.Enter)) {
-                                        forceShowKeyboard()
-                                        false
-                                    } else if (ev.type == KeyEventType.KeyDown &&
-                                        (ev.key == Key.DirectionDown || ev.key == Key.Back)
-                                    ) {
-                                        keyboardController?.hide()
-                                        returnFocusToPill = true
-                                        isEditingSearch = false
-                                        true
-                                    } else false
-                                }
-                        )
-                    }
-                }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = if (searchQuery.isNotEmpty()) c.accent else c.textSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = searchQuery.ifEmpty { searchHint },
+                    color = if (searchQuery.isEmpty()) c.textSecondary else c.textPrimary,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
             }
             if (searchQuery.isNotEmpty()) {
                 Box(
@@ -301,9 +198,7 @@ fun CatalogTopBar(
                             shape = RoundedCornerShape(12.dp),
                             onClick = {
                                 onSearchQueryChange("")
-                                returnFocusToPill = false
-                                isEditingSearch = true
-                                editRequestTick++
+                                runCatching { searchPillFocus.requestFocus() }
                             }
                         )
                         .clip(RoundedCornerShape(12.dp))
@@ -318,6 +213,18 @@ fun CatalogTopBar(
                         modifier = Modifier.size(18.dp)
                     )
                 }
+            }
+            if (showSearchDialog) {
+                TvSearchInputDialog(
+                    initialQuery = searchQuery,
+                    placeholder = searchHint,
+                    strings = strings,
+                    onQueryChange = onSearchQueryChange,
+                    onDismiss = {
+                        showSearchDialog = false
+                        runCatching { searchPillFocus.requestFocus() }
+                    }
+                )
             }
 
             // Clean numeric item count

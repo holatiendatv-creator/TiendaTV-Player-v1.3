@@ -81,6 +81,16 @@ object DeviceSyncClient {
     fun generateRandomCode(): String =
         (1..6).map { CODE_CHARS[Random.nextInt(CODE_CHARS.length)] }.joinToString("")
 
+    fun deriveAutoSyncCodeForUsername(username: String): String {
+        val clean = username.trim().lowercase(Locale.ROOT)
+        if (clean.isBlank()) return ""
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("tiendatv_autosync_v1:$clean".toByteArray(Charsets.UTF_8))
+        return (0 until 7).map { i ->
+            CODE_CHARS[(digest[i].toInt() and 0xFF) % CODE_CHARS.length]
+        }.joinToString("")
+    }
+
     fun planNameForConnections(maxConn: Int): String = when {
         maxConn >= 3 -> "Home ($maxConn)"
         maxConn == 2 -> "Familiar (2)"
@@ -162,11 +172,10 @@ object DeviceSyncClient {
 
     suspend fun runNetworkDiagnostics(activeProfile: ProfileEntity?): NetworkDiagResult = withContext(Dispatchers.IO) {
         val internetJob = async { pingUrl("https://www.google.com/generate_204") }
-        val tiendaJob = async { pingUrl(AppConfig.DEFAULT_SERVER_URL.ifBlank { "http://tiendalatinatv.com" }) }
+        val tiendaJob = async { pingUrl(AppConfig.MAC_API_URL) }
         val playlistJob = async {
             val target = activeProfile?.serverUrl?.takeIf { it.isNotBlank() }
-                ?: AppConfig.DEFAULT_SERVER_URL.ifBlank { "http://tiendalatinatv.com" }
-            pingUrl(target)
+            if (target != null) pingUrl(target) else (false to 0L)
         }
         val accountJob = async {
             if (activeProfile != null) fetchAccountDetails(activeProfile) else null

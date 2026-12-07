@@ -95,6 +95,7 @@ import com.tiendatv.player.ui.screens.CatalogGridScreen
 import com.tiendatv.player.ui.screens.HomeScreen
 import com.tiendatv.player.ui.screens.LiveTvScreen
 import com.tiendatv.player.ui.screens.LoginScreen
+import com.tiendatv.player.ui.screens.MacActivationScreen
 import com.tiendatv.player.ui.screens.SearchScreen
 import com.tiendatv.player.ui.screens.SeriesDetailScreen
 import com.tiendatv.player.ui.screens.SettingsScreen
@@ -186,12 +187,27 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                     val activity = LocalContext.current as? Activity
                     var showExitDialog by remember { mutableStateOf(false) }
                     var activeWhatsAppQr by remember { mutableStateOf<Pair<String, String>?>(null) }
-                    val showLogin = !state.isInitializing && (state.activeProfile == null || state.showAddProfileModal)
+                    val isMacBlocked = state.macStatus == "paused" || state.macStatus == "expired"
+                    val showMacScreen = !state.isInitializing &&
+                        (state.activeProfile == null || isMacBlocked) &&
+                        !state.showManualLoginFallback &&
+                        !state.showAddProfileModal
+                    val showLogin = !state.isInitializing && (state.showAddProfileModal || state.showManualLoginFallback)
                     if (state.isInitializing) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .background(Color.Black)
+                        )
+                    } else if (showMacScreen) {
+                        MacActivationScreen(
+                            macId = state.deviceMacId,
+                            macStatus = state.macStatus,
+                            isBusy = state.macBusy,
+                            statusMessage = state.macMessage,
+                            strings = strings,
+                            onCheckNow = { viewModel.checkMacActivation(silent = false) },
+                            onSecretManualLogin = { viewModel.openManualLoginFallback(true) }
                         )
                     } else if (showLogin) {
                         LoginScreen(
@@ -201,14 +217,17 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                             strings = strings,
                             onAddXtream = { name, url, user, pass ->
                                 viewModel.addXtreamProfile(name, url, user, pass)
+                                viewModel.openManualLoginFallback(false)
                             },
                             onAddM3u = { name, m3uUrl, epgUrl ->
                                 viewModel.addM3uProfile(name, m3uUrl, epgUrl)
+                                viewModel.openManualLoginFallback(false)
                             },
                             onSelectProfile = { viewModel.switchProfile(it) },
-                            onCancel = if (state.activeProfile != null) {
-                                { viewModel.openAddProfileModal(false) }
-                            } else null
+                            onCancel = {
+                                viewModel.openAddProfileModal(false)
+                                viewModel.openManualLoginFallback(false)
+                            }
                         )
                     } else {
                         val railFocusRequester = remember { FocusRequester() }

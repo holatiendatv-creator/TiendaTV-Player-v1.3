@@ -20,6 +20,7 @@ import com.tiendatv.player.data.network.SeriesDetails
 import com.tiendatv.player.data.network.DeviceSyncClient
 import com.tiendatv.player.data.network.SyncPayload
 import com.tiendatv.player.data.network.ActorSearchClient
+import com.tiendatv.player.data.network.MacActivationClient
 import com.tiendatv.player.data.network.TrendingClient
 import com.tiendatv.player.data.network.NetworkDiagResult
 import com.tiendatv.player.data.network.SeriesEpisode
@@ -63,6 +64,11 @@ data class MainUiState(
     val activeProfile: ProfileEntity? = null,
     val selectedTab: NavTab = NavTab.HOME,
     val showAddProfileModal: Boolean = false,
+    val deviceMacId: String = "",
+    val macStatus: String = "pending",
+    val macBusy: Boolean = false,
+    val macMessage: String? = null,
+    val showManualLoginFallback: Boolean = false,
     val loginBusy: Boolean = false,
     val loginError: String? = null,
     val syncProgress: SyncProgress = SyncProgress(),
@@ -141,8 +147,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var cloudSyncPullJob: Job? = null
     private var lastCloudPullMs: Long = 0L
     private var lastAutoProgressPushMs: Long = 0L
+    private val pendingRemovedHistoryUids = java.util.Collections.synchronizedSet(HashSet<String>())
+    private val pendingRemovedFavoriteUids = java.util.Collections.synchronizedSet(HashSet<String>())
 
     init {
+        val myMac = MacActivationClient.getDeviceMacId(application)
+        _state.update { it.copy(deviceMacId = myMac) }
+        viewModelScope.launch {
+            delay(900L)
+            checkMacActivation(silent = true)
+        }
         var checkedStartupPrompt = false
         viewModelScope.launch {
             settingsStore.settingsFlow.collectLatest { settings ->
@@ -199,6 +213,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update { it.copy(isInitializing = false, activeProfile = profile) }
                 profileObserversJob?.cancel()
                 if (profile != null) {
+                    if (profile.username.isNotBlank() && _state.value.settings.syncCode.isBlank()) {
+                        val autoCode = DeviceSyncClient.deriveAutoSyncCodeForUsername(profile.username)
+                        if (autoCode.length >= 4) {
+                            settingsStore.setSyncCode(autoCode)
+                        }
+                    }
                     attachProfileObservers(profile)
                     refreshAllSections(profile)
                     pullCloudSyncIfLinked(force = true)
@@ -226,8 +246,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun effectiveUserProfileId(playlistProfileId: Long): Long =
         _state.value.settings.effectiveUserDataProfileId(playlistProfileId)
 
+    private fun resolvedBaseSyncCode(explicit: String = _state.value.settings.syncCode): String {
+        val clean = explicit.trim().uppercase()
+        if (clean.length >= 4) return clean
+        val user = _state.value.activeProfile?.username.orEmpty()
+        return DeviceSyncClient.deriveAutoSyncCodeForUsername(user)
+    }
+
     private fun effectiveSyncCode(baseCode: String = _state.value.settings.syncCode): String {
-        val clean = baseCode.trim().uppercase()
+        val clean = resolvedBaseSyncCode(baseCode)
         if (clean.length < 4) return ""
         val slot = _state.value.settings.activeViewerProfile.slotIndex
         return if (slot <= 0) clean else "${clean}P$slot"
@@ -445,6 +472,85 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 val targetCat = if (histCount > 0) CatalogRepository.CAT_HISTORY else ""
                 updateSliceCategory(mediaType, targetCat)
+            }
+        }
+    }
+
+    fun openManualLoginFallback(show: Boolean) {
+        _state.update { it.copy(showManualLoginFallback = show, loginError = null) }
+    }
+
+    fun checkMacActivation(silent: Boolean = false) {
+        val mac = _state.value.deviceMacId.ifBlank { MacActivationClient.getDeviceMacId(app) }
+        val existing = _state.value.activeProfile
+        if (!silent) {
+            _state.update { it.copy(macBusy = true, macMessage = null) }
+        }
+        viewModelScope.launch {
+            val res = MacActivationClient.checkActivation(
+                macId = mac,
+                existingUsername = existing?.username.orEmpty(),
+                existingPassword = existing?.password.orEmpty(),
+                existingLabel = existing?.name.orEmpty()
+            )
+            res.onSuccess { resp ->
+                when (resp.status) {
+                    "active" -> {
+                        val cur = _state.value.activeProfile
+                        val needsApply = cur == null ||
+                            (resp.serverUrl.isNotBlank() && !cur.serverUrl.equals(resp.serverUrl, ignoreCase = true)) ||
+                            (resp.username.isNotBlank() && cur.username != resp.username) ||
+                            (resp.password.isNotBlank() && cur.password != resp.password)
+                        _state.update {
+                            it.copy(
+                                macStatus = "active",
+                                macBusy = false,
+                                macMessage = null,
+                                showManualLoginFallback = false
+                            )
+                        }
+                        if (needsApply && resp.serverUrl.isNotBlank() && resp.username.isNotBlank() && resp.password.isNotBlank()) {
+                            val label = resp.client.ifBlank { "TiendaTV" }
+                            addXtreamProfile(label, resp.serverUrl, resp.username, resp.password)
+                        }
+                    }
+                    "paused" -> {
+                        _state.update {
+                            it.copy(
+                                macStatus = "paused",
+                                macBusy = false,
+                                activePlayback = null,
+                                macMessage = "Pantalla pausada por el administrador."
+                            )
+                        }
+                    }
+                    "expired" -> {
+                        _state.update {
+                            it.copy(
+                                macStatus = "expired",
+                                macBusy = false,
+                                activePlayback = null,
+                                macMessage = "Suscripción vencida (${resp.expiresAt})."
+                            )
+                        }
+                    }
+                    else -> {
+                        _state.update {
+                            it.copy(
+                                macStatus = "pending",
+                                macBusy = false,
+                                macMessage = if (!silent) "Aún pendiente de activación en el panel." else it.macMessage
+                            )
+                        }
+                    }
+                }
+            }.onFailure { err ->
+                _state.update {
+                    it.copy(
+                        macBusy = false,
+                        macMessage = if (!silent) "No se pudo conectar: ${err.message ?: "revisa tu internet"}" else it.macMessage
+                    )
+                }
             }
         }
     }
@@ -1009,6 +1115,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repo.clearHistory(effectiveUserProfileId(profile.id)) }
     }
     fun removeHistoryItem(uid: String) {
+        pendingRemovedHistoryUids.add(uid)
+        pendingRemovedHistoryUids.add(scopedHistoryUid(uid))
+        pendingRemovedHistoryUids.add(unscopedHistoryUid(uid))
+        _state.value.recentlyWatched.firstOrNull { it.uid == uid || it.mediaUid == uid }?.let {
+            pendingRemovedHistoryUids.add(it.uid)
+            pendingRemovedHistoryUids.add(it.mediaUid)
+        }
         viewModelScope.launch {
             repo.removeHistoryItem(uid)
             scheduleCloudSyncPush(delayMs = 1200L, removedHistoryUid = uid)
@@ -1017,6 +1130,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun removeMediaFromHistory(media: MediaItemEntity) {
         val profile = _state.value.activeProfile ?: return
+        pendingRemovedHistoryUids.add(media.uid)
+        pendingRemovedHistoryUids.add(scopedHistoryUid(media.uid))
+        _state.value.recentlyWatched.filter { it.mediaUid == media.uid || it.uid == media.uid }.forEach {
+            pendingRemovedHistoryUids.add(it.uid)
+            pendingRemovedHistoryUids.add(it.mediaUid)
+        }
         viewModelScope.launch {
             repo.removeMediaFromHistory(effectiveUserProfileId(profile.id), media.uid)
             reloadCatalogSlice(media.type, resetOffset = true)
@@ -1275,8 +1394,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun applyMergedCloudPayload(userPid: Long, payload: SyncPayload) {
         val localFavs = _state.value.favoriteUids
+        val skipFavs = synchronized(pendingRemovedFavoriteUids) { pendingRemovedFavoriteUids.toSet() }
+        val skipHist = synchronized(pendingRemovedHistoryUids) { pendingRemovedHistoryUids.toSet() }
         payload.favoriteUids.forEach { uid ->
-            if (!localFavs.contains(uid)) {
+            if (!localFavs.contains(uid) && uid !in skipFavs) {
                 val item = repo.getMediaItemByUid(uid)
                 if (item != null) {
                     repo.toggleFavorite(userPid, item, currentlyFavorite = false)
@@ -1286,6 +1407,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val localByUid = _state.value.recentlyWatched.associateBy { it.uid }
         payload.history.forEach { h ->
             val targetUid = scopedHistoryUid(h.uid)
+            if (h.uid in skipHist || targetUid in skipHist || h.mediaUid in skipHist || unscopedHistoryUid(h.uid) in skipHist) {
+                return@forEach
+            }
             val local = localByUid[targetUid] ?: localByUid[h.uid]
             if (local == null || h.lastWatchedAt > local.lastWatchedAt) {
                 repo.saveWatchProgress(
@@ -1318,7 +1442,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         arrowPinCodeOverride: String? = null
     ) {
         val s = _state.value.settings
-        val baseCode = s.syncCode.trim().uppercase()
+        val baseCode = resolvedBaseSyncCode(s.syncCode)
         if (baseCode.length < 4) return
         DeviceSyncClient.pushProfileRoster(
             endpointUrl = s.syncEndpointUrl,
@@ -1367,8 +1491,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun pullCloudSyncIfLinked(force: Boolean = false) {
         val profile = _state.value.activeProfile ?: return
-        val baseCode = _state.value.settings.syncCode.trim().uppercase()
-        val code = effectiveSyncCode()
+        val baseCode = resolvedBaseSyncCode()
+        val code = effectiveSyncCode(baseCode)
         if (code.length < 4) return
         val now = System.currentTimeMillis()
         if (!force && now - lastCloudPullMs < 12_000L) return
@@ -1397,23 +1521,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val endpoint = _state.value.settings.syncEndpointUrl
         val userPid = effectiveUserProfileId(profile.id)
 
+        if (removedFavoriteUid != null) pendingRemovedFavoriteUids.add(removedFavoriteUid)
+        if (removedHistoryUid != null) {
+            pendingRemovedHistoryUids.add(removedHistoryUid)
+            pendingRemovedHistoryUids.add(scopedHistoryUid(removedHistoryUid))
+            pendingRemovedHistoryUids.add(unscopedHistoryUid(removedHistoryUid))
+        }
+
         cloudSyncPushJob?.cancel()
         cloudSyncPushJob = viewModelScope.launch {
             delay(delayMs)
-            // Pull & merge newest-wins first so two TVs watching different shows never overwrite each other
+            val removedFavSnap = synchronized(pendingRemovedFavoriteUids) { pendingRemovedFavoriteUids.toSet() }
+            val removedHistSnap = synchronized(pendingRemovedHistoryUids) { pendingRemovedHistoryUids.toSet() }
+            // Pull & merge newest-wins first (respecting all pending deletions so removed items never resurrect)
             val remote = DeviceSyncClient.pullSyncSnapshot(endpoint, code).getOrNull()
             if (remote != null) {
                 applyMergedCloudPayload(userPid, remote)
             }
             val localFavs = _state.value.favoriteUids
             val mergedFavs = buildSet {
-                remote?.favoriteUids?.forEach { add(it) }
+                remote?.favoriteUids?.forEach { if (it !in removedFavSnap) add(it) }
                 addAll(localFavs)
-                if (removedFavoriteUid != null) remove(removedFavoriteUid)
+                removeAll(removedFavSnap)
             }
             val mergedHistoryMap = LinkedHashMap<String, WatchHistoryEntity>()
             remote?.history?.forEach { h ->
-                if (h.uid != removedHistoryUid && h.mediaUid != removedHistoryUid) {
+                if (h.uid !in removedHistSnap && h.mediaUid !in removedHistSnap && scopedHistoryUid(h.uid) !in removedHistSnap && unscopedHistoryUid(h.uid) !in removedHistSnap) {
                     mergedHistoryMap[h.uid] = WatchHistoryEntity(
                         uid = h.uid,
                         profileId = userPid,
@@ -1430,7 +1563,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             _state.value.recentlyWatched.forEach { local ->
-                if (local.uid != removedHistoryUid && local.mediaUid != removedHistoryUid) {
+                if (local.uid !in removedHistSnap && local.mediaUid !in removedHistSnap) {
                     val existing = mergedHistoryMap[local.uid]
                     if (existing == null || local.lastWatchedAt >= existing.lastWatchedAt) {
                         mergedHistoryMap[local.uid] = local
@@ -1441,12 +1574,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .sortedByDescending { it.lastWatchedAt }
                 .take(60)
 
-            DeviceSyncClient.pushSyncSnapshot(
+            val pushRes = DeviceSyncClient.pushSyncSnapshot(
                 endpointUrl = endpoint,
                 code = code,
                 favoriteUids = mergedFavs,
                 history = mergedHistory
             )
+            if (pushRes.isSuccess) {
+                pendingRemovedFavoriteUids.removeAll(removedFavSnap)
+                pendingRemovedHistoryUids.removeAll(removedHistSnap)
+            }
             lastCloudPullMs = System.currentTimeMillis()
         }
     }

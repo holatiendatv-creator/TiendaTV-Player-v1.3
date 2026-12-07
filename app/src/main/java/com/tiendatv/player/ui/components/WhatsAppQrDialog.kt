@@ -49,7 +49,7 @@ import kotlinx.coroutines.delay
 fun buildWhatsAppUrl(message: String): String =
     "https://wa.me/${AppConfig.SELLER_WHATSAPP_NUMBER}?text=${Uri.encode(message)}"
 
-private fun generateQrBitmap(content: String, sizePx: Int = 420): ImageBitmap? = runCatching {
+internal fun generateQrBitmap(content: String, sizePx: Int = 420): ImageBitmap? = runCatching {
     val hints = mapOf(
         EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M,
         EncodeHintType.MARGIN to 1,

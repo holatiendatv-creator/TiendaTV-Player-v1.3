@@ -19,6 +19,8 @@ object AppConfig {
     const val SELLER_WHATSAPP_NUMBER = "16047219815"
     const val SELLER_WHATSAPP_DISPLAY = "+1 (604) 721-9815"
     const val SYNC_ENDPOINT_URL = "https://books.tiendatv.net/tiendatv-sync.php"
+    const val MAC_API_URL = "https://books.tiendatv.net/panel/mac-api.php"
+    const val MAC_API_SECRET = "ttv_9k4M7pQ2xR8vL3nW6zB1cF5hJ0dS"
     const val LATEST_APK_URL =
         "https://github.com/holatiendatv-creator/tiendatv/releases/download/latest/TiendaTV-latest.apk"
 
