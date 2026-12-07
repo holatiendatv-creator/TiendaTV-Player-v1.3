@@ -13,12 +13,19 @@ import com.tiendatv.player.data.local.TiendaTvDatabase
 import com.tiendatv.player.data.local.WatchHistoryEntity
 import com.tiendatv.player.data.network.EpgParser
 import com.tiendatv.player.data.network.M3uParser
+import com.tiendatv.player.data.network.MovieDetails
 import com.tiendatv.player.data.network.SeriesDetails
 import com.tiendatv.player.data.network.TrendingClient
 import com.tiendatv.player.data.network.XtreamApiClient
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicInteger
 
 enum class SortMode {
     RECENT,
@@ -147,12 +154,7 @@ class CatalogRepository(
     ): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             if (profile.type == ProfileType.XTREAM) {
-                onProgress("LIVE", 0.10f)
-                syncXtreamType(profile, MediaType.LIVE)
-                onProgress("MOVIE", 0.45f)
-                syncXtreamType(profile, MediaType.MOVIE)
-                onProgress("SERIES", 0.80f)
-                syncXtreamType(profile, MediaType.SERIES)
+                syncXtreamParallel(profile, onProgress)
                 profileDao.updateSyncInfo(profile.id, System.currentTimeMillis(), profile.expirationDate)
             } else {
                 onProgress("M3U", 0.20f)
@@ -178,32 +180,90 @@ class CatalogRepository(
         }
     }
 
-    private suspend fun syncXtreamType(profile: ProfileEntity, type: String) {
-        val categories = xtreamClient.fetchCategories(
-            profileId = profile.id,
-            serverUrl = profile.serverUrl,
-            username = profile.username,
-            password = profile.password,
-            type = type
-        )
-        val adultCatIds = categories.filter { it.isAdult }.map { it.categoryId }.toSet()
+    /**
+     * High-speed parallel Xtream catalog sync:
+     * 1. Fetches Live, Movie & Series categories concurrently.
+     * 2. Streams all 3 catalog JSON endpoints in parallel into a bounded Channel (low Firestick RAM).
+     * 3. Commits batches to Room in chunked transactions (up to 10,000 rows per fsync).
+     */
+    private suspend fun syncXtreamParallel(
+        profile: ProfileEntity,
+        onProgress: (stage: String, fraction: Float) -> Unit
+    ) = coroutineScope {
+        onProgress("LIVE", 0.08f)
+        val types = listOf(MediaType.LIVE, MediaType.MOVIE, MediaType.SERIES)
+        val catsByType = types.map { type ->
+            async(Dispatchers.IO) {
+                type to xtreamClient.fetchCategories(
+                    profileId = profile.id,
+                    serverUrl = profile.serverUrl,
+                    username = profile.username,
+                    password = profile.password,
+                    type = type
+                )
+            }
+        }.awaitAll().toMap()
 
-        categoryDao.deleteByProfileAndType(profile.id, type)
-        if (categories.isNotEmpty()) {
-            categoryDao.insertAll(categories)
+        val allCategories = catsByType.values.flatten()
+        db.withTransaction {
+            categoryDao.deleteByProfile(profile.id)
+            if (allCategories.isNotEmpty()) {
+                categoryDao.insertAll(allCategories)
+            }
+            mediaDao.deleteByProfile(profile.id)
         }
 
-        mediaDao.deleteByProfileAndType(profile.id, type)
-        xtreamClient.streamCatalogItems(
-            profileId = profile.id,
-            serverUrl = profile.serverUrl,
-            username = profile.username,
-            password = profile.password,
-            type = type,
-            adultCategoryIds = adultCatIds
-        ) { batch ->
-            mediaDao.insertBatch(batch)
+        onProgress("MOVIE", 0.22f)
+        val batchChannel = Channel<List<MediaItemEntity>>(capacity = 8)
+        val completedCount = AtomicInteger(0)
+
+        val writerJob = launch(Dispatchers.IO) {
+            val pending = ArrayList<List<MediaItemEntity>>(5)
+            for (batch in batchChannel) {
+                pending.add(batch)
+                if (pending.size >= 5) {
+                    db.withTransaction {
+                        pending.forEach { mediaDao.insertBatch(it) }
+                    }
+                    pending.clear()
+                }
+            }
+            if (pending.isNotEmpty()) {
+                db.withTransaction {
+                    pending.forEach { mediaDao.insertBatch(it) }
+                }
+                pending.clear()
+            }
         }
+
+        try {
+            types.map { type ->
+                async(Dispatchers.IO) {
+                    val adultCatIds = catsByType[type].orEmpty()
+                        .filter { it.isAdult }
+                        .map { it.categoryId }
+                        .toSet()
+                    xtreamClient.streamCatalogItems(
+                        profileId = profile.id,
+                        serverUrl = profile.serverUrl,
+                        username = profile.username,
+                        password = profile.password,
+                        type = type,
+                        adultCategoryIds = adultCatIds
+                    ) { batch ->
+                        batchChannel.send(batch)
+                    }
+                    when (completedCount.incrementAndGet()) {
+                        1 -> onProgress("MOVIE", 0.50f)
+                        2 -> onProgress("SERIES", 0.78f)
+                        else -> onProgress("SERIES", 0.94f)
+                    }
+                }
+            }.awaitAll()
+        } finally {
+            batchChannel.close()
+        }
+        writerJob.join()
     }
 
     suspend fun refreshXmltvEpg(profile: ProfileEntity): Int = withContext(Dispatchers.IO) {
@@ -553,6 +613,9 @@ class CatalogRepository(
 
     suspend fun getSeriesDetails(profile: ProfileEntity, seriesId: String): SeriesDetails? =
         xtreamClient.fetchSeriesDetails(profile.serverUrl, profile.username, profile.password, seriesId)
+
+    suspend fun getMovieDetails(profile: ProfileEntity, vodId: String): MovieDetails? =
+        xtreamClient.fetchMovieDetails(profile.serverUrl, profile.username, profile.password, vodId)
 
     suspend fun saveWatchProgress(entry: WatchHistoryEntity) = withContext(Dispatchers.IO) {
         historyDao.upsert(entry)

@@ -21,7 +21,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -62,10 +66,13 @@ fun SeriesDetailScreen(
     episodeHistory: Map<String, WatchHistoryEntity>,
     lastWatchedEpisodeUid: String?,
     isLoading: Boolean,
+    isFavorite: Boolean,
     strings: AppStrings,
     onPlayEpisode: (SeriesEpisode) -> Unit,
+    onToggleFavorite: () -> Unit,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
     val c = LocalTiendaColors.current
     BackHandler(onBack = onBack)
 
@@ -170,6 +177,26 @@ fun SeriesDetailScreen(
                             verticalPadding = 8.dp
                         )
                     }
+                    GlassPillButton(
+                        text = strings.trailerLabel,
+                        icon = Icons.Rounded.Movie,
+                        darkGlass = true,
+                        onClick = {
+                            val sTitle = details?.title?.ifBlank { series.name } ?: series.name
+                            val sYear = details?.releaseDate?.take(4)?.ifBlank { series.year } ?: series.year
+                            openYoutubeTrailer(context, details?.youtubeTrailer.orEmpty(), sTitle, sYear)
+                        },
+                        horizontalPadding = 14.dp,
+                        verticalPadding = 8.dp
+                    )
+                    GlassPillButton(
+                        text = if (isFavorite) strings.inMyList else strings.addToMyList,
+                        icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        darkGlass = true,
+                        onClick = onToggleFavorite,
+                        horizontalPadding = 14.dp,
+                        verticalPadding = 8.dp
+                    )
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -181,6 +208,21 @@ fun SeriesDetailScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val metaLine = buildList {
+                        val yr = details?.releaseDate?.take(4)?.ifBlank { series.year } ?: series.year
+                        if (yr.isNotBlank()) add(yr)
+                        if (!details?.genre.isNullOrBlank()) add(details!!.genre)
+                        if (!details?.cast.isNullOrBlank()) add("${strings.castLabel}: ${details!!.cast}")
+                    }.joinToString("  •  ")
+                    if (metaLine.isNotBlank()) {
+                        Text(
+                            text = metaLine,
+                            color = Color(0xB3FFFFFF),
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     val plot = details?.plot?.ifBlank { series.plot } ?: series.plot
                     if (plot.isNotBlank()) {
                         Text(

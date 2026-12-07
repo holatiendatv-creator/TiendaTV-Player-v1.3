@@ -16,6 +16,7 @@ import com.tiendatv.player.data.local.ResumeBehavior
 import com.tiendatv.player.data.local.UserSettings
 import com.tiendatv.player.data.local.ViewerProfile
 import com.tiendatv.player.data.local.WatchHistoryEntity
+import com.tiendatv.player.data.network.MovieDetails
 import com.tiendatv.player.data.network.SeriesDetails
 import com.tiendatv.player.data.network.DeviceSyncClient
 import com.tiendatv.player.data.network.SyncPayload
@@ -100,6 +101,12 @@ data class MainUiState(
     val activeSeriesHistory: Map<String, WatchHistoryEntity> = emptyMap(),
     val lastWatchedSeriesEpisodeUid: String? = null,
     val loadingSeriesDetails: Boolean = false,
+
+    // Movie detail (full-bleed cinematic view)
+    val activeMovie: MediaItemEntity? = null,
+    val activeMovieDetails: MovieDetails? = null,
+    val activeMovieSavedPosMs: Long = 0L,
+    val activeMovieSavedDurationMs: Long = 0L,
 
     // Global search
     val globalSearchQuery: String = "",
@@ -446,7 +453,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectTab(tab: NavTab) {
-        _state.update { it.copy(selectedTab = tab, activeSeries = null) }
+        _state.update { it.copy(selectedTab = tab, activeSeries = null, activeMovie = null, activeMovieDetails = null) }
         if (tab == NavTab.SETTINGS) {
             refreshCacheSize()
         }
@@ -861,6 +868,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     pendingSettingsAccess = false,
                     selectedTab = if (openSettings) NavTab.SETTINGS else it.selectedTab,
                     activeSeries = if (openSettings) null else it.activeSeries,
+                    activeMovie = if (openSettings) null else it.activeMovie,
                     pinError = false
                 )
             }
@@ -909,6 +917,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         lastWatchedSeriesEpisodeUid = histList.firstOrNull()?.let { h -> unscopedHistoryUid(h.uid) },
                         loadingSeriesDetails = false
                     )
+                }
+            }
+        } else if (item.type == MediaType.MOVIE) {
+            _state.update {
+                it.copy(
+                    activeMovie = item,
+                    activeMovieDetails = null,
+                    activeMovieSavedPosMs = 0L,
+                    activeMovieSavedDurationMs = 0L
+                )
+            }
+            viewModelScope.launch {
+                val prev = repo.getWatchProgress(scopedHistoryUid(item.uid))
+                val savedPos = prev?.positionMs ?: 0L
+                val savedDur = prev?.durationMs ?: 0L
+                _state.update {
+                    if (it.activeMovie?.uid == item.uid) {
+                        it.copy(activeMovieSavedPosMs = savedPos, activeMovieSavedDurationMs = savedDur)
+                    } else it
+                }
+                if (profile.type == ProfileType.XTREAM && item.streamId.isNotBlank()) {
+                    val details = repo.getMovieDetails(profile, item.streamId)
+                    _state.update {
+                        if (it.activeMovie?.uid == item.uid) it.copy(activeMovieDetails = details) else it
+                    }
                 }
             }
         } else {
@@ -1073,8 +1106,52 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+        val movie = _state.value.activeMovie
+        if (movie != null) {
+            viewModelScope.launch {
+                val prev = repo.getWatchProgress(scopedHistoryUid(movie.uid))
+                _state.update {
+                    if (it.activeMovie?.uid == movie.uid) {
+                        it.copy(
+                            activeMovieSavedPosMs = prev?.positionMs ?: 0L,
+                            activeMovieSavedDurationMs = prev?.durationMs ?: 0L
+                        )
+                    } else it
+                }
+            }
+        }
         // Immediately sync final watch position to cloud when exiting playback
         scheduleCloudSyncPush(delayMs = 500L)
+    }
+
+    fun playActiveMovie(startOver: Boolean = false) {
+        val movie = _state.value.activeMovie ?: return
+        val details = _state.value.activeMovieDetails
+        val savedPos = if (startOver) 0L else _state.value.activeMovieSavedPosMs
+        val req = PlaybackRequest(
+            uid = movie.uid,
+            mediaUid = movie.uid,
+            type = MediaType.MOVIE,
+            title = details?.title?.ifBlank { movie.name } ?: movie.name,
+            subtitle = details?.releaseDate?.take(4)?.ifBlank { movie.year } ?: movie.year,
+            posterUrl = details?.backdropUrl?.ifBlank { movie.backdropUrl.ifBlank { movie.logoUrl } }
+                ?: movie.backdropUrl.ifBlank { movie.logoUrl },
+            streamUrl = movie.streamUrl,
+            resumePositionMs = savedPos,
+            isLive = false
+        )
+        _state.update { it.copy(activePlayback = req) }
+    }
+
+    fun closeMovieDetail() {
+        _state.update {
+            it.copy(
+                activeMovie = null,
+                activeMovieDetails = null,
+                activeMovieSavedPosMs = 0L,
+                activeMovieSavedDurationMs = 0L
+            )
+        }
     }
 
     fun closeSeriesDetail() {

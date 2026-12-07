@@ -97,6 +97,7 @@ import com.tiendatv.player.ui.screens.LiveTvScreen
 import com.tiendatv.player.ui.screens.LoginScreen
 import com.tiendatv.player.ui.screens.MacActivationScreen
 import com.tiendatv.player.ui.screens.SearchScreen
+import com.tiendatv.player.ui.screens.MovieDetailScreen
 import com.tiendatv.player.ui.screens.SeriesDetailScreen
 import com.tiendatv.player.ui.screens.SettingsScreen
 import com.tiendatv.player.ui.state.MainViewModel
@@ -235,7 +236,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                         var isRailFocused by remember { mutableStateOf(false) }
                         var settingsResetTick by remember { mutableStateOf(0) }
 
-                        BackHandler(enabled = state.activeSeries == null && !state.syncProgress.isSyncing) {
+                        BackHandler(enabled = state.activeSeries == null && state.activeMovie == null && !state.syncProgress.isSyncing) {
                             when {
                                 showExitDialog -> showExitDialog = false
                                 state.selectedTab != NavTab.HOME -> {
@@ -259,6 +260,19 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                 stage = state.syncProgress.stage,
                                 progress = state.syncProgress.progressFraction,
                                 title = strings.syncingCatalog
+                            )
+                        } else if (state.activeMovie != null) {
+                            val openMovie = state.activeMovie!!
+                            MovieDetailScreen(
+                                movie = openMovie,
+                                details = state.activeMovieDetails,
+                                savedPositionMs = state.activeMovieSavedPosMs,
+                                savedDurationMs = state.activeMovieSavedDurationMs,
+                                isFavorite = openMovie.uid in state.favoriteUids,
+                                strings = strings,
+                                onPlay = { startOver -> viewModel.playActiveMovie(startOver) },
+                                onToggleFavorite = { viewModel.toggleFavorite(openMovie) },
+                                onBack = { viewModel.closeMovieDetail() }
                             )
                         } else {
                             val isHomeMode = state.selectedTab == NavTab.HOME && state.activeSeries == null
@@ -354,10 +368,12 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                 episodeHistory = state.activeSeriesHistory,
                                                 lastWatchedEpisodeUid = state.lastWatchedSeriesEpisodeUid,
                                                 isLoading = state.loadingSeriesDetails,
+                                                isFavorite = openSeries.uid in state.favoriteUids,
                                                 strings = strings,
                                                 onPlayEpisode = { ep ->
                                                     viewModel.playSeriesEpisode(openSeries, ep)
                                                 },
+                                                onToggleFavorite = { viewModel.toggleFavorite(openSeries) },
                                                 onBack = { viewModel.closeSeriesDetail() }
                                             )
                                         } else {

@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.BufferedInputStream
 import java.io.InputStreamReader
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
@@ -49,7 +50,22 @@ data class SeriesDetails(
     val rating: String,
     val coverUrl: String,
     val backdropUrl: String,
-    val seasons: Map<Int, List<SeriesEpisode>>
+    val seasons: Map<Int, List<SeriesEpisode>>,
+    val youtubeTrailer: String = ""
+)
+
+data class MovieDetails(
+    val title: String,
+    val plot: String,
+    val cast: String,
+    val director: String,
+    val genre: String,
+    val releaseDate: String,
+    val duration: String,
+    val rating: String,
+    val youtubeTrailer: String,
+    val coverUrl: String,
+    val backdropUrl: String
 )
 
 class XtreamApiClient(
@@ -228,7 +244,7 @@ class XtreamApiClient(
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return@withContext 0
             val stream = response.body?.byteStream() ?: return@withContext 0
-            JsonReader(InputStreamReader(stream, Charsets.UTF_8)).use { reader ->
+            JsonReader(InputStreamReader(BufferedInputStream(stream, 65_536), Charsets.UTF_8)).use { reader ->
                 reader.isLenient = true
                 if (reader.peek() != JsonToken.BEGIN_ARRAY) return@withContext 0
                 reader.beginArray()
@@ -405,7 +421,56 @@ class XtreamApiClient(
                     rating = info?.get("rating")?.safeString().orEmpty(),
                     coverUrl = info?.get("cover")?.safeString().orEmpty(),
                     backdropUrl = backdrop,
-                    seasons = seasonsMap
+                    seasons = seasonsMap,
+                    youtubeTrailer = info?.get("youtube_trailer")?.safeString().orEmpty()
+                )
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun fetchMovieDetails(
+        serverUrl: String,
+        username: String,
+        password: String,
+        vodId: String
+    ): MovieDetails? = withContext(Dispatchers.IO) {
+        try {
+            val base = normalizeServerUrl(serverUrl)
+            val url = buildApiUrl(base, username, password, "get_vod_info", mapOf("vod_id" to vodId))
+            val request = Request.Builder().url(url).get().build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@withContext null
+                val body = response.body?.string().orEmpty()
+                val root = JsonParser.parseString(body).asJsonObject
+                val info = root.get("info")?.takeIf { it.isJsonObject }?.asJsonObject
+                val movieData = root.get("movie_data")?.takeIf { it.isJsonObject }?.asJsonObject
+                val backdrop = info?.get("backdrop_path")?.let { bp ->
+                    when {
+                        bp.isJsonArray && bp.asJsonArray.size() > 0 -> bp.asJsonArray[0].safeString()
+                        bp.isJsonPrimitive -> bp.safeString()
+                        else -> ""
+                    }
+                }.orEmpty()
+                val cover = info?.get("cover_big")?.safeString().orEmpty()
+                    .ifBlank { info?.get("movie_image")?.safeString().orEmpty() }
+                MovieDetails(
+                    title = info?.get("name")?.safeString().orEmpty()
+                        .ifBlank { movieData?.get("name")?.safeString().orEmpty() },
+                    plot = info?.get("plot")?.safeString().orEmpty()
+                        .ifBlank { info?.get("description")?.safeString().orEmpty() },
+                    cast = info?.get("cast")?.safeString().orEmpty()
+                        .ifBlank { info?.get("actors")?.safeString().orEmpty() },
+                    director = info?.get("director")?.safeString().orEmpty(),
+                    genre = info?.get("genre")?.safeString().orEmpty(),
+                    releaseDate = info?.get("releasedate")?.safeString().orEmpty()
+                        .ifBlank { info?.get("releaseDate")?.safeString().orEmpty() },
+                    duration = info?.get("duration")?.safeString().orEmpty(),
+                    rating = info?.get("rating")?.safeString().orEmpty(),
+                    youtubeTrailer = info?.get("youtube_trailer")?.safeString().orEmpty(),
+                    coverUrl = cover,
+                    backdropUrl = backdrop.ifBlank { cover }
                 )
             }
         } catch (_: Exception) {

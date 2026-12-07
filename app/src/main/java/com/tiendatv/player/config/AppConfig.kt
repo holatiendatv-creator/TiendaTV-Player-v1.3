@@ -32,7 +32,7 @@ object AppConfig {
         get() = BuildConfig.DEFAULT_XTREAM_SERVER
 
     /** Batch size for streaming catalog inserts into Room (keeps RAM low on Firestick). */
-    const val DB_INSERT_BATCH_SIZE = 500
+    const val DB_INSERT_BATCH_SIZE = 2_000
 
     /** Page size for fast incremental grid loading across 80,000+ items. */
     const val CATALOG_PAGE_SIZE = 120
