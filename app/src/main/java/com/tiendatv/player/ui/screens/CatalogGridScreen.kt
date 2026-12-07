@@ -218,7 +218,7 @@ fun CatalogGridScreen(
             animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing),
             label = "catalogSidebarSlide"
         )
-        val totalSidebarShiftPx = with(density) { 372.dp.toPx() }
+        val totalSidebarShiftPx = with(density) { 284.dp.toPx() }
         val activeShiftPx = if (useCategorySidebar) totalSidebarShiftPx * sidebarProgress else 0f
         val fixedColumns = when {
             screenWidthDp >= 900 -> 7
@@ -773,7 +773,7 @@ fun CatalogGridScreen(
             exit = slideOutHorizontally(tween(340, easing = FastOutSlowInEasing)) { -it } + fadeOut(tween(200)),
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .padding(start = 144.dp)
+                .padding(start = 56.dp)
         ) {
             CategorySidebar(
                 categories = categories,

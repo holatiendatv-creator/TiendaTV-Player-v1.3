@@ -8,6 +8,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -90,7 +91,7 @@ fun TiendaNavigationRail(
     DisposableEffect(Unit) {
         onDispose { onFocusStateChanged?.invoke(false) }
     }
-    val isExpanded = floatingOverlay || isRailFocused || selectedTab == NavTab.SETTINGS || selectedTab == NavTab.SEARCH
+    val isExpanded = isRailFocused || selectedTab == NavTab.SETTINGS || selectedTab == NavTab.SEARCH
     val railWidth by animateDpAsState(
         targetValue = if (isExpanded) 144.dp else 56.dp,
         animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
@@ -106,11 +107,16 @@ fun TiendaNavigationRail(
         Triple(NavTab.SETTINGS, Icons.Rounded.Settings, strings.navSettings)
     )
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxHeight()
             .width(railWidth)
-            .background(if (c.isDark) (if (floatingOverlay) Color(0xF5070A12) else Color.Transparent) else c.glassRail)
+            .background(if (c.isDark) Color(0xF5070A12) else c.glassRail)
+    ) {
+    Column(
+        modifier = Modifier
+            .fillMaxHeight()
+            .fillMaxWidth()
             .onFocusChanged {
                 val focused = it.hasFocus
                 if (focused != isRailFocused) {
@@ -227,5 +233,13 @@ fun TiendaNavigationRail(
                 }
             }
         }
+    }
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .width(1.dp)
+                .background(if (c.isDark) Color(0x1FFFFFFF) else c.glassBorder)
+        )
     }
 }

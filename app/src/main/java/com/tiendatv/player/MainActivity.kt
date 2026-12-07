@@ -347,39 +347,17 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                 } else {
                                     val isOverlayCatalogMode = (state.selectedTab == NavTab.MOVIES || state.selectedTab == NavTab.SERIES) &&
                                         state.activeSeries == null
+                                    val contentStartPadding = when {
+                                        isOverlayCatalogMode -> 0.dp
+                                        state.selectedTab == NavTab.SETTINGS || state.selectedTab == NavTab.SEARCH -> 144.dp
+                                        else -> 56.dp
+                                    }
                                     Box(modifier = Modifier.fillMaxSize()) {
-                                    Row(
-                                modifier = Modifier.fillMaxSize(),
-                                horizontalArrangement = Arrangement.spacedBy(0.dp)
-                            ) {
-                                if (!isOverlayCatalogMode) {
-                                    TiendaNavigationRail(
-                                        selectedTab = state.selectedTab,
-                                        strings = strings,
-                                        onSelectTab = { tab ->
-                                            collapseCatalogSidebars = false
-                                            if (tab == NavTab.SETTINGS && state.selectedTab == NavTab.SETTINGS) {
-                                                settingsResetTick++
-                                            } else {
-                                                viewModel.selectTab(tab)
-                                            }
-                                        },
-                                        floatingOverlay = false,
-                                        railFocusRequester = railFocusRequester,
-                                        onFocusStateChanged = { isRailFocused = it },
-                                        onExitRight = when (state.selectedTab) {
-                                            NavTab.SETTINGS -> { { runCatching { settingsEntryFocus.requestFocus() } } }
-                                            NavTab.SEARCH -> { { runCatching { searchEntryFocus.requestFocus() } } }
-                                            else -> null
-                                        }
-                                    )
-                                }
-
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxSize()
-                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(start = contentStartPadding)
+                                    ) {
                                     AnimatedContent(
                                         targetState = state.activeSeries,
                                         transitionSpec = {
@@ -604,31 +582,33 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                 }
                                         }
                                     }
-                                }
-                                }
-                                    if (isOverlayCatalogMode) {
-                                        AnimatedVisibility(
-                                            visible = !collapseCatalogSidebars,
-                                            enter = slideInHorizontally(tween(340, easing = FastOutSlowInEasing)) { -it } + fadeIn(tween(240)),
-                                            exit = slideOutHorizontally(tween(340, easing = FastOutSlowInEasing)) { -it } + fadeOut(tween(200)),
-                                            modifier = Modifier.align(Alignment.CenterStart)
-                                        ) {
-                                            TiendaNavigationRail(
-                                                selectedTab = state.selectedTab,
-                                                strings = strings,
-                                                onSelectTab = { tab ->
-                                                    collapseCatalogSidebars = false
-                                                    if (tab == NavTab.SETTINGS && state.selectedTab == NavTab.SETTINGS) {
-                                                        settingsResetTick++
-                                                    } else {
-                                                        viewModel.selectTab(tab)
-                                                    }
-                                                },
-                                                floatingOverlay = true,
-                                                railFocusRequester = railFocusRequester,
-                                                onFocusStateChanged = { isRailFocused = it }
-                                            )
-                                        }
+                                    }
+                                    AnimatedVisibility(
+                                        visible = !isOverlayCatalogMode || !collapseCatalogSidebars,
+                                        enter = slideInHorizontally(tween(340, easing = FastOutSlowInEasing)) { -it } + fadeIn(tween(240)),
+                                        exit = slideOutHorizontally(tween(340, easing = FastOutSlowInEasing)) { -it } + fadeOut(tween(200)),
+                                        modifier = Modifier.align(Alignment.CenterStart)
+                                    ) {
+                                        TiendaNavigationRail(
+                                            selectedTab = state.selectedTab,
+                                            strings = strings,
+                                            onSelectTab = { tab ->
+                                                collapseCatalogSidebars = false
+                                                if (tab == NavTab.SETTINGS && state.selectedTab == NavTab.SETTINGS) {
+                                                    settingsResetTick++
+                                                } else {
+                                                    viewModel.selectTab(tab)
+                                                }
+                                            },
+                                            floatingOverlay = true,
+                                            railFocusRequester = railFocusRequester,
+                                            onFocusStateChanged = { isRailFocused = it },
+                                            onExitRight = when (state.selectedTab) {
+                                                NavTab.SETTINGS -> { { runCatching { settingsEntryFocus.requestFocus() } } }
+                                                NavTab.SEARCH -> { { runCatching { searchEntryFocus.requestFocus() } } }
+                                                else -> null
+                                            }
+                                        )
                                     }
                                     }
                             }
