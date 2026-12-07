@@ -171,7 +171,7 @@ fun CatalogGridScreen(
         if (c.isDark && ambientArtUrl.isNotBlank()) {
             Crossfade(
                 targetState = ambientArtUrl,
-                animationSpec = tween(650),
+                animationSpec = tween(300),
                 label = "catalogFullAmbient",
                 modifier = Modifier.fillMaxSize()
             ) { url ->
@@ -272,7 +272,7 @@ fun CatalogGridScreen(
                     if (!c.isDark && artworkUrl.isNotBlank()) {
                         Crossfade(
                             targetState = artworkUrl,
-                            animationSpec = tween(650),
+                            animationSpec = tween(300),
                             label = "catalogHeroArt",
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
@@ -555,18 +555,26 @@ fun CatalogGridScreen(
                     }
                 }
             }
+            var guardInitialPosterFocus by remember { mutableStateOf(useCategorySidebar && !sidebarsCollapsed) }
             LaunchedEffect(Unit) {
-                val restoreUid = initialFocusedUid
-                if (restoreUid != null) {
-                    val targetIdx = items.indexOfFirst { it.uid == restoreUid }
-                    if (targetIdx >= 0) {
-                        val isVisible = gridState.layoutInfo.visibleItemsInfo.any { it.index == targetIdx }
-                        if (!isVisible) {
-                            gridState.scrollToItem((targetIdx - 4).coerceAtLeast(0))
+                if (useCategorySidebar && !sidebarsCollapsed) {
+                    // Arriving from Home / tab switch: keep Categories sidebar open & focused cleanly (zero flash)
+                    sidebarRestoreTick++
+                    delay(260L)
+                    guardInitialPosterFocus = false
+                } else {
+                    guardInitialPosterFocus = false
+                    val restoreUid = initialFocusedUid
+                    if (restoreUid != null) {
+                        val targetIdx = items.indexOfFirst { it.uid == restoreUid }
+                        if (targetIdx >= 0) {
+                            val isVisible = gridState.layoutInfo.visibleItemsInfo.any { it.index == targetIdx }
+                            if (!isVisible) {
+                                gridState.scrollToItem((targetIdx - 4).coerceAtLeast(0))
+                            }
+                            delay(80L)
+                            runCatching { lastFocusedPosterFocus.requestFocus() }
                         }
-                        delay(80L)
-                        if (useCategorySidebar) onSetSidebarsCollapsed(true)
-                        runCatching { lastFocusedPosterFocus.requestFocus() }
                     }
                 }
             }
@@ -649,7 +657,7 @@ fun CatalogGridScreen(
                         progressFraction = watchProgressByMediaUid[media.uid] ?: 0f,
                         modifier = cardFocusMod,
                         onFocused = {
-                            if (useCategorySidebar && !sidebarsCollapsed) {
+                            if (useCategorySidebar && !sidebarsCollapsed && !guardInitialPosterFocus) {
                                 onSetSidebarsCollapsed(true)
                             }
                             lastFocusedMediaUid = media.uid

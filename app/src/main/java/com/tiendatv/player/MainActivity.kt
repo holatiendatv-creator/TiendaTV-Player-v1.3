@@ -294,16 +294,8 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                             AnimatedContent(
                                 targetState = isHomeMode,
                                 transitionSpec = {
-                                    if (!targetState) {
-                                        // Entering Live TV / Movies / Series from Home: silky fade + subtle depth zoom
-                                        (fadeIn(tween(340, easing = FastOutSlowInEasing)) +
-                                            scaleIn(initialScale = 0.985f, animationSpec = tween(340, easing = FastOutSlowInEasing))) togetherWith
-                                            fadeOut(tween(220))
-                                    } else {
-                                        // Returning to Home: calm dissolve
-                                        fadeIn(tween(320, easing = FastOutSlowInEasing)) togetherWith
-                                            (fadeOut(tween(220)) + scaleOut(targetScale = 0.985f, animationSpec = tween(220)))
-                                    }
+                                    fadeIn(tween(160, easing = FastOutSlowInEasing)) togetherWith
+                                        fadeOut(tween(110))
                                 },
                                 label = "homeContentCinemaTransition"
                             ) { showingHome ->
@@ -318,7 +310,10 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                         featuredSeries = state.featuredSeries,
                                         favoriteUids = state.favoriteUids,
                                         strings = strings,
-                                        onNavigateTab = { viewModel.selectTab(it) },
+                                        onNavigateTab = { tab ->
+                                            collapseCatalogSidebars = false
+                                            viewModel.selectTab(tab)
+                                        },
                                         onOpenMedia = { viewModel.openMedia(it) },
                                         onResumeHistory = { viewModel.resumeHistory(it) },
                                         onRemoveHistory = { viewModel.removeHistoryItem(it) },
