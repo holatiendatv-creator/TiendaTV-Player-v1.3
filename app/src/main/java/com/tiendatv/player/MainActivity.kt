@@ -39,6 +39,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.scaleIn
@@ -235,8 +238,14 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                         val homeFocusRequester = remember { FocusRequester() }
                         var isRailFocused by remember { mutableStateOf(false) }
                         var settingsResetTick by remember { mutableStateOf(0) }
+                        var collapseCatalogSidebars by remember { mutableStateOf(false) }
+                        LaunchedEffect(state.selectedTab, state.activeSeries, state.activeMovie) {
+                            if (state.selectedTab != NavTab.MOVIES && state.selectedTab != NavTab.SERIES) {
+                                collapseCatalogSidebars = false
+                            }
+                        }
 
-                        BackHandler(enabled = state.activeSeries == null && state.activeMovie == null && !state.syncProgress.isSyncing) {
+                        BackHandler(enabled = state.activeSeries == null && state.activeMovie == null && !collapseCatalogSidebars && !state.syncProgress.isSyncing) {
                             when {
                                 showExitDialog -> showExitDialog = false
                                 state.selectedTab != NavTab.HOME -> {
@@ -328,20 +337,27 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                 modifier = Modifier.fillMaxSize(),
                                 horizontalArrangement = Arrangement.spacedBy(0.dp)
                             ) {
-                                TiendaNavigationRail(
-                                    selectedTab = state.selectedTab,
-                                    strings = strings,
-                                    onSelectTab = { tab ->
-                                        if (tab == NavTab.SETTINGS && state.selectedTab == NavTab.SETTINGS) {
-                                            settingsResetTick++
-                                        } else {
-                                            viewModel.selectTab(tab)
-                                        }
-                                    },
-                                    floatingOverlay = false,
-                                    railFocusRequester = railFocusRequester,
-                                    onFocusStateChanged = { isRailFocused = it }
-                                )
+                                AnimatedVisibility(
+                                    visible = !collapseCatalogSidebars || state.activeSeries != null,
+                                    enter = fadeIn(tween(200)) + expandHorizontally(tween(250, easing = FastOutSlowInEasing)),
+                                    exit = fadeOut(tween(150)) + shrinkHorizontally(tween(230, easing = FastOutSlowInEasing))
+                                ) {
+                                    TiendaNavigationRail(
+                                        selectedTab = state.selectedTab,
+                                        strings = strings,
+                                        onSelectTab = { tab ->
+                                            collapseCatalogSidebars = false
+                                            if (tab == NavTab.SETTINGS && state.selectedTab == NavTab.SETTINGS) {
+                                                settingsResetTick++
+                                            } else {
+                                                viewModel.selectTab(tab)
+                                            }
+                                        },
+                                        floatingOverlay = false,
+                                        railFocusRequester = railFocusRequester,
+                                        onFocusStateChanged = { isRailFocused = it }
+                                    )
+                                }
 
                                 Box(
                                     modifier = Modifier
@@ -455,7 +471,9 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                             initialScrollOffset = movieSaved?.third ?: 0,
                                                             onSaveScrollFocus = { catId, uid, idx, off ->
                                                                 moviesScrollMemory[catId] = Triple(uid, idx, off)
-                                                            }
+                                                            },
+                                                            sidebarsCollapsed = collapseCatalogSidebars,
+                                                            onSetSidebarsCollapsed = { collapseCatalogSidebars = it }
                                                         )
                                                     }
 
@@ -484,7 +502,9 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                             initialScrollOffset = seriesSaved?.third ?: 0,
                                                             onSaveScrollFocus = { catId, uid, idx, off ->
                                                                 seriesScrollMemory[catId] = Triple(uid, idx, off)
-                                                            }
+                                                            },
+                                                            sidebarsCollapsed = collapseCatalogSidebars,
+                                                            onSetSidebarsCollapsed = { collapseCatalogSidebars = it }
                                                         )
                                                     }
 

@@ -1,7 +1,14 @@
 package com.tiendatv.player.ui.screens
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
@@ -121,7 +128,9 @@ fun CatalogGridScreen(
     initialFocusedUid: String? = null,
     initialScrollIndex: Int = 0,
     initialScrollOffset: Int = 0,
-    onSaveScrollFocus: (categoryId: String, focusedUid: String?, index: Int, offset: Int) -> Unit = { _, _, _, _ -> }
+    onSaveScrollFocus: (categoryId: String, focusedUid: String?, index: Int, offset: Int) -> Unit = { _, _, _, _ -> },
+    sidebarsCollapsed: Boolean = false,
+    onSetSidebarsCollapsed: (Boolean) -> Unit = {}
 ) {
     val c = LocalTiendaColors.current
     val useCategorySidebar = LocalConfiguration.current.screenWidthDp >= 640
@@ -196,14 +205,30 @@ fun CatalogGridScreen(
         }
 
         Row(modifier = Modifier.fillMaxSize()) {
-        if (useCategorySidebar) {
+        var sidebarRestoreTick by remember { mutableIntStateOf(0) }
+        var pendingEnterGrid by remember { mutableStateOf(false) }
+
+        BackHandler(enabled = useCategorySidebar && sidebarsCollapsed) {
+            onSetSidebarsCollapsed(false)
+            sidebarRestoreTick++
+        }
+
+        AnimatedVisibility(
+            visible = useCategorySidebar && !sidebarsCollapsed,
+            enter = fadeIn(tween(200)) + expandHorizontally(tween(250, easing = FastOutSlowInEasing)),
+            exit = fadeOut(tween(150)) + shrinkHorizontally(tween(230, easing = FastOutSlowInEasing))
+        ) {
             CategorySidebar(
                 categories = categories,
                 selectedCategoryId = selectedCategoryId,
                 strings = strings,
-                onSelectCategory = onSelectCategory,
+                onSelectCategory = { catId ->
+                    onSelectCategory(catId)
+                    pendingEnterGrid = true
+                },
                 favoritesLabel = strings.myList,
-                showRecommended = true
+                showRecommended = true,
+                focusRestoreTick = sidebarRestoreTick
             )
         }
 
@@ -504,6 +529,16 @@ fun CatalogGridScreen(
                     gridState.scrollToItem(0)
                 }
             }
+            val firstPosterFocus = remember { FocusRequester() }
+            LaunchedEffect(pendingEnterGrid, items.firstOrNull()?.uid) {
+                if (pendingEnterGrid && items.isNotEmpty()) {
+                    delay(90L)
+                    if (useCategorySidebar) onSetSidebarsCollapsed(true)
+                    delay(60L)
+                    runCatching { firstPosterFocus.requestFocus() }
+                    pendingEnterGrid = false
+                }
+            }
             LaunchedEffect(Unit) {
                 val restoreUid = initialFocusedUid
                 if (restoreUid != null) {
@@ -514,6 +549,7 @@ fun CatalogGridScreen(
                             gridState.scrollToItem((targetIdx - 4).coerceAtLeast(0))
                         }
                         delay(80L)
+                        if (useCategorySidebar) onSetSidebarsCollapsed(true)
                         runCatching { lastFocusedPosterFocus.requestFocus() }
                     }
                 }
@@ -546,6 +582,22 @@ fun CatalogGridScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    .onPreviewKeyEvent { keyEvent ->
+                        if (useCategorySidebar &&
+                            sidebarsCollapsed &&
+                            keyEvent.type == KeyEventType.KeyDown &&
+                            keyEvent.key == Key.DirectionLeft
+                        ) {
+                            val focusedInfo = gridState.layoutInfo.visibleItemsInfo
+                                .firstOrNull { it.key == lastFocusedMediaUid }
+                            if (focusedInfo == null || focusedInfo.column == 0) {
+                                onSetSidebarsCollapsed(false)
+                                sidebarRestoreTick++
+                                return@onPreviewKeyEvent true
+                            }
+                        }
+                        false
+                    }
                     .focusGroup()
                     .focusProperties {
                         enter = {
@@ -567,13 +619,23 @@ fun CatalogGridScreen(
                             }
                         }
                     }
+                    val isFirstItem = items.firstOrNull()?.uid == media.uid
+                    val cardFocusMod = when {
+                        isLastFocused && isFirstItem -> Modifier.focusRequester(lastFocusedPosterFocus).focusRequester(firstPosterFocus)
+                        isLastFocused -> Modifier.focusRequester(lastFocusedPosterFocus)
+                        isFirstItem -> Modifier.focusRequester(firstPosterFocus)
+                        else -> Modifier
+                    }
                     PosterMediaCard(
                         item = media,
                         isFavorite = favoriteUids.contains(media.uid),
                         cardWidth = 116.dp,
                         progressFraction = watchProgressByMediaUid[media.uid] ?: 0f,
-                        modifier = if (isLastFocused) Modifier.focusRequester(lastFocusedPosterFocus) else Modifier,
+                        modifier = cardFocusMod,
                         onFocused = {
+                            if (useCategorySidebar && !sidebarsCollapsed) {
+                                onSetSidebarsCollapsed(true)
+                            }
                             lastFocusedMediaUid = media.uid
                             pendingFocusedItem = media
                             onSaveScrollFocus(

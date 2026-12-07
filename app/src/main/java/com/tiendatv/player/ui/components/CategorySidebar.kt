@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,7 +68,8 @@ fun CategorySidebar(
     onSelectCategory: (String) -> Unit,
     modifier: Modifier = Modifier,
     favoritesLabel: String = strings.favorites,
-    showRecommended: Boolean = false
+    showRecommended: Boolean = false,
+    focusRestoreTick: Int = 0
 ) {
     val c = LocalTiendaColors.current
     val normalizedSelectedKey = selectedCategoryId.ifBlank { "" }
@@ -90,10 +92,16 @@ fun CategorySidebar(
     )
     val selectedCatFocus = remember { FocusRequester() }
     var composedSelectedKey by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(selectedListIndex) {
-        val visible = listState.layoutInfo.visibleItemsInfo
-        if (selectedListIndex >= 0 && visible.none { it.index == selectedListIndex }) {
-            listState.scrollToItem((selectedListIndex - 2).coerceAtLeast(0))
+    LaunchedEffect(focusRestoreTick) {
+        if (focusRestoreTick > 0) {
+            val visible = listState.layoutInfo.visibleItemsInfo
+            if (selectedListIndex >= 0 && visible.none { it.index == selectedListIndex }) {
+                listState.scrollToItem((selectedListIndex - 2).coerceAtLeast(0))
+            }
+            delay(70L)
+            if (composedSelectedKey == normalizedSelectedKey) {
+                runCatching { selectedCatFocus.requestFocus() }
+            }
         }
     }
 
