@@ -215,7 +215,8 @@ fun SettingsScreen(
     onSelectViewerAvatar: (Int) -> Unit = {},
     onUpdateViewerProfile: (targetId: String, childAge: Int?, pin: String?) -> Unit = { _, _, _ -> },
     onPreviewExpirationReminder: () -> Unit = {},
-    resetToMainTick: Int = 0
+    resetToMainTick: Int = 0,
+    entryFocusRequester: FocusRequester? = null
 ) {
     val c = LocalTiendaColors.current
     val context = LocalContext.current
@@ -522,7 +523,7 @@ fun SettingsScreen(
                         SettingsChevronRow(
                             icon = Icons.Rounded.Group,
                             title = strings.manageProfiles,
-                            modifier = Modifier.focusRequester(profilesRowFocus),
+                            modifier = Modifier.focusRequester(profilesRowFocus).then(if (entryFocusRequester != null) Modifier.focusRequester(entryFocusRequester) else Modifier),
                             onClick = { subScreen = SettingsSubScreen.PROFILES }
                         )
                     }

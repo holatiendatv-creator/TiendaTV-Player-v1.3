@@ -134,7 +134,8 @@ fun CatalogGridScreen(
     onSaveScrollFocus: (categoryId: String, focusedUid: String?, index: Int, offset: Int) -> Unit = { _, _, _, _ -> },
     sidebarsCollapsed: Boolean = false,
     onSetSidebarsCollapsed: (Boolean) -> Unit = {},
-    railExpanded: Boolean = false
+    railExpanded: Boolean = false,
+    startFocusOnRail: Boolean = false
 ) {
     val c = LocalTiendaColors.current
     val useCategorySidebar = LocalConfiguration.current.screenWidthDp >= 640
@@ -558,9 +559,11 @@ fun CatalogGridScreen(
             var guardInitialPosterFocus by remember { mutableStateOf(useCategorySidebar && !sidebarsCollapsed) }
             LaunchedEffect(Unit) {
                 if (useCategorySidebar && !sidebarsCollapsed) {
-                    // Arriving from Home / tab switch: keep Categories sidebar open & focused cleanly (zero flash)
-                    sidebarRestoreTick++
-                    delay(260L)
+                    // Arriving from Home / tab switch: keep sidebars open (focus stays on Rail if requested, else Categories)
+                    if (!startFocusOnRail) {
+                        sidebarRestoreTick++
+                    }
+                    delay(280L)
                     guardInitialPosterFocus = false
                 } else {
                     guardInitialPosterFocus = false

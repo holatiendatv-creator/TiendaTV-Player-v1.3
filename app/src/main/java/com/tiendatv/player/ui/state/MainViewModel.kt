@@ -222,9 +222,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update { it.copy(isInitializing = false, activeProfile = profile) }
                 profileObserversJob?.cancel()
                 if (profile != null) {
-                    if (profile.username.isNotBlank() && _state.value.settings.syncCode.isBlank()) {
+                    if (profile.username.isNotBlank()) {
                         val autoCode = DeviceSyncClient.deriveAutoSyncCodeForUsername(profile.username)
-                        if (autoCode.length >= 4) {
+                        if (autoCode.length >= 4 && _state.value.settings.syncCode != autoCode) {
                             settingsStore.setSyncCode(autoCode)
                         }
                     }
@@ -1602,6 +1602,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val res = DeviceSyncClient.pullSyncSnapshot(endpoint, code)
             res.onSuccess { payload ->
                 applyMergedCloudPayload(userPid, payload)
+                // If this device has local favorites/history not yet in cloud, push a safe newest-wins merge
+                val hasLocalData = _state.value.favoriteUids.isNotEmpty() || _state.value.recentlyWatched.isNotEmpty()
+                if (hasLocalData && (payload.favoriteUids.size < _state.value.favoriteUids.size || payload.history.size < _state.value.recentlyWatched.size)) {
+                    scheduleCloudSyncPush(delayMs = 2000L)
+                }
             }
         }
     }
@@ -1687,7 +1692,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun generateAndPushSyncCode() {
         val profile = _state.value.activeProfile ?: return
         val endpoint = _state.value.settings.syncEndpointUrl
-        val baseCode = _state.value.settings.syncCode.ifBlank { DeviceSyncClient.generateRandomCode() }
+        val baseCode = if (profile.username.isNotBlank()) {
+            DeviceSyncClient.deriveAutoSyncCodeForUsername(profile.username).ifBlank { DeviceSyncClient.generateRandomCode() }
+        } else {
+            _state.value.settings.syncCode.ifBlank { DeviceSyncClient.generateRandomCode() }
+        }
         val syncKey = effectiveSyncCode(baseCode)
         val userPid = effectiveUserProfileId(profile.id)
         viewModelScope.launch {

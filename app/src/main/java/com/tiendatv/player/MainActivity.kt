@@ -236,9 +236,19 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                     } else {
                         val railFocusRequester = remember { FocusRequester() }
                         val homeFocusRequester = remember { FocusRequester() }
+                        val settingsEntryFocus = remember { FocusRequester() }
                         var isRailFocused by remember { mutableStateOf(false) }
                         var settingsResetTick by remember { mutableStateOf(0) }
                         var collapseCatalogSidebars by remember { mutableStateOf(false) }
+                        var pendingRailFocusOnEntry by remember { mutableStateOf(false) }
+                        LaunchedEffect(pendingRailFocusOnEntry, state.selectedTab) {
+                            if (pendingRailFocusOnEntry && (state.selectedTab == NavTab.MOVIES || state.selectedTab == NavTab.SERIES)) {
+                                delay(120L)
+                                runCatching { railFocusRequester.requestFocus() }
+                                delay(180L)
+                                pendingRailFocusOnEntry = false
+                            }
+                        }
                         LaunchedEffect(state.selectedTab, state.activeSeries, state.activeMovie, collapseCatalogSidebars) {
                             if (collapseCatalogSidebars || state.activeMovie != null) {
                                 isRailFocused = false
@@ -312,6 +322,9 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                         strings = strings,
                                         onNavigateTab = { tab ->
                                             collapseCatalogSidebars = false
+                                            if (tab == NavTab.MOVIES || tab == NavTab.SERIES) {
+                                                pendingRailFocusOnEntry = true
+                                            }
                                             viewModel.selectTab(tab)
                                         },
                                         onOpenMedia = { viewModel.openMedia(it) },
@@ -352,7 +365,10 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                         },
                                         floatingOverlay = false,
                                         railFocusRequester = railFocusRequester,
-                                        onFocusStateChanged = { isRailFocused = it }
+                                        onFocusStateChanged = { isRailFocused = it },
+                                        onExitRight = if (state.selectedTab == NavTab.SETTINGS) {
+                                            { runCatching { settingsEntryFocus.requestFocus() } }
+                                        } else null
                                     )
                                 }
 
@@ -471,7 +487,8 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                             },
                                                             sidebarsCollapsed = collapseCatalogSidebars,
                                                             onSetSidebarsCollapsed = { collapseCatalogSidebars = it },
-                                                            railExpanded = isRailFocused
+                                                            railExpanded = isRailFocused,
+                                                            startFocusOnRail = pendingRailFocusOnEntry
                                                         )
                                                     }
 
@@ -503,7 +520,8 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                             },
                                                             sidebarsCollapsed = collapseCatalogSidebars,
                                                             onSetSidebarsCollapsed = { collapseCatalogSidebars = it },
-                                                            railExpanded = isRailFocused
+                                                            railExpanded = isRailFocused,
+                                                            startFocusOnRail = pendingRailFocusOnEntry
                                                         )
                                                     }
 
@@ -575,7 +593,8 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         onSelectViewerAvatar = { viewModel.setActiveViewerProfileAvatar(it) },
                                                         onUpdateViewerProfile = { id, age, pin -> viewModel.updateViewerProfileByPrincipal(id, age, pin) },
                                                         onPreviewExpirationReminder = { viewModel.previewExpirationReminder() },
-                                                        resetToMainTick = settingsResetTick
+                                                        resetToMainTick = settingsResetTick,
+                                                        entryFocusRequester = settingsEntryFocus
                                                     )
                                                 }
                                         }
