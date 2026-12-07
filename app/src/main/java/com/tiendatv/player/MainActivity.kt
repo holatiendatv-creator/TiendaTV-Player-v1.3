@@ -243,9 +243,9 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                         var pendingRailFocusOnEntry by remember { mutableStateOf(false) }
                         LaunchedEffect(pendingRailFocusOnEntry, state.selectedTab) {
                             if (pendingRailFocusOnEntry && (state.selectedTab == NavTab.MOVIES || state.selectedTab == NavTab.SERIES)) {
-                                delay(120L)
+                                delay(40L)
                                 runCatching { railFocusRequester.requestFocus() }
-                                delay(180L)
+                                delay(120L)
                                 pendingRailFocusOnEntry = false
                             }
                         }
@@ -604,8 +604,8 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                     if (isOverlayCatalogMode) {
                                         AnimatedVisibility(
                                             visible = !collapseCatalogSidebars,
-                                            enter = slideInHorizontally(tween(380, easing = FastOutSlowInEasing)) { -it } + fadeIn(tween(280)),
-                                            exit = slideOutHorizontally(tween(380, easing = FastOutSlowInEasing)) { -it } + fadeOut(tween(240)),
+                                            enter = slideInHorizontally(tween(340, easing = FastOutSlowInEasing)) { -it } + fadeIn(tween(240)),
+                                            exit = slideOutHorizontally(tween(340, easing = FastOutSlowInEasing)) { -it } + fadeOut(tween(200)),
                                             modifier = Modifier.align(Alignment.CenterStart)
                                         ) {
                                             TiendaNavigationRail(

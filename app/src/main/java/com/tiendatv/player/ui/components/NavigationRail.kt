@@ -90,7 +90,7 @@ fun TiendaNavigationRail(
     DisposableEffect(Unit) {
         onDispose { onFocusStateChanged?.invoke(false) }
     }
-    val isExpanded = isRailFocused || selectedTab == NavTab.SETTINGS || selectedTab == NavTab.SEARCH
+    val isExpanded = floatingOverlay || isRailFocused || selectedTab == NavTab.SETTINGS || selectedTab == NavTab.SEARCH
     val railWidth by animateDpAsState(
         targetValue = if (isExpanded) 144.dp else 56.dp,
         animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),

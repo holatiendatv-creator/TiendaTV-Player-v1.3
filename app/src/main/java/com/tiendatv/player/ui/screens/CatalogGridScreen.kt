@@ -215,19 +215,11 @@ fun CatalogGridScreen(
         var pendingEnterGrid by remember { mutableStateOf(false) }
         val sidebarProgress by animateFloatAsState(
             targetValue = if (useCategorySidebar && !sidebarsCollapsed) 1f else 0f,
-            animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing),
+            animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing),
             label = "catalogSidebarSlide"
         )
-        val railExtraProgress by animateFloatAsState(
-            targetValue = if (useCategorySidebar && !sidebarsCollapsed && railExpanded) 1f else 0f,
-            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-            label = "catalogRailExpandShift"
-        )
-        val railExtraPx = with(density) { 88.dp.toPx() }
-        val totalSidebarShiftPx = with(density) { 284.dp.toPx() }
-        val activeShiftPx = if (useCategorySidebar) {
-            (totalSidebarShiftPx * sidebarProgress) + (railExtraPx * railExtraProgress)
-        } else 0f
+        val totalSidebarShiftPx = with(density) { 372.dp.toPx() }
+        val activeShiftPx = if (useCategorySidebar) totalSidebarShiftPx * sidebarProgress else 0f
         val fixedColumns = when {
             screenWidthDp >= 900 -> 7
             screenWidthDp >= 640 -> 5
@@ -545,13 +537,12 @@ fun CatalogGridScreen(
             LaunchedEffect(pendingEnterGrid, selectedCategoryId, items.firstOrNull()?.uid) {
                 if (pendingEnterGrid) {
                     if (items.isNotEmpty()) {
-                        delay(90L)
                         if (useCategorySidebar) onSetSidebarsCollapsed(true)
-                        delay(60L)
+                        delay(50L)
                         runCatching { firstPosterFocus.requestFocus() }
                         pendingEnterGrid = false
                     } else {
-                        delay(350L)
+                        delay(300L)
                         if (items.isEmpty()) pendingEnterGrid = false
                     }
                 }
@@ -780,14 +771,11 @@ fun CatalogGridScreen(
 
         AnimatedVisibility(
             visible = useCategorySidebar && !sidebarsCollapsed,
-            enter = slideInHorizontally(tween(380, easing = FastOutSlowInEasing)) { -it } + fadeIn(tween(280)),
-            exit = slideOutHorizontally(tween(380, easing = FastOutSlowInEasing)) { -it } + fadeOut(tween(240)),
+            enter = slideInHorizontally(tween(340, easing = FastOutSlowInEasing)) { -it } + fadeIn(tween(240)),
+            exit = slideOutHorizontally(tween(340, easing = FastOutSlowInEasing)) { -it } + fadeOut(tween(200)),
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .padding(start = 56.dp)
-                .graphicsLayer {
-                    translationX = railExtraPx * railExtraProgress
-                }
+                .padding(start = 144.dp)
         ) {
             CategorySidebar(
                 categories = categories,
