@@ -224,6 +224,9 @@ fun CatalogGridScreen(
         )
         val railExtraPx = with(density) { 88.dp.toPx() }
         val totalSidebarShiftPx = with(density) { 284.dp.toPx() }
+        val activeShiftPx = if (useCategorySidebar) {
+            (totalSidebarShiftPx * sidebarProgress) + (railExtraPx * railExtraProgress)
+        } else 0f
         val fixedColumns = when {
             screenWidthDp >= 900 -> 7
             screenWidthDp >= 640 -> 5
@@ -240,9 +243,7 @@ fun CatalogGridScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    if (useCategorySidebar) {
-                        translationX = (totalSidebarShiftPx * sidebarProgress) + (railExtraPx * railExtraProgress)
-                    }
+                    translationX = activeShiftPx
                 }
         ) {
             if (!useCategorySidebar) {
@@ -390,10 +391,11 @@ fun CatalogGridScreen(
                         }
                     }
 
-                    // Top-Right Compact Search & Sort Bar (discreet, like TiviMate)
+                    // Top-Right Compact Search & Sort Bar (stays pinned inside right edge during sidebar glide)
                     Row(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
+                            .graphicsLayer { translationX = -activeShiftPx }
                             .padding(top = 12.dp, end = 20.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -515,7 +517,8 @@ fun CatalogGridScreen(
                     text = "$formattedCount ${strings.itemsLabel}",
                     color = c.textSecondary,
                     fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.graphicsLayer { translationX = -activeShiftPx }
                 )
             }
 
@@ -538,13 +541,18 @@ fun CatalogGridScreen(
                 }
             }
             val firstPosterFocus = remember { FocusRequester() }
-            LaunchedEffect(pendingEnterGrid, items.firstOrNull()?.uid) {
-                if (pendingEnterGrid && items.isNotEmpty()) {
-                    delay(90L)
-                    if (useCategorySidebar) onSetSidebarsCollapsed(true)
-                    delay(60L)
-                    runCatching { firstPosterFocus.requestFocus() }
-                    pendingEnterGrid = false
+            LaunchedEffect(pendingEnterGrid, selectedCategoryId, items.firstOrNull()?.uid) {
+                if (pendingEnterGrid) {
+                    if (items.isNotEmpty()) {
+                        delay(90L)
+                        if (useCategorySidebar) onSetSidebarsCollapsed(true)
+                        delay(60L)
+                        runCatching { firstPosterFocus.requestFocus() }
+                        pendingEnterGrid = false
+                    } else {
+                        delay(350L)
+                        if (items.isEmpty()) pendingEnterGrid = false
+                    }
                 }
             }
             LaunchedEffect(Unit) {
@@ -780,7 +788,8 @@ fun CatalogGridScreen(
                 },
                 favoritesLabel = strings.myList,
                 showRecommended = true,
-                focusRestoreTick = sidebarRestoreTick
+                focusRestoreTick = sidebarRestoreTick,
+                showPanelBackground = true
             )
         }
     }

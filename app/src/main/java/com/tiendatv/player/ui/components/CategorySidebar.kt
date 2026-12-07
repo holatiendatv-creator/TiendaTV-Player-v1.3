@@ -70,7 +70,8 @@ fun CategorySidebar(
     modifier: Modifier = Modifier,
     favoritesLabel: String = strings.favorites,
     showRecommended: Boolean = false,
-    focusRestoreTick: Int = 0
+    focusRestoreTick: Int = 0,
+    showPanelBackground: Boolean = false
 ) {
     val c = LocalTiendaColors.current
     val normalizedSelectedKey = selectedCategoryId.ifBlank { "" }
@@ -110,7 +111,7 @@ fun CategorySidebar(
         modifier = modifier
             .fillMaxHeight()
             .width(228.dp)
-            .background(if (c.isDark) Color(0xE6090C15) else c.glassRail)
+            .background(if (c.isDark) (if (showPanelBackground) Color(0xE6090C15) else Color.Transparent) else c.glassRail)
     ) {
     Column(
         modifier = Modifier
@@ -260,13 +261,15 @@ fun CategorySidebar(
             }
         }
     }
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .fillMaxHeight()
-                .width(1.dp)
-                .background(if (c.isDark) Color(0x1AFFFFFF) else c.glassBorder)
-        )
+        if (showPanelBackground || !c.isDark) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .width(1.dp)
+                    .background(if (c.isDark) Color(0x1AFFFFFF) else c.glassBorder)
+            )
+        }
     }
 }
 

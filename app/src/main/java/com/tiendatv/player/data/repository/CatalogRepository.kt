@@ -25,7 +25,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.concurrent.atomic.AtomicInteger
 
 enum class SortMode {
     RECENT,
@@ -269,10 +268,8 @@ class CatalogRepository(
             mediaDao.deleteByProfile(profile.id)
         }
 
-        onProgress("MOVIE", 0.22f)
+        onProgress("LIVE", 0.18f)
         val batchChannel = Channel<List<MediaItemEntity>>(capacity = 8)
-        val completedCount = AtomicInteger(0)
-
         val writerJob = launch(Dispatchers.IO) {
             val pending = ArrayList<List<MediaItemEntity>>(5)
             for (batch in batchChannel) {
@@ -293,29 +290,30 @@ class CatalogRepository(
         }
 
         try {
-            types.map { type ->
-                async(Dispatchers.IO) {
-                    val adultCatIds = catsByType[type].orEmpty()
-                        .filter { it.isAdult }
-                        .map { it.categoryId }
-                        .toSet()
-                    xtreamClient.streamCatalogItems(
-                        profileId = profile.id,
-                        serverUrl = profile.serverUrl,
-                        username = profile.username,
-                        password = profile.password,
-                        type = type,
-                        adultCategoryIds = adultCatIds
-                    ) { batch ->
-                        batchChannel.send(batch)
-                    }
-                    when (completedCount.incrementAndGet()) {
-                        1 -> onProgress("MOVIE", 0.50f)
-                        2 -> onProgress("SERIES", 0.78f)
-                        else -> onProgress("SERIES", 0.94f)
-                    }
+            // Stream Live -> Movies -> Series cleanly one connection at a time (never trips IPTV provider rate limits)
+            // while Room writes concurrently in the background in 10,000-row transactions
+            val stages = listOf(
+                Triple(MediaType.LIVE, "LIVE", 0.35f),
+                Triple(MediaType.MOVIE, "MOVIE", 0.72f),
+                Triple(MediaType.SERIES, "SERIES", 0.95f)
+            )
+            for ((type, stageLabel, doneFraction) in stages) {
+                val adultCatIds = catsByType[type].orEmpty()
+                    .filter { it.isAdult }
+                    .map { it.categoryId }
+                    .toSet()
+                xtreamClient.streamCatalogItems(
+                    profileId = profile.id,
+                    serverUrl = profile.serverUrl,
+                    username = profile.username,
+                    password = profile.password,
+                    type = type,
+                    adultCategoryIds = adultCatIds
+                ) { batch ->
+                    batchChannel.send(batch)
                 }
-            }.awaitAll()
+                onProgress(stageLabel, doneFraction)
+            }
         } finally {
             batchChannel.close()
         }

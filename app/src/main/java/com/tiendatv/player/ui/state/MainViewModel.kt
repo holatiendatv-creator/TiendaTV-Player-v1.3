@@ -1473,13 +1473,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         pullCloudSyncIfLinked(force = false)
     }
 
+    private fun remapUidToProfile(rawUid: String, profileId: Long): String {
+        if (profileId <= 0L || rawUid.isBlank()) return rawUid
+        // Remap leading "<oldProfileId>_(LIVE|MOVIE|SERIES)_..." (with optional "vp_<slot>::" prefix) to active profileId
+        val vpPrefix = if (rawUid.startsWith("vp_") && rawUid.contains("::")) {
+            rawUid.substringBefore("::") + "::"
+        } else ""
+        val core = if (vpPrefix.isNotEmpty()) rawUid.substringAfter("::") else rawUid
+        val remappedCore = core.replaceFirst(Regex("^\d+_(?=(LIVE|MOVIE|SERIES)_)"), "${profileId}_")
+        return vpPrefix + remappedCore
+    }
+
     private suspend fun applyMergedCloudPayload(userPid: Long, payload: SyncPayload) {
+        val activePid = _state.value.activeProfile?.id ?: 0L
         val localFavs = _state.value.favoriteUids
         val skipFavs = synchronized(pendingRemovedFavoriteUids) { pendingRemovedFavoriteUids.toSet() }
         val skipHist = synchronized(pendingRemovedHistoryUids) { pendingRemovedHistoryUids.toSet() }
-        payload.favoriteUids.forEach { uid ->
-            if (!localFavs.contains(uid) && uid !in skipFavs) {
-                val item = repo.getMediaItemByUid(uid)
+        payload.favoriteUids.forEach { rawUid ->
+            val uid = remapUidToProfile(rawUid, activePid)
+            if (!localFavs.contains(uid) && uid !in skipFavs && rawUid !in skipFavs) {
+                val item = repo.getMediaItemByUid(uid) ?: repo.getMediaItemByUid(rawUid)
                 if (item != null) {
                     repo.toggleFavorite(userPid, item, currentlyFavorite = false)
                 }
@@ -1487,17 +1500,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         val localByUid = _state.value.recentlyWatched.associateBy { it.uid }
         payload.history.forEach { h ->
-            val targetUid = scopedHistoryUid(h.uid)
-            if (h.uid in skipHist || targetUid in skipHist || h.mediaUid in skipHist || unscopedHistoryUid(h.uid) in skipHist) {
+            val mappedRawUid = remapUidToProfile(h.uid, activePid)
+            val mappedMediaUid = remapUidToProfile(h.mediaUid, activePid)
+            val targetUid = scopedHistoryUid(mappedRawUid)
+            if (h.uid in skipHist || mappedRawUid in skipHist || targetUid in skipHist || h.mediaUid in skipHist || mappedMediaUid in skipHist || unscopedHistoryUid(h.uid) in skipHist) {
                 return@forEach
             }
-            val local = localByUid[targetUid] ?: localByUid[h.uid]
+            val local = localByUid[targetUid] ?: localByUid[mappedRawUid] ?: localByUid[h.uid]
             if (local == null || h.lastWatchedAt > local.lastWatchedAt) {
                 repo.saveWatchProgress(
                     WatchHistoryEntity(
                         uid = targetUid,
                         profileId = userPid,
-                        mediaUid = h.mediaUid,
+                        mediaUid = mappedMediaUid,
                         type = h.type,
                         title = h.title,
                         subtitle = h.subtitle,
