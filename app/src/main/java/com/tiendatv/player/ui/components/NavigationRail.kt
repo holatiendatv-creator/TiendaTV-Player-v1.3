@@ -177,20 +177,20 @@ fun TiendaNavigationRail(
             val pillBg by animateColorAsState(
                 targetValue = when {
                     selected -> c.accentSoft
-                    c.isDark -> Color(0x9E10131C)
-                    else -> c.glassSurface
+                    c.isDark -> Color.Transparent
+                    else -> Color.Transparent
                 },
-                animationSpec = tween(130),
+                animationSpec = tween(180),
                 label = "railItemBg"
             )
             val pillBorder by animateColorAsState(
-                targetValue = if (selected) c.accent.copy(alpha = 0.55f) else Color(0x24FFFFFF),
-                animationSpec = tween(130),
+                targetValue = if (selected) c.accent.copy(alpha = 0.55f) else Color.Transparent,
+                animationSpec = tween(180),
                 label = "railItemBorder"
             )
             val tint by animateColorAsState(
-                targetValue = if (selected) c.accent else Color(0xE6FFFFFF),
-                animationSpec = tween(130),
+                targetValue = if (selected) c.accent else Color(0xB8FFFFFF),
+                animationSpec = tween(180),
                 label = "railItemTint"
             )
             val itemMod = if (selected && railFocusRequester != null) {
@@ -209,7 +209,7 @@ fun TiendaNavigationRail(
                     )
                     .clip(shape)
                     .background(pillBg)
-                    .border(1.dp, if (c.isDark) pillBorder else c.glassBorder, shape)
+                    .border(1.dp, pillBorder, shape)
                     .padding(vertical = 10.dp, horizontal = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Start

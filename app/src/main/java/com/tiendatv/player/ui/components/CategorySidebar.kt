@@ -295,22 +295,18 @@ private fun CategorySidebarRow(
     val c = LocalTiendaColors.current
     val shape = RoundedCornerShape(12.dp)
     val bgColor by animateColorAsState(
-        targetValue = when {
-            selected -> c.accentSoft
-            c.isDark -> Color(0x8C10131C)
-            else -> c.glassSurface
-        },
-        animationSpec = tween(140),
+        targetValue = if (selected) c.accentSoft else Color.Transparent,
+        animationSpec = tween(180),
         label = "catRowBg"
     )
     val borderColor by animateColorAsState(
-        targetValue = if (selected) c.accent.copy(alpha = 0.55f) else Color(0x20FFFFFF),
-        animationSpec = tween(140),
+        targetValue = if (selected) c.accent.copy(alpha = 0.55f) else Color.Transparent,
+        animationSpec = tween(180),
         label = "catRowBorder"
     )
     val textColor by animateColorAsState(
-        targetValue = if (selected) c.accent else if (c.isDark) Color(0xE6FFFFFF) else c.textPrimary,
-        animationSpec = tween(140),
+        targetValue = if (selected) c.accent else if (c.isDark) Color(0xBDFFFFFF) else c.textPrimary,
+        animationSpec = tween(180),
         label = "catRowText"
     )
 
@@ -324,7 +320,7 @@ private fun CategorySidebarRow(
             )
             .clip(shape)
             .background(bgColor)
-            .border(1.dp, if (c.isDark) borderColor else c.glassBorder, shape)
+            .border(1.dp, borderColor, shape)
             .padding(horizontal = 11.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp)

@@ -46,6 +46,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -347,11 +348,16 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                 } else {
                                     val isOverlayCatalogMode = (state.selectedTab == NavTab.MOVIES || state.selectedTab == NavTab.SERIES) &&
                                         state.activeSeries == null
-                                    val contentStartPadding = when {
+                                    val targetStartPadding = when {
                                         isOverlayCatalogMode -> 0.dp
-                                        state.selectedTab == NavTab.SETTINGS || state.selectedTab == NavTab.SEARCH -> 144.dp
+                                        state.selectedTab == NavTab.SETTINGS || state.selectedTab == NavTab.SEARCH || isRailFocused -> 144.dp
                                         else -> 56.dp
                                     }
+                                    val contentStartPadding by animateDpAsState(
+                                        targetValue = targetStartPadding,
+                                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                                        label = "contentRailLockstep"
+                                    )
                                     Box(modifier = Modifier.fillMaxSize()) {
                                     Box(
                                         modifier = Modifier
