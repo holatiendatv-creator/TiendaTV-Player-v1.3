@@ -211,8 +211,10 @@ fun SeriesDetailScreen(
                     val metaLine = buildList {
                         val yr = details?.releaseDate?.take(4)?.ifBlank { series.year } ?: series.year
                         if (yr.isNotBlank()) add(yr)
-                        if (!details?.genre.isNullOrBlank()) add(details!!.genre)
-                        if (!details?.cast.isNullOrBlank()) add("${strings.castLabel}: ${details!!.cast}")
+                        val g = details?.genre.orEmpty()
+                        if (g.isNotBlank()) add(g)
+                        val cst = details?.cast.orEmpty()
+                        if (cst.isNotBlank()) add("${strings.castLabel}: $cst")
                     }.joinToString("  •  ")
                     if (metaLine.isNotBlank()) {
                         Text(

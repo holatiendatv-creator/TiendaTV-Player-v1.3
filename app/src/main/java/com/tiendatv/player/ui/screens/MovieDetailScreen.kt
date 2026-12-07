@@ -92,9 +92,9 @@ fun MovieDetailScreen(
     }
 
     val backdropUrl = remember(details, movie) {
-        details?.backdropUrl?.ifBlank {
-            details.coverUrl.ifBlank { movie.backdropUrl.ifBlank { movie.logoUrl } }
-        } ?: movie.backdropUrl.ifBlank { movie.logoUrl }
+        listOf(details?.backdropUrl, details?.coverUrl, movie.backdropUrl, movie.logoUrl)
+            .firstOrNull { !it.isNullOrBlank() }
+            .orEmpty()
     }
     val title = remember(details, movie) {
         details?.title?.ifBlank { movie.name } ?: movie.name
