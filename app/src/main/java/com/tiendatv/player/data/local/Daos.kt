@@ -18,6 +18,9 @@ interface ProfileDao {
     @Query("SELECT * FROM profiles WHERE isActive = 1 LIMIT 1")
     suspend fun getActive(): ProfileEntity?
 
+    @Query("SELECT * FROM profiles ORDER BY id ASC")
+    suspend fun getAll(): List<ProfileEntity>
+
     @Query("SELECT * FROM profiles WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): ProfileEntity?
 

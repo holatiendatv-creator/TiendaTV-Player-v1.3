@@ -82,20 +82,41 @@ class CatalogRepository(
                 IllegalStateException(auth.errorMessage ?: "Authentication failed")
             )
         }
+        val cleanUser = username.trim()
+        val cleanPass = password.trim()
+        val cleanName = name.trim().ifBlank { cleanUser }
         val profileId = db.withTransaction {
+            val existing = profileDao.getAll().firstOrNull {
+                it.type == ProfileType.XTREAM && it.username.equals(cleanUser, ignoreCase = true)
+            }
             profileDao.deactivateAll()
-            profileDao.insert(
-                ProfileEntity(
-                    name = name.trim().ifBlank { username.trim() },
-                    type = ProfileType.XTREAM,
-                    serverUrl = normalized,
-                    username = username.trim(),
-                    password = password.trim(),
-                    epgUrl = xtreamClient.buildXmltvUrl(normalized, username.trim(), password.trim()),
-                    isActive = true,
-                    expirationDate = auth.expirationDate
+            if (existing != null) {
+                profileDao.update(
+                    existing.copy(
+                        name = cleanName,
+                        serverUrl = normalized,
+                        username = cleanUser,
+                        password = cleanPass,
+                        epgUrl = xtreamClient.buildXmltvUrl(normalized, cleanUser, cleanPass),
+                        isActive = true,
+                        expirationDate = auth.expirationDate
+                    )
                 )
-            )
+                existing.id
+            } else {
+                profileDao.insert(
+                    ProfileEntity(
+                        name = cleanName,
+                        type = ProfileType.XTREAM,
+                        serverUrl = normalized,
+                        username = cleanUser,
+                        password = cleanPass,
+                        epgUrl = xtreamClient.buildXmltvUrl(normalized, cleanUser, cleanPass),
+                        isActive = true,
+                        expirationDate = auth.expirationDate
+                    )
+                )
+            }
         }
         val saved = profileDao.getById(profileId)
             ?: return@withContext Result.failure(IllegalStateException("Failed to save profile"))
@@ -135,6 +156,41 @@ class CatalogRepository(
             profileDao.deactivateAll()
             profileDao.activate(profileId)
         }
+    }
+
+    /**
+     * If MAC activation previously created a duplicate ProfileEntity for the same username,
+     * switch back to the original (lowest-ID) profile so Continue Watching & My List are restored.
+     */
+    suspend fun recoverOriginalProfileIfDuplicated(): Boolean = withContext(Dispatchers.IO) {
+        val all = profileDao.getAll()
+        val active = all.firstOrNull { it.isActive } ?: return@withContext false
+        if (active.type != ProfileType.XTREAM || active.username.isBlank()) return@withContext false
+        val original = all.firstOrNull {
+            it.type == ProfileType.XTREAM &&
+                it.username.equals(active.username, ignoreCase = true) &&
+                it.id < active.id
+        } ?: return@withContext false
+        db.withTransaction {
+            profileDao.deactivateAll()
+            profileDao.update(
+                original.copy(
+                    name = active.name.ifBlank { original.name },
+                    serverUrl = active.serverUrl.ifBlank { original.serverUrl },
+                    password = active.password.ifBlank { original.password },
+                    epgUrl = active.epgUrl.ifBlank { original.epgUrl },
+                    isActive = true,
+                    expirationDate = active.expirationDate.ifBlank { original.expirationDate }
+                )
+            )
+            mediaDao.deleteByProfile(active.id)
+            categoryDao.deleteByProfile(active.id)
+            favoriteDao.deleteByProfile(active.id)
+            historyDao.clearProfileHistory(active.id)
+            epgDao.deleteByProfile(active.id)
+            profileDao.deleteById(active.id)
+        }
+        true
     }
 
     suspend fun deleteProfile(profileId: Long) = withContext(Dispatchers.IO) {

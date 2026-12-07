@@ -105,7 +105,7 @@ fun TiendaNavigationRail(
         modifier = modifier
             .fillMaxHeight()
             .width(railWidth)
-            .background(if (c.isDark) Color.Transparent else c.glassRail)
+            .background(if (c.isDark) (if (floatingOverlay) Color(0xF5070A12) else Color.Transparent) else c.glassRail)
             .onFocusChanged {
                 val focused = it.hasFocus
                 if (focused != isRailFocused) {

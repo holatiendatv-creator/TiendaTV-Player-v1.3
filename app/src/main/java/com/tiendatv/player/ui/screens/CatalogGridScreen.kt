@@ -133,7 +133,8 @@ fun CatalogGridScreen(
     initialScrollOffset: Int = 0,
     onSaveScrollFocus: (categoryId: String, focusedUid: String?, index: Int, offset: Int) -> Unit = { _, _, _, _ -> },
     sidebarsCollapsed: Boolean = false,
-    onSetSidebarsCollapsed: (Boolean) -> Unit = {}
+    onSetSidebarsCollapsed: (Boolean) -> Unit = {},
+    railExpanded: Boolean = false
 ) {
     val c = LocalTiendaColors.current
     val useCategorySidebar = LocalConfiguration.current.screenWidthDp >= 640
@@ -216,6 +217,12 @@ fun CatalogGridScreen(
             animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing),
             label = "catalogSidebarSlide"
         )
+        val railExtraProgress by animateFloatAsState(
+            targetValue = if (useCategorySidebar && !sidebarsCollapsed && railExpanded) 1f else 0f,
+            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+            label = "catalogRailExpandShift"
+        )
+        val railExtraPx = with(density) { 88.dp.toPx() }
         val totalSidebarShiftPx = with(density) { 284.dp.toPx() }
         val fixedColumns = when {
             screenWidthDp >= 900 -> 7
@@ -234,7 +241,7 @@ fun CatalogGridScreen(
                 .fillMaxSize()
                 .graphicsLayer {
                     if (useCategorySidebar) {
-                        translationX = totalSidebarShiftPx * sidebarProgress
+                        translationX = (totalSidebarShiftPx * sidebarProgress) + (railExtraPx * railExtraProgress)
                     }
                 }
         ) {
@@ -759,6 +766,9 @@ fun CatalogGridScreen(
             modifier = Modifier
                 .align(Alignment.CenterStart)
                 .padding(start = 56.dp)
+                .graphicsLayer {
+                    translationX = railExtraPx * railExtraProgress
+                }
         ) {
             CategorySidebar(
                 categories = categories,

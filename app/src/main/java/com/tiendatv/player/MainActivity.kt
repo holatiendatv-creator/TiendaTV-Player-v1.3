@@ -472,7 +472,8 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                                 moviesScrollMemory[catId] = Triple(uid, idx, off)
                                                             },
                                                             sidebarsCollapsed = collapseCatalogSidebars,
-                                                            onSetSidebarsCollapsed = { collapseCatalogSidebars = it }
+                                                            onSetSidebarsCollapsed = { collapseCatalogSidebars = it },
+                                                            railExpanded = isRailFocused
                                                         )
                                                     }
 
@@ -503,7 +504,8 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                                 seriesScrollMemory[catId] = Triple(uid, idx, off)
                                                             },
                                                             sidebarsCollapsed = collapseCatalogSidebars,
-                                                            onSetSidebarsCollapsed = { collapseCatalogSidebars = it }
+                                                            onSetSidebarsCollapsed = { collapseCatalogSidebars = it },
+                                                            railExpanded = isRailFocused
                                                         )
                                                     }
 

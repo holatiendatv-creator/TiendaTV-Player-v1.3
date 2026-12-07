@@ -162,6 +162,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val myMac = MacActivationClient.getDeviceMacId(application)
         _state.update { it.copy(deviceMacId = myMac) }
         viewModelScope.launch {
+            runCatching { repo.recoverOriginalProfileIfDuplicated() }
             delay(900L)
             checkMacActivation(silent = true)
         }
@@ -505,10 +506,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 when (resp.status) {
                     "active" -> {
                         val cur = _state.value.activeProfile
+                        val normCurSrv = cur?.serverUrl?.trim()?.removeSuffix("/").orEmpty()
+                        val normRespSrv = resp.serverUrl.trim().removeSuffix("/")
                         val needsApply = cur == null ||
-                            (resp.serverUrl.isNotBlank() && !cur.serverUrl.equals(resp.serverUrl, ignoreCase = true)) ||
-                            (resp.username.isNotBlank() && cur.username != resp.username) ||
-                            (resp.password.isNotBlank() && cur.password != resp.password)
+                            (normRespSrv.isNotBlank() && !normCurSrv.equals(normRespSrv, ignoreCase = true)) ||
+                            (resp.username.isNotBlank() && !cur.username.equals(resp.username.trim(), ignoreCase = true)) ||
+                            (resp.password.isNotBlank() && cur.password != resp.password.trim())
                         _state.update {
                             it.copy(
                                 macStatus = "active",
