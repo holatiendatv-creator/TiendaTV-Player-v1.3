@@ -249,12 +249,8 @@ fun LiveTvScreen(
                     val restoreUid = focusedChannel?.uid
                     if (restoreUid != null) {
                         val idx = channels.indexOfFirst { it.uid == restoreUid }
-                        if (idx >= 0) {
-                            if (listState.layoutInfo.visibleItemsInfo.none { it.index == idx }) {
-                                listState.scrollToItem((idx - 2).coerceAtLeast(0))
-                            }
-                            delay(80L)
-                            runCatching { lastFocusedChannelFocus.requestFocus() }
+                        if (idx >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == idx }) {
+                            listState.scrollToItem((idx - 2).coerceAtLeast(0))
                         }
                     }
                 }

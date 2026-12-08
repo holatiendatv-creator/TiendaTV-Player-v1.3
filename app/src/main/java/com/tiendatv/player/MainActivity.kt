@@ -362,16 +362,12 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                 } else {
                                     val isOverlayCatalogMode = (state.selectedTab == NavTab.MOVIES || state.selectedTab == NavTab.SERIES) &&
                                         state.activeSeries == null
-                                    val targetStartPadding = when {
-                                        isOverlayCatalogMode -> 0.dp
-                                        state.selectedTab == NavTab.SETTINGS || state.selectedTab == NavTab.SEARCH || isRailFocused -> 144.dp
-                                        else -> 56.dp
-                                    }
-                                    val contentStartPadding by animateDpAsState(
-                                        targetValue = targetStartPadding,
+                                    val railSpaceDp by animateDpAsState(
+                                        targetValue = if (state.selectedTab == NavTab.SETTINGS || state.selectedTab == NavTab.SEARCH || isRailFocused) 144.dp else 56.dp,
                                         animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
                                         label = "contentRailLockstep"
                                     )
+                                    val contentStartPadding = if (isOverlayCatalogMode) 0.dp else railSpaceDp
                                     Box(modifier = Modifier.fillMaxSize()) {
                                     Box(
                                         modifier = Modifier
