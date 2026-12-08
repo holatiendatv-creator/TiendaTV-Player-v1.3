@@ -37,6 +37,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -97,13 +98,25 @@ fun SeriesDetailScreen(
                 ?: 1
         )
     }
+    val backButtonFocus = remember { FocusRequester() }
     val resumeButtonFocus = remember { FocusRequester() }
-    LaunchedEffect(isLoading, resumeTargetEpisode?.id) {
-        if (!isLoading && resumeTargetEpisode != null) {
+    val quickEp = resumeTargetEpisode ?: allEpisodes.firstOrNull()
+    var focusedReadyOnce by remember(series.uid) { mutableStateOf(false) }
+
+    LaunchedEffect(series.uid) {
+        delay(60L)
+        if (isLoading) {
+            runCatching { backButtonFocus.requestFocus() }
+        }
+    }
+    LaunchedEffect(isLoading, quickEp?.id) {
+        if (!isLoading && !focusedReadyOnce) {
+            focusedReadyOnce = true
             delay(80L)
-            try {
-                resumeButtonFocus.requestFocus()
-            } catch (_: Exception) {
+            if (quickEp != null) {
+                runCatching { resumeButtonFocus.requestFocus() }
+            } else {
+                runCatching { backButtonFocus.requestFocus() }
             }
         }
     }
@@ -111,7 +124,7 @@ fun SeriesDetailScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(top = 14.dp, end = 20.dp, start = 12.dp, bottom = 14.dp),
+            .padding(top = 18.dp, end = 28.dp, start = 28.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // Header banner with quick Resume Episode pill
@@ -156,11 +169,11 @@ fun SeriesDetailScreen(
                         text = strings.back,
                         icon = Icons.AutoMirrored.Rounded.ArrowBack,
                         darkGlass = true,
+                        modifier = Modifier.focusRequester(backButtonFocus),
                         onClick = onBack,
                         horizontalPadding = 14.dp,
                         verticalPadding = 8.dp
                     )
-                    val quickEp = resumeTargetEpisode ?: allEpisodes.firstOrNull()
                     if (quickEp != null) {
                         val label = if (resumeTargetEpisode != null) {
                             "${strings.resumeEpisode} S${quickEp.seasonNumber} E${quickEp.episodeNumber}"

@@ -298,6 +298,20 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                 onToggleFavorite = { viewModel.toggleFavorite(openMovie) },
                                 onBack = { viewModel.closeMovieDetail() }
                             )
+                        } else if (state.activeSeries != null) {
+                            val openSeries = state.activeSeries!!
+                            SeriesDetailScreen(
+                                series = openSeries,
+                                details = state.activeSeriesDetails,
+                                episodeHistory = state.activeSeriesHistory,
+                                lastWatchedEpisodeUid = state.lastWatchedSeriesEpisodeUid,
+                                isLoading = state.loadingSeriesDetails,
+                                isFavorite = openSeries.uid in state.favoriteUids,
+                                strings = strings,
+                                onPlayEpisode = { ep -> viewModel.playSeriesEpisode(openSeries, ep) },
+                                onToggleFavorite = { viewModel.toggleFavorite(openSeries) },
+                                onBack = { viewModel.closeSeriesDetail() }
+                            )
                         } else {
                             val isHomeMode = state.selectedTab == NavTab.HOME && state.activeSeries == null
                             val watchProgressMap = remember(state.recentlyWatched) {
@@ -364,35 +378,6 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                             .fillMaxSize()
                                             .padding(start = contentStartPadding)
                                     ) {
-                                    AnimatedContent(
-                                        targetState = state.activeSeries,
-                                        transitionSpec = {
-                                            if (targetState != null) {
-                                                (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 18 }) togetherWith
-                                                    fadeOut(tween(150))
-                                            } else {
-                                                fadeIn(tween(180)) togetherWith
-                                                    (fadeOut(tween(160)) + slideOutVertically(tween(160)) { it / 18 })
-                                            }
-                                        },
-                                        label = "seriesDetailTransition"
-                                    ) { openSeries ->
-                                        if (openSeries != null) {
-                                            SeriesDetailScreen(
-                                                series = openSeries,
-                                                details = state.activeSeriesDetails,
-                                                episodeHistory = state.activeSeriesHistory,
-                                                lastWatchedEpisodeUid = state.lastWatchedSeriesEpisodeUid,
-                                                isLoading = state.loadingSeriesDetails,
-                                                isFavorite = openSeries.uid in state.favoriteUids,
-                                                strings = strings,
-                                                onPlayEpisode = { ep ->
-                                                    viewModel.playSeriesEpisode(openSeries, ep)
-                                                },
-                                                onToggleFavorite = { viewModel.toggleFavorite(openSeries) },
-                                                onBack = { viewModel.closeSeriesDetail() }
-                                            )
-                                        } else {
                                             when (state.selectedTab) {
                                                     NavTab.HOME -> HomeScreen(
                                                         counts = state.counts,
@@ -586,8 +571,6 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         onExitLeft = { runCatching { railFocusRequester.requestFocus() } }
                                                     )
                                                 }
-                                        }
-                                    }
                                     }
                                     AnimatedVisibility(
                                         visible = !isOverlayCatalogMode || !collapseCatalogSidebars,
