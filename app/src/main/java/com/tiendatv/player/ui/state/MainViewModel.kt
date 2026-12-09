@@ -634,10 +634,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun syncProfile(profile: ProfileEntity) {
         viewModelScope.launch {
-            _state.update { it.copy(syncProgress = SyncProgress(isSyncing = true, stage = "SYNC", progressFraction = 0.05f)) }
-            val res = repo.syncProfileCatalog(profile) { stage, fraction ->
+            val existingCounts = repo.getCounts(profile.id, includeAdult = true)
+            val hasExistingCatalog = (existingCounts.liveCount + existingCounts.movieCount + existingCounts.seriesCount) > 0
+            _state.update {
+                it.copy(
+                    syncProgress = SyncProgress(
+                        isSyncing = true,
+                        stage = "SYNC",
+                        progressFraction = 0.05f,
+                        isBackground = hasExistingCatalog
+                    )
+                )
+            }
+            val res = repo.syncProfileCatalog(profile, isBackgroundRefresh = hasExistingCatalog) { stage, fraction ->
                 _state.update {
-                    it.copy(syncProgress = SyncProgress(isSyncing = true, stage = stage, progressFraction = fraction))
+                    it.copy(
+                        syncProgress = SyncProgress(
+                            isSyncing = true,
+                            stage = stage,
+                            progressFraction = fraction,
+                            isBackground = hasExistingCatalog
+                        )
+                    )
                 }
             }
             if (res.isSuccess) {
@@ -647,7 +665,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     syncProgress = SyncProgress(
                         isSyncing = false,
-                        error = res.exceptionOrNull()?.message
+                        error = res.exceptionOrNull()?.message,
+                        isBackground = false
                     )
                 )
             }
@@ -934,8 +953,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             viewModelScope.launch {
                 val prev = repo.getWatchProgress(scopedHistoryUid(item.uid))
-                val savedPos = prev?.positionMs ?: 0L
                 val savedDur = prev?.durationMs ?: 0L
+                val savedPos = effectiveResumePosMs(prev?.positionMs ?: 0L, savedDur)
                 _state.update {
                     if (it.activeMovie?.uid == item.uid) {
                         it.copy(activeMovieSavedPosMs = savedPos, activeMovieSavedDurationMs = savedDur)
@@ -954,7 +973,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     settingsStore.setLastLiveChannelUid(item.uid)
                 }
                 val prev = repo.getWatchProgress(scopedHistoryUid(item.uid))
-                val savedPos = if (item.type == MediaType.LIVE) 0L else (prev?.positionMs ?: 0L)
+                val savedPos = if (item.type == MediaType.LIVE) 0L else effectiveResumePosMs(prev?.positionMs ?: 0L, prev?.durationMs ?: 0L)
                 val beh = _state.value.settings.resumeBehavior
                 val req = PlaybackRequest(
                     uid = item.uid,
@@ -976,11 +995,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun effectiveResumePosMs(positionMs: Long, durationMs: Long): Long {
+        if (positionMs <= 0L) return 0L
+        if (durationMs > 0L) {
+            val nearEnd = positionMs >= (durationMs - 45_000L).coerceAtLeast(0L)
+            val pctWatched = (positionMs.toFloat() / durationMs.toFloat()) >= 0.93f
+            if (nearEnd || pctWatched) return 0L
+        }
+        return positionMs
+    }
+
     fun playSeriesEpisode(series: MediaItemEntity, episode: SeriesEpisode) {
         val epUid = "${series.uid}_ep_${episode.id}"
         viewModelScope.launch {
             val prev = repo.getWatchProgress(scopedHistoryUid(epUid))
-            val savedPos = prev?.positionMs ?: 0L
+            val savedPos = effectiveResumePosMs(prev?.positionMs ?: 0L, prev?.durationMs ?: 0L)
             val beh = _state.value.settings.resumeBehavior
             val req = PlaybackRequest(
                 uid = epUid,
@@ -1004,7 +1033,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun resumeHistory(entry: WatchHistoryEntity) {
         val profile = _state.value.activeProfile
         val beh = _state.value.settings.resumeBehavior
-        val savedPos = if (entry.type == MediaType.LIVE) 0L else entry.positionMs
+        val savedPos = if (entry.type == MediaType.LIVE) 0L else effectiveResumePosMs(entry.positionMs, entry.durationMs)
         val req = PlaybackRequest(
             uid = unscopedHistoryUid(entry.uid),
             mediaUid = entry.mediaUid,
@@ -1114,11 +1143,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (movie != null) {
             viewModelScope.launch {
                 val prev = repo.getWatchProgress(scopedHistoryUid(movie.uid))
+                val dur = prev?.durationMs ?: 0L
+                val pos = effectiveResumePosMs(prev?.positionMs ?: 0L, dur)
                 _state.update {
                     if (it.activeMovie?.uid == movie.uid) {
                         it.copy(
-                            activeMovieSavedPosMs = prev?.positionMs ?: 0L,
-                            activeMovieSavedDurationMs = prev?.durationMs ?: 0L
+                            activeMovieSavedPosMs = pos,
+                            activeMovieSavedDurationMs = dur
                         )
                     } else it
                 }
@@ -1131,7 +1162,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun playActiveMovie(startOver: Boolean = false) {
         val movie = _state.value.activeMovie ?: return
         val details = _state.value.activeMovieDetails
-        val savedPos = if (startOver) 0L else _state.value.activeMovieSavedPosMs
+        val savedPos = if (startOver) 0L else effectiveResumePosMs(
+            _state.value.activeMovieSavedPosMs,
+            _state.value.activeMovieSavedDurationMs
+        )
         val req = PlaybackRequest(
             uid = movie.uid,
             mediaUid = movie.uid,

@@ -680,7 +680,9 @@ fun CatalogGridScreen(
                             onOpenItem(media)
                         },
                         onToggleFavorite = {
-                            if (selectedCategoryId == CatalogRepository.CAT_HISTORY) {
+                            if (selectedCategoryId == CatalogRepository.CAT_HISTORY ||
+                                selectedCategoryId == CatalogRepository.CAT_FAVORITES
+                            ) {
                                 historyDialogOpenedAtMs = System.currentTimeMillis()
                                 historyActionItem = media
                             } else {
@@ -710,11 +712,12 @@ fun CatalogGridScreen(
 
             val targetHistoryMedia = historyActionItem
             if (targetHistoryMedia != null) {
-                val removeFocus = remember { FocusRequester() }
+                val cancelFocus = remember { FocusRequester() }
                 val isFav = favoriteUids.contains(targetHistoryMedia.uid)
+                val isHistoryView = selectedCategoryId == CatalogRepository.CAT_HISTORY
                 LaunchedEffect(targetHistoryMedia.uid) {
-                    delay(60L)
-                    runCatching { removeFocus.requestFocus() }
+                    delay(80L)
+                    runCatching { cancelFocus.requestFocus() }
                 }
                 Dialog(onDismissRequest = { historyActionItem = null }) {
                     GlassCard(
@@ -733,27 +736,26 @@ fun CatalogGridScreen(
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            GlassPillButton(
-                                text = strings.removeFromContinueWatching,
-                                icon = Icons.Rounded.Delete,
-                                primary = true,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .focusRequester(removeFocus),
-                                onClick = {
-                                    if (System.currentTimeMillis() - historyDialogOpenedAtMs >= 450L) {
-                                        val item = targetHistoryMedia
-                                        historyActionItem = null
-                                        onRemoveFromHistory(item)
+                            if (isHistoryView) {
+                                GlassPillButton(
+                                    text = strings.removeFromContinueWatching,
+                                    icon = Icons.Rounded.Delete,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = {
+                                        if (System.currentTimeMillis() - historyDialogOpenedAtMs >= 650L) {
+                                            val item = targetHistoryMedia
+                                            historyActionItem = null
+                                            onRemoveFromHistory(item)
+                                        }
                                     }
-                                }
-                            )
+                                )
+                            }
                             GlassPillButton(
                                 text = if (isFav) strings.removeFromMyList else strings.addToMyList,
                                 icon = Icons.Rounded.Favorite,
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = {
-                                    if (System.currentTimeMillis() - historyDialogOpenedAtMs >= 450L) {
+                                    if (System.currentTimeMillis() - historyDialogOpenedAtMs >= 650L) {
                                         val item = targetHistoryMedia
                                         historyActionItem = null
                                         onToggleFavorite(item)
@@ -762,9 +764,12 @@ fun CatalogGridScreen(
                             )
                             GlassPillButton(
                                 text = strings.cancel,
-                                modifier = Modifier.fillMaxWidth(),
+                                primary = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(cancelFocus),
                                 onClick = {
-                                    if (System.currentTimeMillis() - historyDialogOpenedAtMs >= 450L) {
+                                    if (System.currentTimeMillis() - historyDialogOpenedAtMs >= 650L) {
                                         historyActionItem = null
                                     }
                                 }

@@ -315,9 +315,14 @@ class TiendaPlayerController(
         // - Live TV: fast channel zapping & low live-edge drift
         // - VOD (Movies/Series): deep time-prioritized cushion + 5s back-buffer for instant in-RAM audio switching
         val loadControl = if (isLiveMode) {
+            val (liveMinMs, liveMaxMs, liveStartMs, liveRebufMs) = when (bufferPreset) {
+                BufferPreset.HIGH -> intArrayOf(20_000, 20_000, 2_500, 5_000)
+                BufferPreset.MAX -> intArrayOf(30_000, 30_000, 3_500, 7_000)
+                else -> intArrayOf(12_000, 12_000, 1_500, 3_000)
+            }
             DefaultLoadControl.Builder()
                 .setAllocator(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
-                .setBufferDurationsMs(12_000, 12_000, 1_500, 3_000)
+                .setBufferDurationsMs(liveMinMs, liveMaxMs, liveStartMs, liveRebufMs)
                 .setBackBuffer(0, false)
                 .setTargetBufferBytes(C.LENGTH_UNSET)
                 .setPrioritizeTimeOverSizeThresholds(true)

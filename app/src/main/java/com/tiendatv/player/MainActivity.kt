@@ -260,7 +260,8 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                             }
                         }
 
-                        BackHandler(enabled = state.activeSeries == null && state.activeMovie == null && !collapseCatalogSidebars && !state.syncProgress.isSyncing) {
+                        val isBlockingSync = state.syncProgress.isSyncing && !state.syncProgress.isBackground
+                        BackHandler(enabled = state.activeSeries == null && state.activeMovie == null && !collapseCatalogSidebars && !isBlockingSync) {
                             when {
                                 showExitDialog -> showExitDialog = false
                                 state.selectedTab != NavTab.HOME -> {
@@ -279,7 +280,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                             }
                         }
 
-                        if (state.syncProgress.isSyncing) {
+                        if (isBlockingSync) {
                             CleanFullScreenSync(
                                 stage = state.syncProgress.stage,
                                 progress = state.syncProgress.progressFraction,
@@ -597,6 +598,16 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                     }
                                     }
                             }
+                        }
+                        if (state.syncProgress.isSyncing && state.syncProgress.isBackground) {
+                            BackgroundSyncPill(
+                                stage = state.syncProgress.stage,
+                                progress = state.syncProgress.progressFraction,
+                                title = strings.syncingCatalog,
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(end = 24.dp, bottom = 20.dp)
+                            )
                         }
                     }
                     }
@@ -1044,5 +1055,48 @@ private fun CleanFullScreenSync(stage: String, progress: Float, title: String) {
                     .clip(RoundedCornerShape(4.dp))
             )
         }
+    }
+}
+
+@Composable
+private fun BackgroundSyncPill(
+    stage: String,
+    progress: Float,
+    title: String,
+    modifier: Modifier = Modifier
+) {
+    val c = LocalTiendaColors.current
+    val stageLabel = when (stage) {
+        "LIVE" -> "Live TV"
+        "MOVIE" -> "Movies"
+        "SERIES" -> "Series"
+        else -> ""
+    }
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(c.glassSurfaceElevated.copy(alpha = 0.88f))
+            .border(1.dp, c.glassBorder.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .width(210.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = if (stageLabel.isNotBlank()) "$title • $stageLabel" else title,
+            color = c.textSecondary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        LinearProgressIndicator(
+            progress = { progress.coerceIn(0.05f, 1f) },
+            color = c.accent,
+            trackColor = c.glassBorder.copy(alpha = 0.45f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
+        )
     }
 }

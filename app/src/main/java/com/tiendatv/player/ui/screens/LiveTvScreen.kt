@@ -613,11 +613,11 @@ fun LiveTvScreen(
 
     val targetHistoryCh = historyActionChannel
     if (targetHistoryCh != null) {
-        val removeFocus = remember { FocusRequester() }
+        val cancelFocus = remember { FocusRequester() }
         val isFav = favoriteUids.contains(targetHistoryCh.uid)
         LaunchedEffect(targetHistoryCh.uid) {
-            delay(60L)
-            runCatching { removeFocus.requestFocus() }
+            delay(80L)
+            runCatching { cancelFocus.requestFocus() }
         }
         Dialog(onDismissRequest = { historyActionChannel = null }) {
             GlassCard(
@@ -639,12 +639,9 @@ fun LiveTvScreen(
                     GlassPillButton(
                         text = strings.removeFromContinueWatching,
                         icon = Icons.Rounded.Delete,
-                        primary = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(removeFocus),
+                        modifier = Modifier.fillMaxWidth(),
                         onClick = {
-                            if (System.currentTimeMillis() - historyDialogOpenedAtMs >= 450L) {
+                            if (System.currentTimeMillis() - historyDialogOpenedAtMs >= 650L) {
                                 val ch = targetHistoryCh
                                 historyActionChannel = null
                                 onRemoveFromHistory(ch)
@@ -656,7 +653,7 @@ fun LiveTvScreen(
                         icon = Icons.Rounded.Favorite,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = {
-                            if (System.currentTimeMillis() - historyDialogOpenedAtMs >= 450L) {
+                            if (System.currentTimeMillis() - historyDialogOpenedAtMs >= 650L) {
                                 val ch = targetHistoryCh
                                 historyActionChannel = null
                                 onToggleFavorite(ch)
@@ -665,9 +662,12 @@ fun LiveTvScreen(
                     )
                     GlassPillButton(
                         text = strings.cancel,
-                        modifier = Modifier.fillMaxWidth(),
+                        primary = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(cancelFocus),
                         onClick = {
-                            if (System.currentTimeMillis() - historyDialogOpenedAtMs >= 450L) {
+                            if (System.currentTimeMillis() - historyDialogOpenedAtMs >= 650L) {
                                 historyActionChannel = null
                             }
                         }

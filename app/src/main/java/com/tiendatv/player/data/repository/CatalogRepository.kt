@@ -44,7 +44,8 @@ data class SyncProgress(
     val isSyncing: Boolean = false,
     val stage: String = "",
     val progressFraction: Float = 0f,
-    val error: String? = null
+    val error: String? = null,
+    val isBackground: Boolean = false
 )
 
 class CatalogRepository(
@@ -205,16 +206,19 @@ class CatalogRepository(
 
     suspend fun syncProfileCatalog(
         profile: ProfileEntity,
+        isBackgroundRefresh: Boolean = false,
         onProgress: (stage: String, fraction: Float) -> Unit
     ): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             if (profile.type == ProfileType.XTREAM) {
-                syncXtreamParallel(profile, onProgress)
+                syncXtreamParallel(profile, isBackgroundRefresh, onProgress)
                 profileDao.updateSyncInfo(profile.id, System.currentTimeMillis(), profile.expirationDate)
             } else {
                 onProgress("M3U", 0.20f)
-                categoryDao.deleteByProfile(profile.id)
-                mediaDao.deleteByProfile(profile.id)
+                if (!isBackgroundRefresh) {
+                    categoryDao.deleteByProfile(profile.id)
+                    mediaDao.deleteByProfile(profile.id)
+                }
                 val summary = m3uParser.parseUrl(
                     profileId = profile.id,
                     playlistUrl = profile.serverUrl,
@@ -243,6 +247,7 @@ class CatalogRepository(
      */
     private suspend fun syncXtreamParallel(
         profile: ProfileEntity,
+        isBackgroundRefresh: Boolean = false,
         onProgress: (stage: String, fraction: Float) -> Unit
     ) = coroutineScope {
         onProgress("LIVE", 0.08f)
@@ -261,11 +266,15 @@ class CatalogRepository(
 
         val allCategories = catsByType.values.flatten()
         db.withTransaction {
-            categoryDao.deleteByProfile(profile.id)
+            if (!isBackgroundRefresh) {
+                categoryDao.deleteByProfile(profile.id)
+            }
             if (allCategories.isNotEmpty()) {
                 categoryDao.insertAll(allCategories)
             }
-            mediaDao.deleteByProfile(profile.id)
+            if (!isBackgroundRefresh) {
+                mediaDao.deleteByProfile(profile.id)
+            }
         }
 
         onProgress("LIVE", 0.18f)
