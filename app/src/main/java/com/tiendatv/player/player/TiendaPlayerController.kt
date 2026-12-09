@@ -90,6 +90,7 @@ class TiendaPlayerController(
     private var currentRequest: PlaybackRequest? = null
     private var retryCount = 0
     private var retryJob: Job? = null
+    private var stallWatchdogJob: Job? = null
     private var tickerJob: Job? = null
     private var lastSavedAtMs = 0L
     private var appliedAutoAudioForCurrentItem = false
@@ -207,8 +208,12 @@ class TiendaPlayerController(
                         val bufSec = ((exoPlayer.bufferedPosition - pos).coerceAtLeast(0L) / 1000L).toInt()
                         StreamDiagnostics.recordStall(pos, bufSec, latestSpeedMbps)
                     }
+                    if (currentRequest?.isLive == true && exoPlayer.playWhenReady) {
+                        startLiveStallWatchdog()
+                    }
                 }
                 Player.STATE_READY -> {
+                    stallWatchdogJob?.cancel()
                     hasReachedReadyOnce = true
                     if (stallStartedAtMs > 0L) {
                         val stallMs = System.currentTimeMillis() - stallStartedAtMs
@@ -232,6 +237,7 @@ class TiendaPlayerController(
                     refreshTracks(exoPlayer.currentTracks)
                 }
                 Player.STATE_ENDED -> {
+                    stallWatchdogJob?.cancel()
                     val req = currentRequest
                     if (req != null && req.isLive) {
                         scheduleReconnect("Stream ended unexpectedly")
@@ -353,8 +359,8 @@ class TiendaPlayerController(
             )
             .setAllowCrossProtocolRedirects(true)
             .setKeepPostFor302Redirects(true)
-            .setConnectTimeoutMs(20_000)
-            .setReadTimeoutMs(45_000)
+            .setConnectTimeoutMs(if (isLiveMode) 12_000 else 20_000)
+            .setReadTimeoutMs(if (isLiveMode) 12_000 else 45_000)
             .setTransferListener(transferListener)
 
         val extractorsFactory = DefaultExtractorsFactory()
@@ -456,6 +462,7 @@ class TiendaPlayerController(
         val initHost = runCatching { Uri.parse(request.streamUrl).host.orEmpty() }.getOrDefault("")
         StreamDiagnostics.startSession(request.title, request.isLive, bufferPreset.name, initHost)
         retryJob?.cancel()
+        stallWatchdogJob?.cancel()
 
         // Cleanly stop previous stream before loading the new one
         exoPlayer.stop()
@@ -489,6 +496,7 @@ class TiendaPlayerController(
     fun pauseForBackground() {
         if (isReleased) return
         retryJob?.cancel()
+        stallWatchdogJob?.cancel()
         if (exoPlayer.isPlaying) {
             persistProgressNow()
             exoPlayer.pause()
@@ -502,9 +510,23 @@ class TiendaPlayerController(
         play(req.copy(resumePositionMs = resumeAt))
     }
 
+    private fun startLiveStallWatchdog() {
+        if (stallWatchdogJob?.isActive == true) return
+        val timeoutMs = if (hasReachedReadyOnce) 8_000L else 14_000L
+        stallWatchdogJob = scope.launch {
+            delay(timeoutMs)
+            if (isReleased) return@launch
+            val req = currentRequest ?: return@launch
+            if (req.isLive && exoPlayer.playWhenReady && exoPlayer.playbackState == Player.STATE_BUFFERING) {
+                scheduleReconnect("Live stream stalled — reconnecting")
+            }
+        }
+    }
+
     private fun scheduleReconnect(reason: String) {
         if (isReleased) return
         val req = currentRequest ?: return
+        stallWatchdogJob?.cancel()
         if (retryCount >= AppConfig.MAX_PLAYER_RETRIES) {
             _uiState.update {
                 it.copy(
@@ -538,6 +560,11 @@ class TiendaPlayerController(
             val resumeAt = if (req.isLive) 0L else exoPlayer.currentPosition.coerceAtLeast(req.resumePositionMs)
             val mediaItem = MediaItem.Builder().setUri(req.streamUrl).build()
             val startPos = if (!req.isLive && resumeAt > 5_000L) resumeAt else C.TIME_UNSET
+            if (req.isLive) {
+                stallStartedAtMs = 0L
+                exoPlayer.stop()
+                exoPlayer.clearMediaItems()
+            }
             exoPlayer.setMediaItem(mediaItem, startPos)
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
@@ -714,6 +741,7 @@ class TiendaPlayerController(
         persistProgressNow()
         isReleased = true
         retryJob?.cancel()
+        stallWatchdogJob?.cancel()
         tickerJob?.cancel()
         try {
             exoPlayer.removeListener(playerListener)
