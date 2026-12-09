@@ -105,6 +105,7 @@ import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import coil.compose.AsyncImage
 import coil.imageLoader
+import coil.request.ImageRequest
 import com.tiendatv.player.data.local.CategoryEntity
 import com.tiendatv.player.data.local.EpgProgramEntity
 import com.tiendatv.player.data.local.MediaItemEntity
@@ -1192,33 +1193,19 @@ fun PlayerScreen(
 
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    // Subtle chevron indicator; D-pad Down reveals Audio / Subtitles / Aspect tools
+                    // Subtle non-focusable chevron indicator; D-pad Down reveals tools, D-pad Up returns to Play/Pause
                     Box(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusProperties { canFocus = false },
                         contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .tvFocusable(
-                                    shape = CircleShape,
-                                    focusScale = 1.1f,
-                                    focusBorderColor = Color.White,
-                                    onClick = {
-                                        pokeControls()
-                                        showToolsDrawer = !showToolsDrawer
-                                    }
-                                )
-                                .clip(CircleShape)
-                                .padding(horizontal = 12.dp, vertical = 2.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (showToolsDrawer) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = null,
-                                tint = Color(0xBBFFFFFF),
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
+                        Icon(
+                            imageVector = if (showToolsDrawer) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = Color(0xBBFFFFFF),
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
 
                     AnimatedVisibility(
@@ -1230,7 +1217,7 @@ fun PlayerScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 8.dp)
-                                .onKeyEvent { event ->
+                                .onPreviewKeyEvent { event ->
                                     if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
                                         pokeControls()
                                         showToolsDrawer = false
@@ -1418,7 +1405,17 @@ fun PlayerScreen(
                     controlsVisible = false
                     onSelectEpisode(ep)
                 },
-                onDismiss = { showEpisodesDrawer = false }
+                onDismiss = {
+                    showEpisodesDrawer = false
+                    pokeControls()
+                    runCatching {
+                        if (showToolsDrawer && hasEpisodesList) {
+                            episodesButtonFocus.requestFocus()
+                        } else {
+                            playPauseFocus.requestFocus()
+                        }
+                    }
+                }
             )
         }
 
@@ -2013,8 +2010,16 @@ private fun EpisodesDrawerOverlay(
                                 .background(Color(0x38000000))
                         ) {
                             if (thumbUrl.isNotBlank()) {
+                                val thumbContext = LocalContext.current
+                                val thumbRequest = remember(thumbUrl) {
+                                    ImageRequest.Builder(thumbContext)
+                                        .data(thumbUrl)
+                                        .size(212, 120)
+                                        .crossfade(false)
+                                        .build()
+                                }
                                 AsyncImage(
-                                    model = thumbUrl,
+                                    model = thumbRequest,
                                     contentDescription = ep.title,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
