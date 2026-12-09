@@ -137,6 +137,7 @@ fun PlayerScreen(
     onNextEpisode: () -> Unit = {},
     seriesSeasons: Map<Int, List<SeriesEpisode>> = emptyMap(),
     seriesUid: String = "",
+    seriesFallbackThumbUrl: String = "",
     seriesHistory: Map<String, WatchHistoryEntity> = emptyMap(),
     onSelectEpisode: (SeriesEpisode) -> Unit = {},
     liveCategories: List<CategoryEntity> = emptyList(),
@@ -1408,6 +1409,7 @@ fun PlayerScreen(
             EpisodesDrawerOverlay(
                 seriesSeasons = seriesSeasons,
                 seriesUid = seriesUid,
+                fallbackThumbUrl = seriesFallbackThumbUrl,
                 currentEpisodeUid = request.uid,
                 seriesHistory = seriesHistory,
                 strings = strings,
@@ -1821,6 +1823,7 @@ private fun formatDuration(ms: Long): String {
 private fun EpisodesDrawerOverlay(
     seriesSeasons: Map<Int, List<SeriesEpisode>>,
     seriesUid: String,
+    fallbackThumbUrl: String,
     currentEpisodeUid: String,
     seriesHistory: Map<String, WatchHistoryEntity>,
     strings: AppStrings,
@@ -1864,7 +1867,15 @@ private fun EpisodesDrawerOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0x70000000))
+            .background(
+                Brush.horizontalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color(0xB805070B),
+                        0.45f to Color(0x6605070B),
+                        0.72f to Color.Transparent
+                    )
+                )
+            )
             .focusProperties { canFocus = false }
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown &&
@@ -1876,16 +1887,16 @@ private fun EpisodesDrawerOverlay(
                     false
                 }
             },
-        contentAlignment = Alignment.CenterEnd
+        contentAlignment = Alignment.CenterStart
     ) {
         Column(
             modifier = Modifier
                 .fillMaxHeight()
-                .width(420.dp)
+                .width(460.dp)
                 .padding(16.dp)
                 .clip(RoundedCornerShape(20.dp))
-                .background(Color(0xF50B0D11))
-                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(20.dp))
+                .background(Color(0x94090C12))
+                .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(20.dp))
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -1902,7 +1913,7 @@ private fun EpisodesDrawerOverlay(
                 )
                 Text(
                     text = "${episodes.size}",
-                    color = Color(0x99FFFFFF),
+                    color = Color(0xB3FFFFFF),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -1924,17 +1935,17 @@ private fun EpisodesDrawerOverlay(
                                     onClick = { selectedSeason = seasonNum }
                                 )
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(if (isSelected) c.accent else Color(0x1AFFFFFF))
+                                .background(if (isSelected) c.accent else Color(0x22FFFFFF))
                                 .border(
                                     1.dp,
-                                    if (isSelected) c.accent else Color(0x28FFFFFF),
+                                    if (isSelected) c.accent else Color(0x30FFFFFF),
                                     RoundedCornerShape(999.dp)
                                 )
                                 .padding(horizontal = 14.dp, vertical = 7.dp)
                         ) {
                             Text(
                                 text = "${strings.season} $seasonNum",
-                                color = if (isSelected) Color.White else Color(0xCCFFFFFF),
+                                color = if (isSelected) Color.White else Color(0xDDFFFFFF),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -1949,14 +1960,14 @@ private fun EpisodesDrawerOverlay(
                     .weight(1f)
                     .fillMaxWidth()
                     .onPreviewKeyEvent { ev ->
-                        if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
+                        if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionRight) {
                             onDismiss()
                             true
                         } else {
                             false
                         }
                     },
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp),
                 contentPadding = PaddingValues(vertical = 2.dp)
             ) {
                 items(episodes.size, key = { idx -> episodes[idx].id }) { idx ->
@@ -1967,6 +1978,7 @@ private fun EpisodesDrawerOverlay(
                     val pct = if (hist != null && hist.durationMs > 0L) {
                         (hist.positionMs.toFloat() / hist.durationMs.toFloat()).coerceIn(0f, 1f)
                     } else 0f
+                    val thumbUrl = ep.thumbnailUrl.ifBlank { fallbackThumbUrl }
                     val rowMod = if (idx == activeIdx) {
                         Modifier
                             .fillMaxWidth()
@@ -1974,74 +1986,111 @@ private fun EpisodesDrawerOverlay(
                     } else {
                         Modifier.fillMaxWidth()
                     }
-                    Column(
+                    Row(
                         modifier = rowMod
                             .tvFocusable(
-                                shape = RoundedCornerShape(13.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 focusScale = 1.02f,
                                 focusBorderColor = Color.White,
                                 onClick = { onSelectEpisode(ep) }
                             )
-                            .clip(RoundedCornerShape(13.dp))
-                            .background(if (isCurrent) c.accentSoft else Color(0x12FFFFFF))
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (isCurrent) c.accentSoft else Color(0x1CFFFFFF))
                             .border(
                                 1.dp,
-                                if (isCurrent) c.accent else Color(0x1EFFFFFF),
-                                RoundedCornerShape(13.dp)
+                                if (isCurrent) c.accent else Color(0x26FFFFFF),
+                                RoundedCornerShape(14.dp)
                             )
-                            .padding(horizontal = 13.dp, vertical = 11.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                            .padding(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        Box(
+                            modifier = Modifier
+                                .width(106.dp)
+                                .height(60.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0x38000000))
                         ) {
-                            Text(
-                                text = "E${ep.episodeNumber} • ${ep.title.ifBlank { "${strings.episode} ${ep.episodeNumber}" }}",
-                                color = Color.White,
-                                fontSize = 13.sp,
-                                fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f).padding(end = 8.dp)
-                            )
-                            if (isCurrent) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(c.accent)
-                                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                                ) {
-                                    Text(
-                                        text = "PLAYING",
-                                        color = Color.White,
-                                        fontSize = 9.5.sp,
-                                        fontWeight = FontWeight.ExtraBold
-                                    )
-                                }
-                            } else if (ep.duration.isNotBlank()) {
-                                Text(
-                                    text = ep.duration,
-                                    color = Color(0x99FFFFFF),
-                                    fontSize = 11.sp
+                            if (thumbUrl.isNotBlank()) {
+                                AsyncImage(
+                                    model = thumbUrl,
+                                    contentDescription = ep.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
                                 )
                             }
-                        }
-                        if (pct > 0.02f) {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(3.dp)
-                                    .clip(RoundedCornerShape(99.dp))
-                                    .background(Color(0x28FFFFFF))
+                                    .align(Alignment.TopStart)
+                                    .padding(5.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xB8000000))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
                             ) {
+                                Text(
+                                    text = "E${ep.episodeNumber}",
+                                    color = Color.White,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                            if (pct > 0.02f) {
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxWidth(pct)
-                                        .fillMaxHeight()
-                                        .background(c.accent)
-                                )
+                                        .align(Alignment.BottomStart)
+                                        .fillMaxWidth()
+                                        .height(3.dp)
+                                        .background(Color(0x55000000))
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(pct)
+                                            .fillMaxHeight()
+                                            .background(c.accent)
+                                    )
+                                }
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = ep.title.ifBlank { "${strings.episode} ${ep.episodeNumber}" },
+                                color = Color.White,
+                                fontSize = 13.5.sp,
+                                fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (isCurrent) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(c.accent)
+                                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = "PLAYING",
+                                            color = Color.White,
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                    }
+                                }
+                                if (ep.duration.isNotBlank()) {
+                                    Text(
+                                        text = ep.duration,
+                                        color = Color(0xB3FFFFFF),
+                                        fontSize = 11.sp
+                                    )
+                                }
                             }
                         }
                     }

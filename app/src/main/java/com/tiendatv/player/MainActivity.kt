@@ -177,6 +177,10 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                         state.activeSeriesDetails?.seasons.orEmpty()
                     } else emptyMap(),
                     seriesUid = state.activeSeries?.uid ?: "",
+                    seriesFallbackThumbUrl = state.activeSeriesDetails?.backdropUrl
+                        ?.ifBlank { state.activeSeriesDetails?.coverUrl.orEmpty() }
+                        ?.ifBlank { state.activeSeries?.backdropUrl?.ifBlank { state.activeSeries?.logoUrl.orEmpty() }.orEmpty() }
+                        ?: state.activeSeries?.backdropUrl?.ifBlank { state.activeSeries?.logoUrl.orEmpty() }.orEmpty(),
                     seriesHistory = state.activeSeriesHistory,
                     onSelectEpisode = { ep ->
                         state.activeSeries?.let { s -> viewModel.playSeriesEpisode(s, ep) }
