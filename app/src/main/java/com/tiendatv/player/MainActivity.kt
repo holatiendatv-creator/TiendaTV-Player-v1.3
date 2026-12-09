@@ -173,6 +173,14 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                     hasNextEpisode = !activePlayback.isLive && seriesEpIdx >= 0 && seriesEpIdx < seriesEpisodes.lastIndex,
                     onPrevEpisode = { viewModel.switchSeriesEpisodeByOffset(-1) },
                     onNextEpisode = { viewModel.switchSeriesEpisodeByOffset(1) },
+                    seriesSeasons = if (!activePlayback.isLive && activePlayback.type == MediaType.SERIES) {
+                        state.activeSeriesDetails?.seasons.orEmpty()
+                    } else emptyMap(),
+                    seriesUid = state.activeSeries?.uid ?: "",
+                    seriesHistory = state.activeSeriesHistory,
+                    onSelectEpisode = { ep ->
+                        state.activeSeries?.let { s -> viewModel.playSeriesEpisode(s, ep) }
+                    },
                     liveCategories = state.liveSlice.categories,
                     selectedLiveCategoryId = state.liveSlice.selectedCategoryId,
                     liveChannels = liveList,

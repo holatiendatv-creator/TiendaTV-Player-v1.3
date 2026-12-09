@@ -31,11 +31,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Folder
@@ -106,6 +109,8 @@ import com.tiendatv.player.data.local.CategoryEntity
 import com.tiendatv.player.data.local.EpgProgramEntity
 import com.tiendatv.player.data.local.MediaItemEntity
 import com.tiendatv.player.data.local.UserSettings
+import com.tiendatv.player.data.local.WatchHistoryEntity
+import com.tiendatv.player.data.network.SeriesEpisode
 import com.tiendatv.player.ui.components.GlassCard
 import com.tiendatv.player.ui.components.GlassPillButton
 import com.tiendatv.player.ui.components.tvFocusable
@@ -130,6 +135,10 @@ fun PlayerScreen(
     hasNextEpisode: Boolean = false,
     onPrevEpisode: () -> Unit = {},
     onNextEpisode: () -> Unit = {},
+    seriesSeasons: Map<Int, List<SeriesEpisode>> = emptyMap(),
+    seriesUid: String = "",
+    seriesHistory: Map<String, WatchHistoryEntity> = emptyMap(),
+    onSelectEpisode: (SeriesEpisode) -> Unit = {},
     liveCategories: List<CategoryEntity> = emptyList(),
     selectedLiveCategoryId: String = "",
     liveChannels: List<MediaItemEntity> = emptyList(),
@@ -225,8 +234,11 @@ fun PlayerScreen(
     var showToolsDrawer by remember { mutableStateOf(false) }
     var showAudioDialog by remember { mutableStateOf(false) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
+    var showEpisodesDrawer by remember { mutableStateOf(false) }
+    val hasEpisodesList = !request.isLive && seriesSeasons.values.any { it.isNotEmpty() }
     val playPauseFocus = remember { FocusRequester() }
     val audioButtonFocus = remember { FocusRequester() }
+    val episodesButtonFocus = remember { FocusRequester() }
     val overlayFocus = remember { FocusRequester() }
     val errorRetryFocus = remember { FocusRequester() }
 
@@ -272,8 +284,8 @@ fun PlayerScreen(
     }
 
     // Auto-hide full HUD controls after 6 seconds of inactivity while playing
-    LaunchedEffect(controlsVisible, lastInteractionMs, state.isPlaying, showAudioDialog, showSubtitleDialog, showChannelOverlay) {
-        if (controlsVisible && state.isPlaying && !showAudioDialog && !showSubtitleDialog && !showChannelOverlay) {
+    LaunchedEffect(controlsVisible, lastInteractionMs, state.isPlaying, showAudioDialog, showSubtitleDialog, showChannelOverlay, showEpisodesDrawer) {
+        if (controlsVisible && state.isPlaying && !showAudioDialog && !showSubtitleDialog && !showChannelOverlay && !showEpisodesDrawer) {
             delay(6_000L)
             controlsVisible = false
         }
@@ -295,7 +307,11 @@ fun PlayerScreen(
         if (showToolsDrawer && controlsVisible) {
             delay(60L)
             try {
-                audioButtonFocus.requestFocus()
+                if (hasEpisodesList) {
+                    episodesButtonFocus.requestFocus()
+                } else {
+                    audioButtonFocus.requestFocus()
+                }
             } catch (_: Exception) {
             }
         }
@@ -342,6 +358,7 @@ fun PlayerScreen(
             }
             showAudioDialog -> showAudioDialog = false
             showSubtitleDialog -> showSubtitleDialog = false
+            showEpisodesDrawer -> showEpisodesDrawer = false
             showChannelOverlay -> showChannelOverlay = false
             controlsVisible -> controlsVisible = false
             else -> onClose()
@@ -363,7 +380,7 @@ fun PlayerScreen(
                     if (!showStillWatchingDialog) {
                         lastRemoteActivityMs = System.currentTimeMillis()
                     }
-                    if (showStillWatchingDialog || showChannelOverlay || showAudioDialog || showSubtitleDialog || state.errorMessage != null || state.isEnded) {
+                    if (showStillWatchingDialog || showChannelOverlay || showAudioDialog || showSubtitleDialog || showEpisodesDrawer || state.errorMessage != null || state.isEnded) {
                         if (showChannelOverlay) {
                             overlayLastInteractionMs = System.currentTimeMillis()
                         }
@@ -914,7 +931,7 @@ fun PlayerScreen(
 
         // Sleek tvOS-inspired Full HUD Overlay
         AnimatedVisibility(
-            visible = controlsVisible && !showChannelOverlay && !showAudioDialog && !showSubtitleDialog && state.errorMessage == null,
+            visible = controlsVisible && !showChannelOverlay && !showAudioDialog && !showSubtitleDialog && !showEpisodesDrawer && state.errorMessage == null,
             enter = fadeIn(tween(180)),
             exit = fadeOut(tween(180)),
             modifier = Modifier.fillMaxSize()
@@ -1228,6 +1245,17 @@ fun PlayerScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)
                         ) {
+                            if (hasEpisodesList) {
+                                PlayerActionPill(
+                                    label = strings.episodes,
+                                    icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
+                                    modifier = Modifier.focusRequester(episodesButtonFocus),
+                                    onClick = {
+                                        pokeControls()
+                                        showEpisodesDrawer = true
+                                    }
+                                )
+                            }
                             PlayerActionPill(
                                 label = strings.audioTracks,
                                 icon = Icons.Rounded.Audiotrack,
@@ -1372,6 +1400,23 @@ fun PlayerScreen(
                     showSubtitleDialog = false
                 },
                 onDismiss = { showSubtitleDialog = false }
+            )
+        }
+
+        // In-Player Series Episodes Drawer Overlay
+        if (showEpisodesDrawer && hasEpisodesList) {
+            EpisodesDrawerOverlay(
+                seriesSeasons = seriesSeasons,
+                seriesUid = seriesUid,
+                currentEpisodeUid = request.uid,
+                seriesHistory = seriesHistory,
+                strings = strings,
+                onSelectEpisode = { ep ->
+                    showEpisodesDrawer = false
+                    controlsVisible = false
+                    onSelectEpisode(ep)
+                },
+                onDismiss = { showEpisodesDrawer = false }
             )
         }
 
@@ -1769,4 +1814,239 @@ private fun formatDuration(ms: Long): String {
     val m = (totalSec % 3600L) / 60L
     val s = totalSec % 60L
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
+}
+
+
+@Composable
+private fun EpisodesDrawerOverlay(
+    seriesSeasons: Map<Int, List<SeriesEpisode>>,
+    seriesUid: String,
+    currentEpisodeUid: String,
+    seriesHistory: Map<String, WatchHistoryEntity>,
+    strings: AppStrings,
+    onSelectEpisode: (SeriesEpisode) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val c = LocalTiendaColors.current
+    val sortedSeasons = remember(seriesSeasons) {
+        seriesSeasons.entries
+            .filter { it.value.isNotEmpty() }
+            .sortedBy { it.key }
+    }
+    val initialSeason = remember(sortedSeasons, seriesUid, currentEpisodeUid) {
+        sortedSeasons.firstOrNull { (_, eps) ->
+            eps.any { "${seriesUid}_ep_${it.id}" == currentEpisodeUid }
+        }?.key ?: sortedSeasons.firstOrNull()?.key ?: 1
+    }
+    var selectedSeason by remember(initialSeason) { mutableIntStateOf(initialSeason) }
+    val episodes = remember(sortedSeasons, selectedSeason) {
+        sortedSeasons.firstOrNull { it.key == selectedSeason }?.value.orEmpty()
+    }
+    val listState = rememberLazyListState()
+    val targetEpFocus = remember { FocusRequester() }
+    val activeIdx = remember(episodes, seriesUid, currentEpisodeUid) {
+        val found = episodes.indexOfFirst { "${seriesUid}_ep_${it.id}" == currentEpisodeUid }
+        if (found >= 0) found else 0
+    }
+
+    LaunchedEffect(selectedSeason, episodes.size) {
+        if (episodes.isNotEmpty()) {
+            runCatching { listState.scrollToItem(activeIdx.coerceAtLeast(0)) }
+            delay(70L)
+            runCatching { targetEpFocus.requestFocus() }
+        }
+    }
+
+    BackHandler(enabled = true) {
+        onDismiss()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0x70000000))
+            .focusProperties { canFocus = false }
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown &&
+                    (ev.key == Key.Escape || ev.key == Key.Back)
+                ) {
+                    onDismiss()
+                    true
+                } else {
+                    false
+                }
+            },
+        contentAlignment = Alignment.CenterEnd
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxHeight()
+                .width(420.dp)
+                .padding(16.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color(0xF50B0D11))
+                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(20.dp))
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = strings.episodes,
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = "${episodes.size}",
+                    color = Color(0x99FFFFFF),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            if (sortedSeasons.size > 1) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(vertical = 2.dp)
+                ) {
+                    items(sortedSeasons, key = { it.key }) { (seasonNum, _) ->
+                        val isSelected = seasonNum == selectedSeason
+                        Box(
+                            modifier = Modifier
+                                .tvFocusable(
+                                    shape = RoundedCornerShape(999.dp),
+                                    focusScale = 1.04f,
+                                    focusBorderColor = Color.White,
+                                    onClick = { selectedSeason = seasonNum }
+                                )
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (isSelected) c.accent else Color(0x1AFFFFFF))
+                                .border(
+                                    1.dp,
+                                    if (isSelected) c.accent else Color(0x28FFFFFF),
+                                    RoundedCornerShape(999.dp)
+                                )
+                                .padding(horizontal = 14.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = "${strings.season} $seasonNum",
+                                color = if (isSelected) Color.White else Color(0xCCFFFFFF),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .onPreviewKeyEvent { ev ->
+                        if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
+                            onDismiss()
+                            true
+                        } else {
+                            false
+                        }
+                    },
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(vertical = 2.dp)
+            ) {
+                items(episodes.size, key = { idx -> episodes[idx].id }) { idx ->
+                    val ep = episodes[idx]
+                    val epUid = "${seriesUid}_ep_${ep.id}"
+                    val isCurrent = epUid == currentEpisodeUid
+                    val hist = seriesHistory[epUid]
+                    val pct = if (hist != null && hist.durationMs > 0L) {
+                        (hist.positionMs.toFloat() / hist.durationMs.toFloat()).coerceIn(0f, 1f)
+                    } else 0f
+                    val rowMod = if (idx == activeIdx) {
+                        Modifier
+                            .fillMaxWidth()
+                            .focusRequester(targetEpFocus)
+                    } else {
+                        Modifier.fillMaxWidth()
+                    }
+                    Column(
+                        modifier = rowMod
+                            .tvFocusable(
+                                shape = RoundedCornerShape(13.dp),
+                                focusScale = 1.02f,
+                                focusBorderColor = Color.White,
+                                onClick = { onSelectEpisode(ep) }
+                            )
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(if (isCurrent) c.accentSoft else Color(0x12FFFFFF))
+                            .border(
+                                1.dp,
+                                if (isCurrent) c.accent else Color(0x1EFFFFFF),
+                                RoundedCornerShape(13.dp)
+                            )
+                            .padding(horizontal = 13.dp, vertical = 11.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "E${ep.episodeNumber} • ${ep.title.ifBlank { "${strings.episode} ${ep.episodeNumber}" }}",
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                            )
+                            if (isCurrent) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(c.accent)
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = "PLAYING",
+                                        color = Color.White,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                            } else if (ep.duration.isNotBlank()) {
+                                Text(
+                                    text = ep.duration,
+                                    color = Color(0x99FFFFFF),
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+                        if (pct > 0.02f) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(3.dp)
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .background(Color(0x28FFFFFF))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(pct)
+                                        .fillMaxHeight()
+                                        .background(c.accent)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
