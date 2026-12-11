@@ -48,6 +48,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
@@ -378,9 +379,10 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                 } else {
                                     val isOverlayCatalogMode = (state.selectedTab == NavTab.MOVIES || state.selectedTab == NavTab.SERIES) &&
                                         state.activeSeries == null
+                                    val railFloatyEasing = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
                                     val railSpaceDp by animateDpAsState(
-                                        targetValue = if (isRailFocused) 146.dp else 56.dp,
-                                        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                                        targetValue = if (isRailFocused) 150.dp else 56.dp,
+                                        animationSpec = tween(durationMillis = 420, easing = railFloatyEasing),
                                         label = "contentRailLockstep"
                                     )
                                     val focusManager = LocalFocusManager.current

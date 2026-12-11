@@ -3,6 +3,7 @@ package com.tiendatv.player.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -95,14 +96,15 @@ fun TiendaNavigationRail(
         onDispose { onFocusStateChanged?.invoke(false) }
     }
     val isExpanded = isRailFocused
+    val floatyEasing = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
     val railWidth by animateDpAsState(
-        targetValue = if (isExpanded) 146.dp else 56.dp,
-        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+        targetValue = if (isExpanded) 150.dp else 56.dp,
+        animationSpec = tween(durationMillis = 420, easing = floatyEasing),
         label = "railWidth"
     )
     val labelAlpha by animateFloatAsState(
         targetValue = if (isExpanded) 1f else 0f,
-        animationSpec = tween(durationMillis = if (isExpanded) 220 else 120, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = if (isExpanded) 300 else 220, easing = floatyEasing),
         label = "railLabelAlpha"
     )
 
@@ -196,21 +198,34 @@ fun TiendaNavigationRail(
 
         items.forEach { (tab, icon, label) ->
             val selected = tab == selectedTab
+            var itemFocused by remember(tab) { mutableStateOf(false) }
             val shape = RoundedCornerShape(12.dp)
             val pillBg by animateColorAsState(
-                targetValue = if (selected) c.accentSoft else Color.Transparent,
-                animationSpec = tween(180),
+                targetValue = when {
+                    itemFocused -> c.accent.copy(alpha = 0.24f)
+                    selected -> Color(0x16FFFFFF)
+                    else -> Color.Transparent
+                },
+                animationSpec = tween(220),
                 label = "railItemBg"
             )
-            val pillBorder by animateColorAsState(
-                targetValue = if (selected) c.accent.copy(alpha = 0.55f) else Color.Transparent,
-                animationSpec = tween(180),
-                label = "railItemBorder"
-            )
             val tint by animateColorAsState(
-                targetValue = if (selected) c.accent else Color(0xB8FFFFFF),
-                animationSpec = tween(180),
+                targetValue = when {
+                    itemFocused -> Color.White
+                    selected -> c.accent
+                    else -> Color(0xA6FFFFFF)
+                },
+                animationSpec = tween(200),
                 label = "railItemTint"
+            )
+            val indicatorColor by animateColorAsState(
+                targetValue = when {
+                    itemFocused -> c.accent
+                    selected -> c.accent.copy(alpha = 0.65f)
+                    else -> Color.Transparent
+                },
+                animationSpec = tween(200),
+                label = "railIndicator"
             )
             val itemMod = if (selected && railFocusRequester != null) {
                 Modifier.focusRequester(railFocusRequester)
@@ -218,40 +233,55 @@ fun TiendaNavigationRail(
                 Modifier
             }
 
-            Row(
+            Box(
                 modifier = itemMod
                     .fillMaxWidth()
+                    .onFocusChanged { itemFocused = it.isFocused }
                     .tvFocusable(
                         shape = shape,
-                        focusScale = 1.03f,
+                        focusScale = 1.0f,
+                        focusBorderColor = Color.Transparent,
                         onClick = { onSelectTab(tab) }
                     )
                     .clip(shape)
                     .background(pillBg)
-                    .border(1.dp, pillBorder, shape)
-                    .padding(vertical = 10.dp, horizontal = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Start
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = label,
-                    tint = if (c.isDark) tint else if (selected) c.accent else c.textSecondary,
-                    modifier = Modifier.size(20.dp)
+                // Calm TiviMate-style left accent indicator bar (zero outer border jitter)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .width(3.dp)
+                        .height(18.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(indicatorColor)
                 )
-                if (labelAlpha > 0.02f) {
-                    Text(
-                        text = label,
-                        color = if (c.isDark) tint else if (selected) c.accent else c.textPrimary,
-                        fontSize = 13.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Clip,
-                        modifier = Modifier
-                            .padding(start = 10.dp)
-                            .graphicsLayer { alpha = labelAlpha }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 10.dp, horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Start
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = label,
+                        tint = if (c.isDark) tint else if (itemFocused || selected) c.accent else c.textSecondary,
+                        modifier = Modifier.size(20.dp)
                     )
+                    if (labelAlpha > 0.02f) {
+                        Text(
+                            text = label,
+                            color = if (c.isDark) tint else if (itemFocused || selected) c.accent else c.textPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = if (itemFocused || selected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Clip,
+                            modifier = Modifier
+                                .padding(start = 10.dp)
+                                .graphicsLayer { alpha = labelAlpha }
+                        )
+                    }
                 }
             }
         }
