@@ -555,7 +555,9 @@ class TiendaPlayerController(
         if (isReleased) return
         val req = currentRequest ?: return
         stallWatchdogJob?.cancel()
-        if (retryCount >= AppConfig.MAX_PLAYER_RETRIES) {
+        // For VOD, stop after MAX_PLAYER_RETRIES. For Live TV (e.g., PPV spikes / 403 resets),
+        // never give up permanently—keep recovering cleanly every 15s until the stream returns.
+        if (!req.isLive && retryCount >= AppConfig.MAX_PLAYER_RETRIES) {
             _uiState.update {
                 it.copy(
                     isBuffering = false,
@@ -571,7 +573,8 @@ class TiendaPlayerController(
             2 -> 3_000L
             3 -> 5_000L
             4 -> 8_000L
-            else -> 12_000L
+            5 -> 12_000L
+            else -> 15_000L
         }
         _uiState.update {
             it.copy(
@@ -737,6 +740,8 @@ class TiendaPlayerController(
     private fun startPositionTicker() {
         tickerJob?.cancel()
         tickerJob = scope.launch {
+            var lastLivePosMs = -1L
+            var silentFreezeSec = 0
             while (!isReleased) {
                 val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
                 val dur = exoPlayer.duration.coerceAtLeast(0L)
@@ -746,6 +751,28 @@ class TiendaPlayerController(
                     _uiState.update {
                         it.copy(currentPositionMs = pos, durationMs = dur, bufferedSeconds = bufSec)
                     }
+                }
+                // Layer 2 Watchdog: detect silent Live TV freezes (STATE_READY but position stuck & 0 Mbps)
+                val req = currentRequest
+                if (req != null && req.isLive && exoPlayer.playWhenReady && retryJob?.isActive != true) {
+                    val pbState = exoPlayer.playbackState
+                    if (pbState == Player.STATE_READY) {
+                        if (pos == lastLivePosMs && latestSpeedMbps < 0.05) {
+                            silentFreezeSec++
+                            if (silentFreezeSec >= 10) {
+                                silentFreezeSec = 0
+                                scheduleReconnect("Live stream frozen — reconnecting")
+                            }
+                        } else {
+                            lastLivePosMs = pos
+                            silentFreezeSec = 0
+                        }
+                    } else {
+                        silentFreezeSec = 0
+                    }
+                } else {
+                    lastLivePosMs = -1L
+                    silentFreezeSec = 0
                 }
                 val now = System.currentTimeMillis()
                 if (exoPlayer.isPlaying && now - lastSavedAtMs >= 15_000L) {

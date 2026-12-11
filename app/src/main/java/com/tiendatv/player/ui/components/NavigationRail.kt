@@ -173,7 +173,7 @@ fun TiendaNavigationRail(
         ) {
             Image(
                 painter = painterResource(id = R.drawable.ic_launcher_fg),
-                contentDescription = "TiendaTV",
+                contentDescription = "TiendaTV+",
                 modifier = Modifier
                     .size(36.dp)
                     .clip(CircleShape)
@@ -182,7 +182,7 @@ fun TiendaNavigationRail(
                 Text(
                     text = buildAnnotatedString {
                         withStyle(SpanStyle(color = c.textPrimary)) { append("Tienda") }
-                        withStyle(SpanStyle(color = c.accent)) { append("TV") }
+                        withStyle(SpanStyle(color = c.accent)) { append("TV+") }
                     },
                     fontSize = 14.5.sp,
                     fontWeight = FontWeight.ExtraBold,

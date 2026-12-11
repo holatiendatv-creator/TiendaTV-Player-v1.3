@@ -58,6 +58,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -83,6 +84,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -1278,22 +1280,15 @@ private fun CleanFullScreenSync(stage: String, progress: Float, title: String) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Box(
+            Image(
+                painter = painterResource(id = R.drawable.ic_launcher_fg),
+                contentDescription = "TiendaTV+",
                 modifier = Modifier
-                    .size(64.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Brush.linearGradient(listOf(c.accent, c.accentLight))),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.LiveTv,
-                    contentDescription = "TiendaTV",
-                    tint = Color.White,
-                    modifier = Modifier.size(34.dp)
-                )
-            }
+                    .size(72.dp)
+                    .clip(CircleShape)
+            )
             Text(
-                text = "TiendaTV",
+                text = "TiendaTV+",
                 color = c.textPrimary,
                 fontSize = 24.sp,
                 fontWeight = FontWeight.ExtraBold
