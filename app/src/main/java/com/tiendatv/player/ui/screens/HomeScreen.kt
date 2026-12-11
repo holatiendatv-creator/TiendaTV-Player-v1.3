@@ -51,7 +51,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
@@ -73,6 +72,7 @@ import coil.compose.AsyncImage
 import androidx.compose.material.icons.rounded.Person
 import coil.imageLoader
 import coil.request.ImageRequest
+import coil.size.Precision
 import com.tiendatv.player.R
 import com.tiendatv.player.data.local.MediaItemEntity
 import com.tiendatv.player.data.local.MediaType
@@ -229,6 +229,19 @@ fun HomeScreen(
         return upgradeArtworkUrl(item.backdropUrl.ifBlank { item.logoUrl }, forBackdrop = true) to false
     }
 
+    // Bounded decode: sharp 1280x720 (960x540 on Firestick) for real backdrops,
+    // or zero-GPU-cost 160x90 soft ambient downsample for poster-only fallbacks
+    fun buildBackdropRequest(url: String, isLandscape: Boolean): ImageRequest {
+        val w = if (!isLandscape) 160 else if (isHighRamDevice) 1280 else 960
+        val h = if (!isLandscape) 90 else if (isHighRamDevice) 720 else 540
+        return ImageRequest.Builder(context)
+            .data(url)
+            .size(w, h)
+            .precision(Precision.INEXACT)
+            .crossfade(false)
+            .build()
+    }
+
     // Lazily resolve TMDB backdrop + synopsis/year/rating for current + upcoming slide only (zero playback impact)
     LaunchedEffect(currentIdx, showcaseItems, tmdbLang) {
         val candidates = listOfNotNull(
@@ -258,9 +271,7 @@ fun HomeScreen(
             )
             tmdbMetaMap[item.uid] = fetched
             if (fetched.backdropUrl.isNotBlank()) {
-                context.imageLoader.enqueue(
-                    ImageRequest.Builder(context).data(fetched.backdropUrl).build()
-                )
+                context.imageLoader.enqueue(buildBackdropRequest(fetched.backdropUrl, isLandscape = true))
             }
         }
     }
@@ -281,11 +292,9 @@ fun HomeScreen(
                 delay(3_650L)
                 // Pre-warm upcoming backdrop 1s early so transitions never briefly flash dark
                 val upcoming = showcaseItems.getOrNull((currentIdx + 1) % showcaseItems.size)
-                val upcomingUrl = resolveBackdrop(upcoming).first
+                val (upcomingUrl, upcomingIsLandscape) = resolveBackdrop(upcoming)
                 if (upcomingUrl.isNotBlank()) {
-                    context.imageLoader.enqueue(
-                        ImageRequest.Builder(context).data(upcomingUrl).build()
-                    )
+                    context.imageLoader.enqueue(buildBackdropRequest(upcomingUrl, upcomingIsLandscape))
                 }
                 delay(1_000L) // Total 7s per slide (2s reveal + 4.65s dwell + ~0.35s fade-out)
                 posterVisible = false
@@ -338,16 +347,16 @@ fun HomeScreen(
                     6 -> (1f - p * 0.65f).coerceIn(0.2f, 1f) // Parallax Slide & Dim
                     else -> 1f
                 }
-                val outAlpha = if (prevIsLandscape) baseOutAlpha else baseOutAlpha * 0.48f
+                val outAlpha = if (prevIsLandscape) baseOutAlpha else baseOutAlpha * 0.42f
                 val outShiftX = if (transitionStyle == 6) -90f * p else 0f
+                val prevReq = remember(prevUrl, prevIsLandscape) { buildBackdropRequest(prevUrl, prevIsLandscape) }
                 AsyncImage(
-                    model = prevUrl,
+                    model = prevReq,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     alignment = Alignment.TopCenter,
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(if (!prevIsLandscape) Modifier.blur(26.dp) else Modifier)
                         .graphicsLayer {
                             alpha = outAlpha
                             translationX = outShiftX
@@ -442,12 +451,11 @@ fun HomeScreen(
                 val styledIncomingModifier = if (currIsLandscape) {
                     incomingModifier
                 } else {
-                    incomingModifier
-                        .blur(26.dp)
-                        .graphicsLayer { alpha = 0.48f }
+                    incomingModifier.graphicsLayer { alpha = 0.42f }
                 }
+                val currReq = remember(currUrl, currIsLandscape) { buildBackdropRequest(currUrl, currIsLandscape) }
                 AsyncImage(
-                    model = currUrl,
+                    model = currReq,
                     contentDescription = currentItem.name,
                     contentScale = ContentScale.Crop,
                     alignment = Alignment.TopCenter,
@@ -746,8 +754,15 @@ fun HomeScreen(
                                     .clip(miniShape)
                                     .background(Color(0xFF0D0E12))
                             ) {
+                                val posterReq = remember(posterUrl, currHasLandscape) {
+                                    ImageRequest.Builder(context)
+                                        .data(posterUrl)
+                                        .size(if (currHasLandscape) 300 else 420, if (currHasLandscape) 440 else 620)
+                                        .precision(Precision.INEXACT)
+                                        .build()
+                                }
                                 AsyncImage(
-                                    model = posterUrl,
+                                    model = posterReq,
                                     contentDescription = currentItem.name,
                                     contentScale = if (currHasLandscape) ContentScale.Crop else ContentScale.Fit,
                                     modifier = Modifier.fillMaxSize()

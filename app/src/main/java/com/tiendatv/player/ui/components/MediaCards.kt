@@ -258,8 +258,12 @@ fun LandscapeHighlightCard(
     ) {
         val img = item.backdropUrl.ifBlank { item.logoUrl }
         if (img.isNotBlank()) {
+            val ctx = LocalContext.current
+            val cardReq = remember(img) {
+                ImageRequest.Builder(ctx).data(img).size(480, 270).precision(Precision.INEXACT).build()
+            }
             AsyncImage(
-                model = img,
+                model = cardReq,
                 contentDescription = item.name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -322,8 +326,12 @@ fun ContinueWatchingCard(
             .background(if (c.isDark) Color(0xFF0D0E12) else Color(0xFFCBD5E1))
     ) {
         if (entry.posterUrl.isNotBlank()) {
+            val ctx = LocalContext.current
+            val histReq = remember(entry.posterUrl) {
+                ImageRequest.Builder(ctx).data(entry.posterUrl).size(480, 270).precision(Precision.INEXACT).build()
+            }
             AsyncImage(
-                model = entry.posterUrl,
+                model = histReq,
                 contentDescription = entry.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()

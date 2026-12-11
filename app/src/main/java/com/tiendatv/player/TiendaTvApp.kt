@@ -9,6 +9,8 @@ import com.tiendatv.player.data.local.SettingsDataStore
 import com.tiendatv.player.data.local.TiendaTvDatabase
 import com.tiendatv.player.data.network.NetworkModule
 import com.tiendatv.player.data.repository.CatalogRepository
+import okhttp3.Dispatcher
+import java.util.concurrent.TimeUnit
 
 class TiendaTvApp : Application(), ImageLoaderFactory {
 
@@ -29,8 +31,20 @@ class TiendaTvApp : Application(), ImageLoaderFactory {
     }
 
     override fun newImageLoader(): ImageLoader {
+        // Dedicated OkHttpClient so poster/backdrop downloads never block API, EPG, or Cloud Sync calls
+        val imageDispatcher = Dispatcher().apply {
+            maxRequests = 48
+            maxRequestsPerHost = 12
+        }
+        val imageClient = NetworkModule.apiClient.newBuilder()
+            .dispatcher(imageDispatcher)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .build()
+
         return ImageLoader.Builder(this)
-            .okHttpClient(NetworkModule.apiClient)
+            .okHttpClient(imageClient)
+            .allowRgb565(true)
             .memoryCache {
                 MemoryCache.Builder(this)
                     .maxSizePercent(0.20)
@@ -42,7 +56,7 @@ class TiendaTvApp : Application(), ImageLoaderFactory {
                     .maxSizeBytes(120L * 1024L * 1024L)
                     .build()
             }
-            .crossfade(true)
+            .crossfade(140)
             .build()
     }
 }

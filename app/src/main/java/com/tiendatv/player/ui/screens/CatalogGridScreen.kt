@@ -84,7 +84,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.tiendatv.player.data.local.CategoryEntity
 import com.tiendatv.player.data.local.MediaItemEntity
 import com.tiendatv.player.data.repository.CatalogRepository
@@ -176,8 +179,12 @@ fun CatalogGridScreen(
                 label = "catalogFullAmbient",
                 modifier = Modifier.fillMaxSize()
             ) { url ->
+                val ctx = LocalContext.current
+                val req = remember(url) {
+                    ImageRequest.Builder(ctx).data(url).size(960, 540).precision(Precision.INEXACT).build()
+                }
                 AsyncImage(
-                    model = url,
+                    model = req,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -280,8 +287,12 @@ fun CatalogGridScreen(
                                 .fillMaxWidth(0.68f)
                                 .fillMaxHeight()
                         ) { url ->
+                            val ctx = LocalContext.current
+                            val req = remember(url) {
+                                ImageRequest.Builder(ctx).data(url).size(960, 540).precision(Precision.INEXACT).build()
+                            }
                             AsyncImage(
-                                model = url,
+                                model = req,
                                 contentDescription = heroItem?.name,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()

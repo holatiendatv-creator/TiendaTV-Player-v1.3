@@ -150,7 +150,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var searchDebounceJob: Job? = null
     private var epgFetchJob: Job? = null
     private var autoEpgJob: Job? = null
-    private var lastAutoEpgSyncMs: Long = 0L
+    private val epgPrefs = application.getSharedPreferences("tiendatv_epg_prefs", android.content.Context.MODE_PRIVATE)
     private var homeRecsJob: Job? = null
     private val categoryCache = ConcurrentHashMap<String, List<CategoryEntity>>()
     private var cloudSyncPushJob: Job? = null
@@ -171,22 +171,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         var checkedStartupPrompt = false
         viewModelScope.launch {
             settingsStore.settingsFlow.collectLatest { settings ->
+                val isFirstEmission = !checkedStartupPrompt
                 val prev = _state.value.settings
-                val shouldPromptProfile = !checkedStartupPrompt &&
+                val shouldPromptProfile = isFirstEmission &&
                     settings.askProfileOnLaunch &&
                     settings.viewerProfiles.size > 1
-                if (!checkedStartupPrompt) checkedStartupPrompt = true
+                if (isFirstEmission) checkedStartupPrompt = true
                 _state.update {
                     it.copy(
                         settings = settings,
                         showStartupProfilePicker = it.showStartupProfilePicker || shouldPromptProfile
                     )
                 }
-                val needsRefresh = prev.parentalEnabled != settings.parentalEnabled ||
+                val needsRefresh = !isFirstEmission && (
+                    prev.parentalEnabled != settings.parentalEnabled ||
                     prev.language != settings.language ||
                     prev.hiddenCategoryKeys != settings.hiddenCategoryKeys ||
                     prev.activeViewerProfileId != settings.activeViewerProfileId ||
                     prev.epgOnlyWithProgram != settings.epgOnlyWithProgram
+                )
                 if (needsRefresh) {
                     _state.value.activeProfile?.let { prof ->
                         if (prev.activeViewerProfileId != settings.activeViewerProfileId) {
@@ -683,19 +686,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun triggerBackgroundEpgIfNeeded(profile: ProfileEntity) {
+        if (profile.epgUrl.isBlank()) return
         if (_state.value.activePlayback != null) return
         if (autoEpgJob?.isActive == true) return
+        val prefKey = "last_epg_sync_${profile.id}"
+        val lastSync = epgPrefs.getLong(prefKey, 0L)
         val now = System.currentTimeMillis()
-        if (now - lastAutoEpgSyncMs < 6L * 60L * 60L * 1000L) return
+        if (now - lastSync < 24L * 60L * 60L * 1000L) return
         autoEpgJob = viewModelScope.launch {
+            // Wait 30s after startup/sync so launch & initial menu browsing stay 100% instant
+            delay(30_000L)
             if (_state.value.activePlayback != null) return@launch
-            lastAutoEpgSyncMs = System.currentTimeMillis()
             val res = runCatching { repo.refreshXmltvEpg(profile) }
-            if (res.isSuccess && _state.value.activePlayback == null) {
-                val channels = _state.value.liveSlice.items
-                val map = repo.getCurrentProgramsMap(profile.id, channels)
-                _state.update { it.copy(currentProgramsMap = map) }
-                _state.value.focusedLiveChannel?.let { focusLiveChannel(it) }
+            if (res.isSuccess) {
+                epgPrefs.edit().putLong(prefKey, System.currentTimeMillis()).apply()
+                if (_state.value.activePlayback == null) {
+                    val channels = _state.value.liveSlice.items
+                    val map = repo.getCurrentProgramsMap(profile.id, channels)
+                    _state.update { it.copy(currentProgramsMap = map) }
+                    _state.value.focusedLiveChannel?.let { focusLiveChannel(it) }
+                }
             }
         }
     }
@@ -704,8 +714,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val profile = _state.value.activeProfile ?: return
         cancelAutoEpgForPlayback()
         viewModelScope.launch {
-            lastAutoEpgSyncMs = System.currentTimeMillis()
-            repo.refreshXmltvEpg(profile)
+            val res = runCatching { repo.refreshXmltvEpg(profile) }
+            if (res.isSuccess) {
+                epgPrefs.edit().putLong("last_epg_sync_${profile.id}", System.currentTimeMillis()).apply()
+            }
             val channels = _state.value.liveSlice.items
             val map = repo.getCurrentProgramsMap(profile.id, channels)
             _state.update { it.copy(currentProgramsMap = map) }
