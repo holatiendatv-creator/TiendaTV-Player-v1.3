@@ -150,6 +150,7 @@ fun PlayerScreen(
     onPrevChannel: () -> Unit,
     onNextChannel: () -> Unit,
     sharedController: TiendaPlayerController? = null,
+    useExternalVideoSurface: Boolean = false,
     onSaveProgress: (positionMs: Long, durationMs: Long) -> Unit,
     onClose: () -> Unit
 ) {
@@ -380,7 +381,7 @@ fun PlayerScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(if (useExternalVideoSurface) Color.Transparent else Color.Black)
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown) {
                     if (!showStillWatchingDialog) {
@@ -502,29 +503,31 @@ fun PlayerScreen(
                 }
             }
     ) {
-        // Media3 Video Surface
-        AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    useController = false
-                    player = controller.exoPlayer
-                    resizeMode = state.aspectMode.toMedia3ResizeMode()
-                }
-            },
-            update = { view ->
-                if (view.player !== controller.exoPlayer) {
-                    view.player = controller.exoPlayer
-                }
-                view.resizeMode = state.aspectMode.toMedia3ResizeMode()
-                view.subtitleView?.setFractionalTextSize(
-                    SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * settings.subtitleScale
-                )
-            },
-            onRelease = { view ->
-                view.player = null
-            },
-            modifier = Modifier.fillMaxSize()
-        )
+        // Media3 Video Surface (skipped when MainActivity owns the single live surface)
+        if (!useExternalVideoSurface) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        useController = false
+                        player = controller.exoPlayer
+                        resizeMode = state.aspectMode.toMedia3ResizeMode()
+                    }
+                },
+                update = { view ->
+                    if (view.player !== controller.exoPlayer) {
+                        view.player = controller.exoPlayer
+                    }
+                    view.resizeMode = state.aspectMode.toMedia3ResizeMode()
+                    view.subtitleView?.setFractionalTextSize(
+                        SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * settings.subtitleScale
+                    )
+                },
+                onRelease = { view ->
+                    view.player = null
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         // Debounced Buffering / Reconnecting indicator (avoids flicker on brief <450ms micro-refills)
         var showBufferingSpinner by remember { mutableStateOf(false) }

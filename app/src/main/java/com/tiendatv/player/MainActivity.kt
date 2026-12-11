@@ -92,6 +92,18 @@ import androidx.compose.ui.unit.sp
 import com.tiendatv.player.data.local.MediaType
 import com.tiendatv.player.player.PlayerScreen
 import com.tiendatv.player.player.TiendaPlayerController
+import androidx.annotation.OptIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import androidx.media3.ui.SubtitleView
 import com.tiendatv.player.ui.components.FrostedCanvasBackground
 import com.tiendatv.player.ui.components.NavTab
 import com.tiendatv.player.ui.components.ProfileAvatarBadge
@@ -137,6 +149,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(UnstableApi::class)
 @Composable
 private fun TiendaTvRoot(viewModel: MainViewModel) {
     val state by viewModel.state.collectAsState()
@@ -150,7 +163,13 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
             val activePlayback = state.activePlayback
             val appContext = LocalContext.current.applicationContext
             val liveScope = rememberCoroutineScope()
-            val keepLiveController = state.activeProfile != null &&
+            val isMacBlockedRoot = state.macStatus == "paused" || state.macStatus == "expired"
+            val canHostLiveSurface = !state.isInitializing &&
+                state.activeProfile != null &&
+                !isMacBlockedRoot &&
+                !state.showManualLoginFallback &&
+                !state.showAddProfileModal
+            val keepLiveController = canHostLiveSurface &&
                 (state.selectedTab == NavTab.LIVE || activePlayback?.isLive == true)
             val sharedLiveController = if (keepLiveController) {
                 remember(
@@ -179,65 +198,26 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                 }
             }
 
-            if (activePlayback != null) {
-                val liveList = state.liveSlice.items
-                val liveIdx = remember(activePlayback.uid, liveList) {
-                    liveList.indexOfFirst { it.uid == activePlayback.uid }
-                }
-                val nowEpg = remember(activePlayback.uid, state.currentProgramsMap, liveList) {
-                    val ch = liveList.getOrNull(liveIdx)
-                    val key = ch?.epgChannelId?.ifBlank { ch.streamId }
-                    if (key != null) state.currentProgramsMap[key]?.title else null
-                }
-                val seriesEpisodes = remember(state.activeSeriesDetails) {
-                    state.activeSeriesDetails?.seasons?.toSortedMap()?.values?.flatten().orEmpty()
-                }
-                val seriesEpIdx = remember(activePlayback.uid, state.activeSeries?.uid, seriesEpisodes) {
-                    val sUid = state.activeSeries?.uid
-                    if (sUid != null && activePlayback.type == MediaType.SERIES) {
-                        seriesEpisodes.indexOfFirst { "${sUid}_ep_${it.id}" == activePlayback.uid }
-                    } else -1
-                }
+            var rootBounds by remember { mutableStateOf<Rect?>(null) }
+            var livePreviewBounds by remember { mutableStateOf<Rect?>(null) }
+            val isLiveFullscreen = activePlayback?.isLive == true
+            val liveExpandProgress by animateFloatAsState(
+                targetValue = if (isLiveFullscreen) 1f else 0f,
+                animationSpec = tween(
+                    durationMillis = if (isLiveFullscreen) 320 else 280,
+                    easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+                ),
+                label = "liveSingleSurfaceExpand"
+            )
 
-                PlayerScreen(
-                    request = activePlayback,
-                    settings = state.settings,
-                    strings = strings,
-                    epgNowTitle = nowEpg,
-                    hasPrevChannel = activePlayback.isLive && liveIdx > 0,
-                    hasNextChannel = activePlayback.isLive && liveIdx >= 0 && liveIdx < liveList.lastIndex,
-                    hasPrevEpisode = !activePlayback.isLive && seriesEpIdx > 0,
-                    hasNextEpisode = !activePlayback.isLive && seriesEpIdx >= 0 && seriesEpIdx < seriesEpisodes.lastIndex,
-                    onPrevEpisode = { viewModel.switchSeriesEpisodeByOffset(-1) },
-                    onNextEpisode = { viewModel.switchSeriesEpisodeByOffset(1) },
-                    seriesSeasons = if (!activePlayback.isLive && activePlayback.type == MediaType.SERIES) {
-                        state.activeSeriesDetails?.seasons.orEmpty()
-                    } else emptyMap(),
-                    seriesUid = state.activeSeries?.uid ?: "",
-                    seriesFallbackThumbUrl = state.activeSeriesDetails?.backdropUrl
-                        ?.ifBlank { state.activeSeriesDetails?.coverUrl.orEmpty() }
-                        ?.ifBlank { state.activeSeries?.backdropUrl?.ifBlank { state.activeSeries?.logoUrl.orEmpty() }.orEmpty() }
-                        ?: state.activeSeries?.backdropUrl?.ifBlank { state.activeSeries?.logoUrl.orEmpty() }.orEmpty(),
-                    seriesHistory = state.activeSeriesHistory,
-                    onSelectEpisode = { ep ->
-                        state.activeSeries?.let { s -> viewModel.playSeriesEpisode(s, ep) }
-                    },
-                    liveCategories = state.liveSlice.categories,
-                    selectedLiveCategoryId = state.liveSlice.selectedCategoryId,
-                    liveChannels = liveList,
-                    currentPrograms = state.currentProgramsMap,
-                    onSelectLiveCategory = { viewModel.updateSliceCategory(MediaType.LIVE, it) },
-                    onSelectLiveChannel = { ch ->
-                        viewModel.focusLiveChannel(ch)
-                        viewModel.openMedia(ch)
-                    },
-                    onPrevChannel = { viewModel.switchLiveChannelByOffset(-1) },
-                    onNextChannel = { viewModel.switchLiveChannelByOffset(1) },
-                    sharedController = if (activePlayback.isLive) sharedLiveController else null,
-                    onSaveProgress = { pos, dur -> viewModel.savePlaybackProgress(pos, dur) },
-                    onClose = { viewModel.closePlayer() }
-                )
-            } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+                    .onGloballyPositioned { rootBounds = it.boundsInRoot() }
+            ) {
+                // LAYER 1: Main App UI (Guide, Movies, Series, Settings) when not in fullscreen player
+                if (activePlayback == null) {
                 FrostedCanvasBackground(modifier = Modifier.safeDrawingPadding()) {
                     val activity = LocalContext.current as? Activity
                     var showExitDialog by remember { mutableStateOf(false) }
@@ -495,6 +475,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         onRefreshEpg = { viewModel.refreshEpg() },
                                                         onRemoveFromHistory = { viewModel.removeMediaFromHistory(it) },
                                                         sharedController = sharedLiveController,
+                                                        onPreviewBoundsChanged = { livePreviewBounds = it },
                                                         initialScrollIndex = liveSaved?.second ?: 0,
                                                         initialScrollOffset = liveSaved?.third ?: 0,
                                                         onSaveScrollFocus = { catId, uid, idx, off ->
@@ -1073,6 +1054,167 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                             )
                         }
                     }
+                }
+                }
+
+                // LAYER 2: Single continuous Live TV PlayerView surface (never destroyed or swapped
+                // between 16:9 preview and fullscreen, eliminating MediaTek decoder blackouts/reloads)
+                if (keepLiveController && sharedLiveController != null) {
+                    val liveUiState by sharedLiveController.uiState.collectAsState()
+                    val rBounds = rootBounds
+                    val pBounds = livePreviewBounds
+                    val hasRects = rBounds != null && pBounds != null &&
+                        rBounds.width > 0f && rBounds.height > 0f &&
+                        pBounds.width > 0f && pBounds.height > 0f
+                    val density = LocalDensity.current
+                    val p = liveExpandProgress
+                    val boxModifier = when {
+                        isLiveFullscreen && !hasRects -> Modifier.fillMaxSize()
+                        hasRects -> {
+                            val startLeft = pBounds!!.left - rBounds!!.left
+                            val startTop = pBounds.top - rBounds.top
+                            val curLeft = startLeft * (1f - p)
+                            val curTop = startTop * (1f - p)
+                            val curW = pBounds.width + (rBounds.width - pBounds.width) * p
+                            val curH = pBounds.height + (rBounds.height - pBounds.height) * p
+                            val cornerDp = (14f * (1f - p)).dp
+                            Modifier
+                                .offset { IntOffset(curLeft.toInt(), curTop.toInt()) }
+                                .width(with(density) { curW.toDp() })
+                                .height(with(density) { curH.toDp() })
+                                .clip(RoundedCornerShape(cornerDp))
+                        }
+                        else -> Modifier.size(0.dp)
+                    }
+
+                    Box(modifier = boxModifier.background(Color.Black)) {
+                        AndroidView(
+                            factory = { ctx ->
+                                PlayerView(ctx).apply {
+                                    useController = false
+                                    player = sharedLiveController.exoPlayer
+                                    resizeMode = if (isLiveFullscreen) {
+                                        liveUiState.aspectMode.toMedia3ResizeMode()
+                                    } else {
+                                        AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                    }
+                                }
+                            },
+                            update = { view ->
+                                if (view.player !== sharedLiveController.exoPlayer) {
+                                    view.player = sharedLiveController.exoPlayer
+                                }
+                                view.resizeMode = if (isLiveFullscreen) {
+                                    liveUiState.aspectMode.toMedia3ResizeMode()
+                                } else {
+                                    AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                }
+                                view.subtitleView?.setFractionalTextSize(
+                                    SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * state.settings.subtitleScale
+                                )
+                            },
+                            onRelease = { view ->
+                                view.player = null
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+
+                        val previewTarget = state.focusedLiveChannel ?: state.liveSlice.items.firstOrNull()
+                        if (!isLiveFullscreen && p < 0.05f && hasRects && previewTarget != null) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(10.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xCCEF4444))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = strings.liveBadge,
+                                    color = Color.White,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(10.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xB30B0D11))
+                                    .padding(horizontal = 9.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = strings.pressOkFullscreen,
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // LAYER 3: Fullscreen PlayerScreen (transparent HUD over Layer 2 for Live TV; self-contained for VOD)
+                if (activePlayback != null) {
+                    val liveList = state.liveSlice.items
+                    val liveIdx = remember(activePlayback.uid, liveList) {
+                        liveList.indexOfFirst { it.uid == activePlayback.uid }
+                    }
+                    val nowEpg = remember(activePlayback.uid, state.currentProgramsMap, liveList) {
+                        val ch = liveList.getOrNull(liveIdx)
+                        val key = ch?.epgChannelId?.ifBlank { ch.streamId }
+                        if (key != null) state.currentProgramsMap[key]?.title else null
+                    }
+                    val seriesEpisodes = remember(state.activeSeriesDetails) {
+                        state.activeSeriesDetails?.seasons?.toSortedMap()?.values?.flatten().orEmpty()
+                    }
+                    val seriesEpIdx = remember(activePlayback.uid, state.activeSeries?.uid, seriesEpisodes) {
+                        val sUid = state.activeSeries?.uid
+                        if (sUid != null && activePlayback.type == MediaType.SERIES) {
+                            seriesEpisodes.indexOfFirst { "${sUid}_ep_${it.id}" == activePlayback.uid }
+                        } else -1
+                    }
+
+                    PlayerScreen(
+                        request = activePlayback,
+                        settings = state.settings,
+                        strings = strings,
+                        epgNowTitle = nowEpg,
+                        hasPrevChannel = activePlayback.isLive && liveIdx > 0,
+                        hasNextChannel = activePlayback.isLive && liveIdx >= 0 && liveIdx < liveList.lastIndex,
+                        hasPrevEpisode = !activePlayback.isLive && seriesEpIdx > 0,
+                        hasNextEpisode = !activePlayback.isLive && seriesEpIdx >= 0 && seriesEpIdx < seriesEpisodes.lastIndex,
+                        onPrevEpisode = { viewModel.switchSeriesEpisodeByOffset(-1) },
+                        onNextEpisode = { viewModel.switchSeriesEpisodeByOffset(1) },
+                        seriesSeasons = if (!activePlayback.isLive && activePlayback.type == MediaType.SERIES) {
+                            state.activeSeriesDetails?.seasons.orEmpty()
+                        } else emptyMap(),
+                        seriesUid = state.activeSeries?.uid ?: "",
+                        seriesFallbackThumbUrl = state.activeSeriesDetails?.backdropUrl
+                            ?.ifBlank { state.activeSeriesDetails?.coverUrl.orEmpty() }
+                            ?.ifBlank { state.activeSeries?.backdropUrl?.ifBlank { state.activeSeries?.logoUrl.orEmpty() }.orEmpty() }
+                            ?: state.activeSeries?.backdropUrl?.ifBlank { state.activeSeries?.logoUrl.orEmpty() }.orEmpty(),
+                        seriesHistory = state.activeSeriesHistory,
+                        onSelectEpisode = { ep ->
+                            state.activeSeries?.let { s -> viewModel.playSeriesEpisode(s, ep) }
+                        },
+                        liveCategories = state.liveSlice.categories,
+                        selectedLiveCategoryId = state.liveSlice.selectedCategoryId,
+                        liveChannels = liveList,
+                        currentPrograms = state.currentProgramsMap,
+                        onSelectLiveCategory = { viewModel.updateSliceCategory(MediaType.LIVE, it) },
+                        onSelectLiveChannel = { ch ->
+                            viewModel.focusLiveChannel(ch)
+                            viewModel.openMedia(ch)
+                        },
+                        onPrevChannel = { viewModel.switchLiveChannelByOffset(-1) },
+                        onNextChannel = { viewModel.switchLiveChannelByOffset(1) },
+                        sharedController = if (activePlayback.isLive) sharedLiveController else null,
+                        useExternalVideoSurface = activePlayback.isLive,
+                        onSaveProgress = { pos, dur -> viewModel.savePlaybackProgress(pos, dur) },
+                        onClose = { viewModel.closePlayer() }
+                    )
                 }
             }
         }
