@@ -337,6 +337,8 @@ fun LiveTvScreen(
                                 .tvFocusable(
                                     shape = shape,
                                     focusScale = 1.015f,
+                                    focusBorderWidth = 0.dp,
+                                    focusBorderColor = Color.Transparent,
                                     onFocused = { onFocusChannel(channel) },
                                     onLongClick = {
                                         if (selectedCategoryId == CatalogRepository.CAT_HISTORY) {

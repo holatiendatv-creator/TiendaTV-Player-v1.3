@@ -293,6 +293,8 @@ class TiendaPlayerController(
         val tsBuilder = trackSelector.buildUponParameters()
             .setPreferredAudioLanguages(*preferredAudioCodes)
             .setExceedAudioConstraintsIfNecessary(true)
+            .setExceedVideoConstraintsIfNecessary(true)
+            .setExceedRendererCapabilitiesIfNecessary(true)
         if (defaultSubtitleLang.equals("off", ignoreCase = true) || defaultSubtitleLang.isBlank()) {
             tsBuilder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
         } else {
@@ -438,6 +440,25 @@ class TiendaPlayerController(
             exoPlayer.currentPosition,
             summaryParts.take(4).joinToString(", ")
         )
+
+        // Also log video tracks so unsupported legacy codecs (DivX/XviD/MPEG-2) are immediately visible
+        val videoParts = mutableListOf<String>()
+        tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }.forEach { group ->
+            for (i in 0 until group.length) {
+                val fmt = group.getTrackFormat(i)
+                val supported = group.isTrackSupported(i)
+                val selected = group.isTrackSelected(i)
+                val mime = fmt.sampleMimeType?.substringAfter("/")?.uppercase(Locale.ROOT) ?: "?"
+                val res = if (fmt.width > 0 && fmt.height > 0) "${fmt.width}x${fmt.height}" else "?"
+                videoParts.add("$mime/$res(${if (supported) "ok" else "no"}${if (selected) "*" else ""})")
+            }
+        }
+        if (videoParts.isNotEmpty()) {
+            StreamDiagnostics.recordVideoTracks(
+                exoPlayer.currentPosition,
+                videoParts.take(3).joinToString(", ")
+            )
+        }
 
         // 1. Prefer matching language track if found
         val target = preferredMatch ?: if (!anySelected) firstSupported else null

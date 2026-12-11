@@ -1,6 +1,9 @@
 package com.tiendatv.player.player
 
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
@@ -39,6 +42,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Folder
@@ -854,13 +858,16 @@ fun PlayerScreen(
                                 Modifier
                             }
 
+                            var rowFocused by remember(ch.uid) { mutableStateOf(false) }
                             Row(
                                 modifier = itemMod
                                     .fillMaxWidth()
+                                    .onFocusChanged { rowFocused = it.isFocused }
                                     .tvFocusable(
                                         shape = shape,
                                         focusScale = 1.02f,
-                                        focusBorderColor = Color(0xFFFF5A1F),
+                                        focusBorderWidth = 0.dp,
+                                        focusBorderColor = Color.Transparent,
                                         onFocused = {
                                             lastOverlayChannelUid = ch.uid
                                             overlayLastInteractionMs = System.currentTimeMillis()
@@ -875,7 +882,12 @@ fun PlayerScreen(
                                     )
                                     .clip(shape)
                                     .background(
-                                        if (isPlayingNow) Color(0x44FF5A1F) else Color(0x18FFFFFF)
+                                        when {
+                                            isPlayingNow && rowFocused -> Color(0x5CFF5A1F)
+                                            isPlayingNow -> Color(0x44FF5A1F)
+                                            rowFocused -> Color(0x30FFFFFF)
+                                            else -> Color(0x18FFFFFF)
+                                        }
                                     )
                                     .padding(horizontal = 10.dp, vertical = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1281,6 +1293,28 @@ fun PlayerScreen(
                                         if (!state.isPlaying) controller.togglePlayPause()
                                     }
                                 )
+                                PlayerActionPill(
+                                    label = "External Player",
+                                    icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                                    onClick = {
+                                        pokeControls()
+                                        if (state.isPlaying) controller.togglePlayPause()
+                                        try {
+                                            val extIntent = Intent(Intent.ACTION_VIEW).apply {
+                                                setDataAndType(Uri.parse(request.streamUrl), "video/*")
+                                                putExtra("title", request.title)
+                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            }
+                                            context.startActivity(Intent.createChooser(extIntent, request.title))
+                                        } catch (_: Exception) {
+                                            Toast.makeText(
+                                                context,
+                                                "Install VLC or MX Player to open externally",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+                                    }
+                                )
                             }
                             val sleepLabel = if (sessionSleepMinutes <= 0) {
                                 "${strings.sleepCounterShort}: ${strings.off}"
@@ -1596,17 +1630,27 @@ private fun OverlayCategoryRow(
     modifier: Modifier = Modifier
 ) {
     val shape = RoundedCornerShape(10.dp)
+    var catFocused by remember { mutableStateOf(false) }
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .onFocusChanged { catFocused = it.isFocused }
             .tvFocusable(
                 shape = shape,
                 focusScale = 1.02f,
-                focusBorderColor = Color(0xFFFF5A1F),
+                focusBorderWidth = 0.dp,
+                focusBorderColor = Color.Transparent,
                 onClick = onClick
             )
             .clip(shape)
-            .background(if (selected) Color(0x44FF5A1F) else Color.Transparent)
+            .background(
+                when {
+                    selected && catFocused -> Color(0x5CFF5A1F)
+                    selected -> Color(0x44FF5A1F)
+                    catFocused -> Color(0x28FFFFFF)
+                    else -> Color.Transparent
+                }
+            )
             .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
