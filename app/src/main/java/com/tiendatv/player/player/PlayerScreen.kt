@@ -235,10 +235,10 @@ fun PlayerScreen(
     var vlcState by remember(request.uid) { mutableStateOf(VlcFallbackState()) }
     var vlcHandle by remember(request.uid) { mutableStateOf<VlcFallbackHandle?>(null) }
 
-    // Auto-switch ONLY for VOD when ExoPlayer detects an unsupported legacy video codec (e.g. DivX/XviD)
+    // Auto-switch ONLY for VOD when ExoPlayer detects an unsupported legacy container/codec or fails to open VOD
     LaunchedEffect(request.uid, exoState.hasUnsupportedVideoTrack) {
         if (!request.isLive && !useVlcEngine && exoState.hasUnsupportedVideoTrack) {
-            controller.pauseForBackground()
+            controller.stopPreview()
             useVlcEngine = true
         }
     }

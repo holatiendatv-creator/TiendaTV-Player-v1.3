@@ -281,7 +281,29 @@ class TiendaPlayerController(
 
         override fun onPlayerError(error: PlaybackException) {
             if (isReleased) return
-            scheduleReconnect(error.errorCodeName + ": " + (error.localizedMessage ?: "Playback error"))
+            val errMsg = error.errorCodeName + ": " + (error.localizedMessage ?: "Playback error")
+            StreamDiagnostics.recordLoadError(exoPlayer.currentPosition.coerceAtLeast(0L), errMsg.take(80))
+            val req = currentRequest
+            if (req != null && !req.isLive && !_uiState.value.hasUnsupportedVideoTrack) {
+                val code = error.errorCode
+                val isFormatOrDecoderError = code in 3000..4999
+                if (isFormatOrDecoderError || retryCount >= 1) {
+                    retryJob?.cancel()
+                    stallWatchdogJob?.cancel()
+                    exoPlayer.stop()
+                    exoPlayer.clearMediaItems()
+                    _uiState.update {
+                        it.copy(
+                            isBuffering = false,
+                            isReconnecting = false,
+                            errorMessage = null,
+                            hasUnsupportedVideoTrack = true
+                        )
+                    }
+                    return
+                }
+            }
+            scheduleReconnect(errMsg)
         }
     }
 
@@ -564,6 +586,15 @@ class TiendaPlayerController(
                 errorMessage = null,
                 videoInfoBadge = ""
             )
+        }
+
+        if (!request.isLive) {
+            val cleanPath = request.streamUrl.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
+            val legacyExts = listOf(".avi", ".divx", ".wmv", ".flv", ".mpg", ".mpeg", ".vob", ".asf", ".rmvb")
+            if (legacyExts.any { cleanPath.endsWith(it) }) {
+                _uiState.update { it.copy(isBuffering = false, hasUnsupportedVideoTrack = true) }
+                return
+            }
         }
 
         val mediaItem = MediaItem.Builder()
