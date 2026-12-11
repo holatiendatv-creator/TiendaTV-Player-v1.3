@@ -572,8 +572,19 @@ class XtreamApiClient(
     private fun JsonReader.nextFlexibleDouble(): Double =
         nextFlexibleString().replace(",", ".").toDoubleOrNull() ?: 0.0
 
+    private fun normalizeRawBackdrop(raw: String): String {
+        val t = raw.trim()
+        if (t.isBlank() || t.equals("null", ignoreCase = true) || t == "[]" || t.equals("N/A", ignoreCase = true)) {
+            return ""
+        }
+        if (t.startsWith("/") && t.length > 4) {
+            return "https://image.tmdb.org/t/p/w780$t"
+        }
+        return if (t.startsWith("http://") || t.startsWith("https://")) t else ""
+    }
+
     private fun JsonReader.nextFirstBackdrop(): String {
-        return when (peek()) {
+        val raw = when (peek()) {
             JsonToken.STRING -> nextString()
             JsonToken.BEGIN_ARRAY -> {
                 var first = ""
@@ -590,5 +601,6 @@ class XtreamApiClient(
                 ""
             }
         }
+        return normalizeRawBackdrop(raw)
     }
 }

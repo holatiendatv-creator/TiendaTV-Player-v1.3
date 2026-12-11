@@ -90,6 +90,8 @@ import coil.request.ImageRequest
 import coil.size.Precision
 import com.tiendatv.player.data.local.CategoryEntity
 import com.tiendatv.player.data.local.MediaItemEntity
+import com.tiendatv.player.data.local.MediaType
+import com.tiendatv.player.data.network.TmdbBackdropClient
 import com.tiendatv.player.data.repository.CatalogRepository
 import com.tiendatv.player.data.repository.SortMode
 import com.tiendatv.player.ui.components.CatalogTopBar
@@ -169,7 +171,36 @@ fun CatalogGridScreen(
         NumberFormat.getIntegerInstance(Locale.getDefault()).format(totalCount)
     }
 
-    val ambientArtUrl = heroItem?.backdropUrl?.ifBlank { heroItem.logoUrl }.orEmpty()
+    fun normalizeCatalogArt(raw: String?): String {
+        val t = raw?.trim().orEmpty()
+        if (t.isBlank() || t.equals("null", ignoreCase = true) || t == "[]" || t.equals("N/A", ignoreCase = true)) return ""
+        if (t.startsWith("/") && t.length > 4) return "https://image.tmdb.org/t/p/w780$t"
+        return if (t.startsWith("http://") || t.startsWith("https://")) t else ""
+    }
+
+    var heroTmdbBackdrop by remember(heroItem?.uid) {
+        mutableStateOf(heroItem?.uid?.let { TmdbBackdropClient.getCachedMeta(it)?.backdropUrl }.orEmpty())
+    }
+    var heroBgFailed by remember(heroItem?.uid) { mutableStateOf(false) }
+
+    LaunchedEffect(heroItem?.uid) {
+        val h = heroItem ?: return@LaunchedEffect
+        if (heroTmdbBackdrop.isBlank()) {
+            val meta = TmdbBackdropClient.fetchShowcaseMeta(
+                uid = h.uid,
+                rawTitle = h.name,
+                isSeries = h.type == MediaType.SERIES,
+                yearHint = h.year
+            )
+            if (meta.backdropUrl.isNotBlank()) {
+                heroTmdbBackdrop = meta.backdropUrl
+            }
+        }
+    }
+
+    val heroSafeLogo = normalizeCatalogArt(heroItem?.logoUrl)
+    val heroPrimaryBg = normalizeCatalogArt(heroTmdbBackdrop).ifBlank { normalizeCatalogArt(heroItem?.backdropUrl) }
+    val ambientArtUrl = if (!heroBgFailed && heroPrimaryBg.isNotBlank()) heroPrimaryBg else heroSafeLogo
     Box(modifier = Modifier.fillMaxSize()) {
         // Soft full-screen ambient backdrop behind Categories & Grid so floating frosted pills show glass depth
         if (c.isDark && ambientArtUrl.isNotBlank()) {
@@ -187,6 +218,11 @@ fun CatalogGridScreen(
                     model = req,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
+                    onError = {
+                        if (url != heroSafeLogo && heroSafeLogo.isNotBlank()) {
+                            heroBgFailed = true
+                        }
+                    },
                     modifier = Modifier.fillMaxSize()
                 )
             }

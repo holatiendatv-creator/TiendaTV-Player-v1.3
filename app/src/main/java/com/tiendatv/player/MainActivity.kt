@@ -201,6 +201,15 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
 
             var rootBounds by remember { mutableStateOf<Rect?>(null) }
             var livePreviewBounds by remember { mutableStateOf<Rect?>(null) }
+            var pendingRestoreLiveChannelFocus by remember { mutableStateOf(false) }
+            var pendingLiveSidebarFocus by remember { mutableStateOf(false) }
+            var prevSelectedTab by remember { mutableStateOf(state.selectedTab) }
+            LaunchedEffect(state.selectedTab) {
+                if (state.selectedTab == NavTab.LIVE && prevSelectedTab != NavTab.LIVE) {
+                    pendingLiveSidebarFocus = true
+                }
+                prevSelectedTab = state.selectedTab
+            }
             val isLiveFullscreen = activePlayback?.isLive == true
             val liveExpandProgress by animateFloatAsState(
                 targetValue = if (isLiveFullscreen) 1f else 0f,
@@ -477,6 +486,10 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         onRemoveFromHistory = { viewModel.removeMediaFromHistory(it) },
                                                         sharedController = sharedLiveController,
                                                         onPreviewBoundsChanged = { livePreviewBounds = it },
+                                                        restoreChannelFocus = pendingRestoreLiveChannelFocus,
+                                                        onConsumedRestoreChannelFocus = { pendingRestoreLiveChannelFocus = false },
+                                                        focusSidebarOnEntry = pendingLiveSidebarFocus,
+                                                        onConsumedFocusSidebarOnEntry = { pendingLiveSidebarFocus = false },
                                                         initialScrollIndex = liveSaved?.second ?: 0,
                                                         initialScrollOffset = liveSaved?.third ?: 0,
                                                         onSaveScrollFocus = { catId, uid, idx, off ->
@@ -1221,7 +1234,12 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                         sharedController = if (activePlayback.isLive) sharedLiveController else null,
                         useExternalVideoSurface = activePlayback.isLive,
                         onSaveProgress = { pos, dur -> viewModel.savePlaybackProgress(pos, dur) },
-                        onClose = { viewModel.closePlayer() }
+                        onClose = {
+                            if (activePlayback.isLive) {
+                                pendingRestoreLiveChannelFocus = true
+                            }
+                            viewModel.closePlayer()
+                        }
                     )
                 }
             }

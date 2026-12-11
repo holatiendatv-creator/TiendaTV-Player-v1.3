@@ -60,6 +60,7 @@ import com.tiendatv.player.data.local.MediaItemEntity
 import com.tiendatv.player.data.local.WatchHistoryEntity
 import com.tiendatv.player.data.network.SeriesDetails
 import com.tiendatv.player.data.network.SeriesEpisode
+import com.tiendatv.player.data.network.TmdbBackdropClient
 import com.tiendatv.player.ui.components.GlassPillButton
 import com.tiendatv.player.ui.components.tvFocusable
 import com.tiendatv.player.ui.i18n.AppStrings
@@ -126,10 +127,38 @@ fun SeriesDetailScreen(
         }
     }
 
-    val fullBgUrl = details?.backdropUrl?.ifBlank { series.backdropUrl.ifBlank { series.logoUrl } }
-        ?: series.backdropUrl.ifBlank { series.logoUrl }
-    val hasTrueBackdrop = !details?.backdropUrl.isNullOrBlank() ||
-        (series.backdropUrl.isNotBlank() && series.backdropUrl != series.logoUrl)
+    fun cleanArtUrl(raw: String?): String {
+        val t = raw?.trim().orEmpty()
+        if (t.isBlank() || t.equals("null", ignoreCase = true) || t == "[]" || t.equals("N/A", ignoreCase = true)) return ""
+        if (t.startsWith("/") && t.length > 4) return "https://image.tmdb.org/t/p/w780$t"
+        return if (t.startsWith("http://") || t.startsWith("https://")) t else ""
+    }
+
+    var tmdbBackdropUrl by remember(series.uid) {
+        mutableStateOf(TmdbBackdropClient.getCachedMeta(series.uid)?.backdropUrl.orEmpty())
+    }
+    var primaryBgFailed by remember(series.uid) { mutableStateOf(false) }
+
+    LaunchedEffect(series.uid, series.name) {
+        if (tmdbBackdropUrl.isBlank()) {
+            val meta = TmdbBackdropClient.fetchShowcaseMeta(
+                uid = series.uid,
+                rawTitle = series.name,
+                isSeries = true,
+                yearHint = series.year
+            )
+            if (meta.backdropUrl.isNotBlank()) {
+                tmdbBackdropUrl = meta.backdropUrl
+            }
+        }
+    }
+
+    val safeLogo = cleanArtUrl(details?.coverUrl).ifBlank { cleanArtUrl(series.logoUrl) }
+    val rawPrimaryBg = cleanArtUrl(tmdbBackdropUrl)
+        .ifBlank { cleanArtUrl(details?.backdropUrl) }
+        .ifBlank { cleanArtUrl(series.backdropUrl) }
+    val fullBgUrl = if (!primaryBgFailed && rawPrimaryBg.isNotBlank()) rawPrimaryBg else safeLogo
+    val hasTrueBackdrop = !primaryBgFailed && rawPrimaryBg.isNotBlank() && rawPrimaryBg != safeLogo
 
     Box(
         modifier = Modifier
@@ -156,6 +185,11 @@ fun SeriesDetailScreen(
                     model = ambientReq,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
+                    onError = {
+                        if (url != safeLogo && safeLogo.isNotBlank()) {
+                            primaryBgFailed = true
+                        }
+                    },
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer { alpha = if (hasTrueBackdrop) 1.0f else 0.78f }

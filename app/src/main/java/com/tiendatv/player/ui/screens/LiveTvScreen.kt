@@ -39,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -129,6 +130,10 @@ fun LiveTvScreen(
     onRemoveFromHistory: (MediaItemEntity) -> Unit = {},
     sharedController: TiendaPlayerController? = null,
     onPreviewBoundsChanged: (Rect) -> Unit = {},
+    restoreChannelFocus: Boolean = false,
+    onConsumedRestoreChannelFocus: () -> Unit = {},
+    focusSidebarOnEntry: Boolean = false,
+    onConsumedFocusSidebarOnEntry: () -> Unit = {},
     initialScrollIndex: Int = 0,
     initialScrollOffset: Int = 0,
     onSaveScrollFocus: (categoryId: String, focusedUid: String?, index: Int, offset: Int) -> Unit = { _, _, _, _ -> }
@@ -195,12 +200,21 @@ fun LiveTvScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
     Row(modifier = Modifier.fillMaxSize()) {
+        var sidebarFocusTick by remember { mutableIntStateOf(0) }
+        LaunchedEffect(focusSidebarOnEntry, selectedCategoryId) {
+            if (focusSidebarOnEntry && !restoreChannelFocus) {
+                delay(110L)
+                sidebarFocusTick++
+                onConsumedFocusSidebarOnEntry()
+            }
+        }
         if (useCategorySidebar) {
             CategorySidebar(
                 categories = categories,
                 selectedCategoryId = selectedCategoryId,
                 strings = strings,
-                onSelectCategory = onSelectCategory
+                onSelectCategory = onSelectCategory,
+                focusRestoreTick = sidebarFocusTick
             )
         }
 
@@ -260,13 +274,20 @@ fun LiveTvScreen(
 
                 val lastFocusedChannelFocus = remember { FocusRequester() }
                 var composedChannelUid by remember(selectedCategoryId) { mutableStateOf<String?>(null) }
-                LaunchedEffect(Unit) {
+                LaunchedEffect(restoreChannelFocus, focusedChannel?.uid, channels.size) {
                     val restoreUid = focusedChannel?.uid
                     if (restoreUid != null) {
                         val idx = channels.indexOfFirst { it.uid == restoreUid }
                         if (idx >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == idx }) {
                             listState.scrollToItem((idx - 2).coerceAtLeast(0))
                         }
+                    }
+                }
+                LaunchedEffect(restoreChannelFocus, composedChannelUid, target?.uid) {
+                    if (restoreChannelFocus && target?.uid != null && composedChannelUid == target.uid) {
+                        delay(80L)
+                        runCatching { lastFocusedChannelFocus.requestFocus() }
+                        onConsumedRestoreChannelFocus()
                     }
                 }
 

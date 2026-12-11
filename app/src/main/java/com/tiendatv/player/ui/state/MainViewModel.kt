@@ -467,6 +467,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             refreshCacheSize()
         }
         val mediaType = when (tab) {
+            NavTab.LIVE -> MediaType.LIVE
             NavTab.MOVIES -> MediaType.MOVIE
             NavTab.SERIES -> MediaType.SERIES
             else -> null
