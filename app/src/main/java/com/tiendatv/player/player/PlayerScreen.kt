@@ -547,7 +547,7 @@ fun PlayerScreen(
             if (useVlcEngine && !request.isLive) {
                 VlcFallbackVideoSurface(
                     streamUrl = request.streamUrl,
-                    startPositionMs = exoState.currentPositionMs.coerceAtLeast(request.startPositionMs),
+                    startPositionMs = exoState.currentPositionMs.coerceAtLeast(request.resumePositionMs),
                     onHandleReady = { vlcHandle = it },
                     onStateChanged = { vlcState = it },
                     onProgressPersist = onSaveProgress
@@ -1363,7 +1363,7 @@ fun PlayerScreen(
                                         pokeControls()
                                         if (useVlcEngine) {
                                             useVlcEngine = false
-                                            controller.play(request.copy(startPositionMs = vlcState.positionMs))
+                                            controller.play(request.copy(resumePositionMs = vlcState.positionMs))
                                         } else {
                                             controller.pauseForBackground()
                                             useVlcEngine = true

@@ -16,6 +16,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.analytics.AnalyticsListener
@@ -27,6 +28,7 @@ import androidx.media3.extractor.ts.TsExtractor
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -370,7 +372,22 @@ class TiendaPlayerController(
             .setTsExtractorTimestampSearchBytes(TsExtractor.DEFAULT_TIMESTAMP_SEARCH_BYTES * 2)
 
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
-            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(8))
+            .setLoadErrorHandlingPolicy(
+                object : DefaultLoadErrorHandlingPolicy(8) {
+                    override fun getRetryDelayMsFor(
+                        loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo
+                    ): Long {
+                        val ex = loadErrorInfo.exception
+                        if (ex is HttpDataSource.InvalidResponseCodeException &&
+                            (ex.responseCode == 403 || ex.responseCode == 401)
+                        ) {
+                            // Fail out immediately on expired 403/401 token so watchdog fetches fresh root URL
+                            return C.TIME_UNSET
+                        }
+                        return super.getRetryDelayMsFor(loadErrorInfo)
+                    }
+                }
+            )
 
         exoPlayer = ExoPlayer.Builder(context)
             .setRenderersFactory(renderersFactory)
