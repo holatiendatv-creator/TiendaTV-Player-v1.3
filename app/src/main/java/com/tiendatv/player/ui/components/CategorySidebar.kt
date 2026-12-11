@@ -43,6 +43,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -272,13 +273,13 @@ fun CategorySidebar(
             }
         }
     }
-        if (showPanelBackground || !c.isDark) {
+        if (!c.isDark) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .fillMaxHeight()
                     .width(1.dp)
-                    .background(if (c.isDark) Color(0x1AFFFFFF) else c.glassBorder)
+                    .background(c.glassBorder)
             )
         }
     }
@@ -293,52 +294,81 @@ private fun CategorySidebarRow(
     modifier: Modifier = Modifier
 ) {
     val c = LocalTiendaColors.current
+    var rowFocused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(12.dp)
     val bgColor by animateColorAsState(
-        targetValue = if (selected) c.accentSoft else Color.Transparent,
-        animationSpec = tween(180),
+        targetValue = when {
+            rowFocused -> c.accent.copy(alpha = 0.24f)
+            selected -> Color(0x16FFFFFF)
+            else -> Color.Transparent
+        },
+        animationSpec = tween(200),
         label = "catRowBg"
     )
-    val borderColor by animateColorAsState(
-        targetValue = if (selected) c.accent.copy(alpha = 0.55f) else Color.Transparent,
-        animationSpec = tween(180),
-        label = "catRowBorder"
+    val indicatorColor by animateColorAsState(
+        targetValue = when {
+            rowFocused -> c.accent
+            selected -> c.accent.copy(alpha = 0.65f)
+            else -> Color.Transparent
+        },
+        animationSpec = tween(200),
+        label = "catRowIndicator"
     )
     val textColor by animateColorAsState(
-        targetValue = if (selected) c.accent else if (c.isDark) Color(0xBDFFFFFF) else c.textPrimary,
-        animationSpec = tween(180),
+        targetValue = when {
+            rowFocused -> if (c.isDark) Color.White else c.accent
+            selected -> c.accent
+            else -> if (c.isDark) Color(0xB3FFFFFF) else c.textPrimary
+        },
+        animationSpec = tween(200),
         label = "catRowText"
     )
 
-    Row(
+    Box(
         modifier = modifier
             .fillMaxWidth()
+            .height(42.dp)
+            .onFocusChanged { rowFocused = it.isFocused }
             .tvFocusable(
                 shape = shape,
-                focusScale = 1.02f,
+                focusScale = 1.0f,
+                focusBorderColor = Color.Transparent,
                 onClick = onClick
             )
             .clip(shape)
             .background(bgColor)
-            .border(1.dp, borderColor, shape)
-            .padding(horizontal = 11.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(9.dp)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = textColor,
-            modifier = Modifier.size(17.dp)
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .width(3.dp)
+                .height(18.dp)
+                .clip(RoundedCornerShape(99.dp))
+                .background(indicatorColor)
         )
-        Text(
-            text = label,
-            color = textColor,
-            fontSize = 13.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.CenterStart)
+                .padding(start = 12.dp, end = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = textColor,
+                modifier = Modifier.size(17.dp)
+            )
+            Text(
+                text = label,
+                color = textColor,
+                fontSize = 13.sp,
+                fontWeight = if (rowFocused || selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+        }
     }
 }

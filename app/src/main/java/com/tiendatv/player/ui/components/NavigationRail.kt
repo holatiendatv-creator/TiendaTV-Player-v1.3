@@ -165,6 +165,7 @@ fun TiendaNavigationRail(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .height(38.dp)
                 .padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Start
@@ -258,7 +259,8 @@ fun TiendaNavigationRail(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 10.dp, horizontal = 10.dp),
+                        .height(42.dp)
+                        .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Start
                 ) {
