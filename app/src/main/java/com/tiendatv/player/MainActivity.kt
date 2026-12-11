@@ -201,6 +201,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
 
             var rootBounds by remember { mutableStateOf<Rect?>(null) }
             var livePreviewBounds by remember { mutableStateOf<Rect?>(null) }
+            var isLivePreviewFocused by remember { mutableStateOf(false) }
             var pendingRestoreLiveChannelFocus by remember { mutableStateOf(false) }
             var pendingLiveSidebarFocus by remember { mutableStateOf(false) }
             var prevSelectedTab by remember { mutableStateOf(state.selectedTab) }
@@ -486,6 +487,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         onRemoveFromHistory = { viewModel.removeMediaFromHistory(it) },
                                                         sharedController = sharedLiveController,
                                                         onPreviewBoundsChanged = { livePreviewBounds = it },
+                                                        onPreviewFocusChanged = { isLivePreviewFocused = it },
                                                         restoreChannelFocus = pendingRestoreLiveChannelFocus,
                                                         onConsumedRestoreChannelFocus = { pendingRestoreLiveChannelFocus = false },
                                                         focusSidebarOnEntry = pendingLiveSidebarFocus,
@@ -1102,7 +1104,17 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                         else -> Modifier.size(0.dp)
                     }
 
-                    Box(modifier = boxModifier.background(Color.Black)) {
+                    val liveFocusColor = LocalTiendaColors.current.focusRing
+                    val showPreviewFocusRing = !isLiveFullscreen && isLivePreviewFocused && p < 0.05f && hasRects
+                    Box(
+                        modifier = boxModifier
+                            .background(Color.Black)
+                            .then(
+                                if (showPreviewFocusRing) {
+                                    Modifier.border(2.5.dp, liveFocusColor, RoundedCornerShape(14.dp))
+                                } else Modifier
+                            )
+                    ) {
                         AndroidView(
                             factory = { ctx ->
                                 (LayoutInflater.from(ctx).inflate(

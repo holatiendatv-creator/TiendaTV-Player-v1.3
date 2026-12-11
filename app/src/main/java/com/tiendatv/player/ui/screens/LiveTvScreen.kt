@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -130,6 +131,7 @@ fun LiveTvScreen(
     onRemoveFromHistory: (MediaItemEntity) -> Unit = {},
     sharedController: TiendaPlayerController? = null,
     onPreviewBoundsChanged: (Rect) -> Unit = {},
+    onPreviewFocusChanged: (Boolean) -> Unit = {},
     restoreChannelFocus: Boolean = false,
     onConsumedRestoreChannelFocus: () -> Unit = {},
     focusSidebarOnEntry: Boolean = false,
@@ -458,6 +460,9 @@ fun LiveTvScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         // 16:9 Live Preview Slot (hosts MainActivity's single continuous PlayerView surface)
+                        DisposableEffect(Unit) {
+                            onDispose { onPreviewFocusChanged(false) }
+                        }
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -465,6 +470,7 @@ fun LiveTvScreen(
                                 .onGloballyPositioned { coords ->
                                     onPreviewBoundsChanged(coords.boundsInRoot())
                                 }
+                                .onFocusChanged { onPreviewFocusChanged(it.isFocused) }
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(Color.Black)
                                 .tvFocusable(
@@ -481,18 +487,9 @@ fun LiveTvScreen(
                         if (target != null) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.Start,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = target.name,
-                                    color = c.textPrimary,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
                                 val isFav = favoriteUids.contains(target.uid)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     GlassPillButton(
