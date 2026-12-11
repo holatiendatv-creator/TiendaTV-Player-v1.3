@@ -105,6 +105,7 @@ class TiendaPlayerController(
 
     // Forensic rolling throughput & stall tracking
     private var hasReachedReadyOnce = false
+    private var hasRenderedFirstVideoFrame = false
     private var stallStartedAtMs = 0L
     private var bytesWindowCount = 0L
     private var bytesWindowStartMs = 0L
@@ -252,11 +253,16 @@ class TiendaPlayerController(
             }
         }
 
+        override fun onRenderedFirstFrame() {
+            hasRenderedFirstVideoFrame = true
+        }
+
         override fun onTracksChanged(tracks: Tracks) {
             if (isReleased) return
             if (!appliedAutoAudioForCurrentItem) {
                 applyLabelFallbackAudioPreference(tracks)
             }
+            inspectVodVideoFallback(tracks)
             refreshTracks(tracks)
         }
 
@@ -532,6 +538,7 @@ class TiendaPlayerController(
         retryCount = 0
         appliedAutoAudioForCurrentItem = false
         hasReachedReadyOnce = false
+        hasRenderedFirstVideoFrame = false
         stallStartedAtMs = 0L
         latestSpeedMbps = 0.0
         val initHost = runCatching { Uri.parse(request.streamUrl).host.orEmpty() }.getOrDefault("")
@@ -718,6 +725,34 @@ class TiendaPlayerController(
         refreshTracks(exoPlayer.currentTracks)
     }
 
+    /**
+     * Checks VOD video tracks on every track update (never runs on Live TV).
+     * Immediately triggers dormant LibVLC fallback for legacy codecs (DivX/XviD/MPEG-4 ASP/MPEG-2)
+     * or whenever the device reports no supported video decoder.
+     */
+    private fun inspectVodVideoFallback(tracks: Tracks) {
+        val req = currentRequest ?: return
+        if (req.isLive || _uiState.value.hasUnsupportedVideoTrack) return
+        val legacyTokens = listOf("divx", "xvid", "mp4v", "mpeg2", "wvc1", "vc1", "msmpeg", "flv")
+        var hasAnyVideo = false
+        var anySupported = false
+        var hasLegacyCodec = false
+        tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }.forEach { group ->
+            for (i in 0 until group.length) {
+                hasAnyVideo = true
+                if (group.isTrackSupported(i)) anySupported = true
+                val mime = group.getTrackFormat(i).sampleMimeType.orEmpty().lowercase(Locale.ROOT)
+                val codecs = group.getTrackFormat(i).codecs.orEmpty().lowercase(Locale.ROOT)
+                if (legacyTokens.any { tok -> mime.contains(tok) || codecs.contains(tok) }) {
+                    hasLegacyCodec = true
+                }
+            }
+        }
+        if (hasAnyVideo && (hasLegacyCodec || !anySupported)) {
+            _uiState.update { it.copy(hasUnsupportedVideoTrack = true) }
+        }
+    }
+
     private fun refreshTracks(tracks: Tracks) {
         if (isReleased) return
         val audioList = mutableListOf<TrackOption>()
@@ -790,6 +825,7 @@ class TiendaPlayerController(
         tickerJob = scope.launch {
             var lastLivePosMs = -1L
             var silentFreezeSec = 0
+            var vodBlackScreenSec = 0
             while (!isReleased) {
                 val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
                 val dur = exoPlayer.duration.coerceAtLeast(0L)
@@ -821,6 +857,18 @@ class TiendaPlayerController(
                 } else {
                     lastLivePosMs = -1L
                     silentFreezeSec = 0
+                    // VOD black-screen safety net: if READY + playing for 2s with zero rendered video frames, auto-switch to LibVLC
+                    if (req != null && !req.isLive && !_uiState.value.hasUnsupportedVideoTrack &&
+                        exoPlayer.playbackState == Player.STATE_READY && exoPlayer.playWhenReady && !hasRenderedFirstVideoFrame
+                    ) {
+                        vodBlackScreenSec++
+                        if (vodBlackScreenSec >= 2) {
+                            vodBlackScreenSec = 0
+                            _uiState.update { it.copy(hasUnsupportedVideoTrack = true) }
+                        }
+                    } else {
+                        vodBlackScreenSec = 0
+                    }
                 }
                 val now = System.currentTimeMillis()
                 if (exoPlayer.isPlaying && now - lastSavedAtMs >= 15_000L) {

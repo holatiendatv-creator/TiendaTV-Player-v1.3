@@ -1,9 +1,6 @@
 package com.tiendatv.player.player
 
 import android.app.Activity
-import android.content.Intent
-import android.net.Uri
-import android.widget.Toast
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
@@ -42,7 +39,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Folder
@@ -1367,28 +1363,6 @@ fun PlayerScreen(
                                         } else {
                                             controller.pauseForBackground()
                                             useVlcEngine = true
-                                        }
-                                    }
-                                )
-                                PlayerActionPill(
-                                    label = "External Player",
-                                    icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                                    onClick = {
-                                        pokeControls()
-                                        if (state.isPlaying) doTogglePlayPause()
-                                        try {
-                                            val extIntent = Intent(Intent.ACTION_VIEW).apply {
-                                                setDataAndType(Uri.parse(request.streamUrl), "video/*")
-                                                putExtra("title", request.title)
-                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            }
-                                            context.startActivity(Intent.createChooser(extIntent, request.title))
-                                        } catch (_: Exception) {
-                                            Toast.makeText(
-                                                context,
-                                                "Install VLC or MX Player to open externally",
-                                                Toast.LENGTH_LONG
-                                            ).show()
                                         }
                                     }
                                 )
