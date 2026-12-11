@@ -51,6 +51,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.tiendatv.player.data.local.MediaItemEntity
 import com.tiendatv.player.data.local.WatchHistoryEntity
 import com.tiendatv.player.data.network.SeriesDetails
@@ -139,8 +141,12 @@ fun SeriesDetailScreen(
             val bg = details?.backdropUrl?.ifBlank { series.backdropUrl.ifBlank { series.logoUrl } }
                 ?: series.backdropUrl.ifBlank { series.logoUrl }
             if (bg.isNotBlank()) {
+                val ctx = LocalContext.current
+                val bgReq = remember(bg) {
+                    ImageRequest.Builder(ctx).data(bg).size(960, 540).precision(Precision.INEXACT).build()
+                }
                 AsyncImage(
-                    model = bg,
+                    model = bgReq,
                     contentDescription = series.name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -319,8 +325,12 @@ fun SeriesDetailScreen(
                                 .ifBlank { series.backdropUrl }
                                 .ifBlank { series.logoUrl }
                             if (epImg.isNotBlank()) {
+                                val ctx = LocalContext.current
+                                val epReq = remember(epImg) {
+                                    ImageRequest.Builder(ctx).data(epImg).size(240, 135).precision(Precision.INEXACT).build()
+                                }
                                 AsyncImage(
-                                    model = epImg,
+                                    model = epReq,
                                     contentDescription = ep.title,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()

@@ -25,6 +25,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 
 enum class SortMode {
     RECENT,
@@ -674,11 +675,44 @@ class CatalogRepository(
             }
         }
 
-    suspend fun getSeriesDetails(profile: ProfileEntity, seriesId: String): SeriesDetails? =
-        xtreamClient.fetchSeriesDetails(profile.serverUrl, profile.username, profile.password, seriesId)
+    private val seriesDetailsCache = ConcurrentHashMap<String, Pair<Long, SeriesDetails>>()
+    private val movieDetailsCache = ConcurrentHashMap<String, Pair<Long, MovieDetails>>()
+    private val detailCacheTtlMs = 15L * 60L * 1000L
 
-    suspend fun getMovieDetails(profile: ProfileEntity, vodId: String): MovieDetails? =
-        xtreamClient.fetchMovieDetails(profile.serverUrl, profile.username, profile.password, vodId)
+    fun clearDetailCaches() {
+        seriesDetailsCache.clear()
+        movieDetailsCache.clear()
+    }
+
+    suspend fun getSeriesDetails(profile: ProfileEntity, seriesId: String): SeriesDetails? {
+        val key = "${profile.id}:$seriesId"
+        val now = System.currentTimeMillis()
+        seriesDetailsCache[key]?.let { (ts, cached) ->
+            if (now - ts < detailCacheTtlMs) return cached
+            seriesDetailsCache.remove(key)
+        }
+        val fetched = xtreamClient.fetchSeriesDetails(profile.serverUrl, profile.username, profile.password, seriesId)
+        if (fetched != null) {
+            if (seriesDetailsCache.size >= 40) seriesDetailsCache.clear()
+            seriesDetailsCache[key] = System.currentTimeMillis() to fetched
+        }
+        return fetched
+    }
+
+    suspend fun getMovieDetails(profile: ProfileEntity, vodId: String): MovieDetails? {
+        val key = "${profile.id}:$vodId"
+        val now = System.currentTimeMillis()
+        movieDetailsCache[key]?.let { (ts, cached) ->
+            if (now - ts < detailCacheTtlMs) return cached
+            movieDetailsCache.remove(key)
+        }
+        val fetched = xtreamClient.fetchMovieDetails(profile.serverUrl, profile.username, profile.password, vodId)
+        if (fetched != null) {
+            if (movieDetailsCache.size >= 60) movieDetailsCache.clear()
+            movieDetailsCache[key] = System.currentTimeMillis() to fetched
+        }
+        return fetched
+    }
 
     suspend fun saveWatchProgress(entry: WatchHistoryEntity) = withContext(Dispatchers.IO) {
         historyDao.upsert(entry)

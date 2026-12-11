@@ -44,6 +44,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -675,6 +677,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 )
             }
+            repo.clearDetailCaches()
             refreshAllSections(profile)
             triggerBackgroundEpgIfNeeded(profile)
         }
@@ -981,15 +984,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             viewModelScope.launch {
-                val details = repo.getSeriesDetails(profile, item.streamId)
-                val histList = repo.getSeriesHistory(effectiveUserProfileId(profile.id), item.uid)
+                val (details, histList) = coroutineScope {
+                    val d = async { repo.getSeriesDetails(profile, item.streamId) }
+                    val h = async { repo.getSeriesHistory(effectiveUserProfileId(profile.id), item.uid) }
+                    d.await() to h.await()
+                }
                 _state.update {
-                    it.copy(
-                        activeSeriesDetails = details,
-                        activeSeriesHistory = histList.associateBy { h -> unscopedHistoryUid(h.uid) },
-                        lastWatchedSeriesEpisodeUid = histList.firstOrNull()?.let { h -> unscopedHistoryUid(h.uid) },
-                        loadingSeriesDetails = false
-                    )
+                    if (it.activeSeries?.uid == item.uid) {
+                        it.copy(
+                            activeSeriesDetails = details,
+                            activeSeriesHistory = histList.associateBy { h -> unscopedHistoryUid(h.uid) },
+                            lastWatchedSeriesEpisodeUid = histList.firstOrNull()?.let { h -> unscopedHistoryUid(h.uid) },
+                            loadingSeriesDetails = false
+                        )
+                    } else it
                 }
             }
         } else if (item.type == MediaType.MOVIE) {
