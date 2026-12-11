@@ -203,8 +203,9 @@ fun LiveTvScreen(
         var sidebarFocusTick by remember { mutableIntStateOf(0) }
         LaunchedEffect(focusSidebarOnEntry, selectedCategoryId) {
             if (focusSidebarOnEntry && !restoreChannelFocus) {
-                delay(110L)
+                delay(20L)
                 sidebarFocusTick++
+                delay(40L)
                 onConsumedFocusSidebarOnEntry()
             }
         }

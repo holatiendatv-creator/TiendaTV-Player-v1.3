@@ -405,7 +405,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                         state.activeSeries == null
                                     val railFloatyEasing = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
                                     val railSpaceDp by animateDpAsState(
-                                        targetValue = if (isRailFocused) 150.dp else 56.dp,
+                                        targetValue = if (isRailFocused && !pendingLiveSidebarFocus) 150.dp else 56.dp,
                                         animationSpec = tween(durationMillis = 420, easing = railFloatyEasing),
                                         label = "contentRailLockstep"
                                     )
@@ -662,6 +662,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                             floatingOverlay = true,
                                             railFocusRequester = railFocusRequester,
                                             onFocusStateChanged = { isRailFocused = it },
+                                            suppressExpand = pendingLiveSidebarFocus,
                                             onExitRight = when (state.selectedTab) {
                                                 NavTab.SETTINGS -> { { runCatching { settingsEntryFocus.requestFocus(); true }.getOrDefault(false) } }
                                                 NavTab.SEARCH -> { { runCatching { searchEntryFocus.requestFocus(); true }.getOrDefault(false) } }

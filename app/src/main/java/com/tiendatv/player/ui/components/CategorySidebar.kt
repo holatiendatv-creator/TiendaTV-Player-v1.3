@@ -103,9 +103,14 @@ fun CategorySidebar(
             if (selectedListIndex >= 0 && visible.none { it.index == selectedListIndex }) {
                 listState.scrollToItem((selectedListIndex - 2).coerceAtLeast(0))
             }
-            delay(70L)
+            delay(16L)
             if (composedSelectedKey == normalizedSelectedKey) {
                 runCatching { selectedCatFocus.requestFocus() }
+            } else {
+                delay(40L)
+                if (composedSelectedKey == normalizedSelectedKey) {
+                    runCatching { selectedCatFocus.requestFocus() }
+                }
             }
         }
     }

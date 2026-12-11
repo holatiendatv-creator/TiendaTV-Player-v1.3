@@ -87,7 +87,8 @@ fun TiendaNavigationRail(
     floatingOverlay: Boolean = false,
     railFocusRequester: FocusRequester? = null,
     onExitRight: (() -> Boolean)? = null,
-    onFocusStateChanged: ((Boolean) -> Unit)? = null
+    onFocusStateChanged: ((Boolean) -> Unit)? = null,
+    suppressExpand: Boolean = false
 ) {
     val c = LocalTiendaColors.current
     var isRailFocused by remember { mutableStateOf(false) }
@@ -95,7 +96,7 @@ fun TiendaNavigationRail(
     DisposableEffect(Unit) {
         onDispose { onFocusStateChanged?.invoke(false) }
     }
-    val isExpanded = isRailFocused
+    val isExpanded = isRailFocused && !suppressExpand
     val floatyEasing = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
     val railWidth by animateDpAsState(
         targetValue = if (isExpanded) 150.dp else 56.dp,
