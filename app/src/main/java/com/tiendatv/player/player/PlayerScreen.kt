@@ -1293,6 +1293,24 @@ fun PlayerScreen(
                                         if (!state.isPlaying) controller.togglePlayPause()
                                     }
                                 )
+                            }
+                            val sleepLabel = if (sessionSleepMinutes <= 0) {
+                                "${strings.sleepCounterShort}: ${strings.off}"
+                            } else {
+                                val remMin = ((sleepRemainingSec + 59) / 60).coerceAtLeast(1)
+                                "${strings.sleepCounterShort}: ${remMin}m"
+                            }
+                            PlayerActionPill(
+                                label = sleepLabel,
+                                icon = Icons.Rounded.Timer,
+                                onClick = {
+                                    pokeControls()
+                                    val steps = listOf(0, 15, 30, 60, 90)
+                                    val nextIdx = (steps.indexOf(sessionSleepMinutes) + 1) % steps.size
+                                    sessionSleepMinutes = steps[nextIdx]
+                                }
+                            )
+                            if (!request.isLive) {
                                 PlayerActionPill(
                                     label = "External Player",
                                     icon = Icons.AutoMirrored.Rounded.OpenInNew,
@@ -1316,22 +1334,6 @@ fun PlayerScreen(
                                     }
                                 )
                             }
-                            val sleepLabel = if (sessionSleepMinutes <= 0) {
-                                "${strings.sleepCounterShort}: ${strings.off}"
-                            } else {
-                                val remMin = ((sleepRemainingSec + 59) / 60).coerceAtLeast(1)
-                                "${strings.sleepCounterShort}: ${remMin}m"
-                            }
-                            PlayerActionPill(
-                                label = sleepLabel,
-                                icon = Icons.Rounded.Timer,
-                                onClick = {
-                                    pokeControls()
-                                    val steps = listOf(0, 15, 30, 60, 90)
-                                    val nextIdx = (steps.indexOf(sessionSleepMinutes) + 1) % steps.size
-                                    sessionSleepMinutes = steps[nextIdx]
-                                }
-                            )
                             PlayerActionPill(
                                 label = aspectModeLabel(state.aspectMode, strings),
                                 icon = Icons.Rounded.AspectRatio,
