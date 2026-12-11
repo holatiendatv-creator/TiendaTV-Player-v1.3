@@ -44,11 +44,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
@@ -72,7 +74,9 @@ import coil.imageLoader
 import coil.request.ImageRequest
 import com.tiendatv.player.R
 import com.tiendatv.player.data.local.MediaItemEntity
+import com.tiendatv.player.data.local.MediaType
 import com.tiendatv.player.data.local.WatchHistoryEntity
+import com.tiendatv.player.data.network.TmdbBackdropClient
 import com.tiendatv.player.data.repository.CatalogCounts
 import com.tiendatv.player.ui.components.NavTab
 import com.tiendatv.player.ui.components.ProfileAvatarBadge
@@ -186,6 +190,56 @@ fun HomeScreen(
     val previousItem = showcaseItems.getOrNull(previousIdx)
     val transitionStyle = currentIdx % 7
 
+    // Session-cached TMDB v3 16:9 HD backdrops for showcase items lacking a distinct landscape backdrop
+    val tmdbBackdrops = remember { mutableStateMapOf<String, String>() }
+
+    fun hasDistinctPanelBackdrop(item: MediaItemEntity?): Boolean {
+        if (item == null) return false
+        val bd = item.backdropUrl.trim()
+        val poster = item.logoUrl.trim()
+        return bd.startsWith("http", ignoreCase = true) && bd != poster
+    }
+
+    fun resolveBackdrop(item: MediaItemEntity?): Pair<String, Boolean> {
+        if (item == null) return "" to false
+        val tmdbUrl = tmdbBackdrops[item.uid] ?: TmdbBackdropClient.getCached(item.uid)
+        if (!tmdbUrl.isNullOrBlank()) return tmdbUrl to true
+        if (hasDistinctPanelBackdrop(item)) {
+            return upgradeArtworkUrl(item.backdropUrl, forBackdrop = true) to true
+        }
+        return upgradeArtworkUrl(item.backdropUrl.ifBlank { item.logoUrl }, forBackdrop = true) to false
+    }
+
+    // Lazily resolve TMDB 16:9 HD backdrops for current + upcoming slide only (zero playback impact)
+    LaunchedEffect(currentIdx, showcaseItems) {
+        val candidates = listOfNotNull(
+            currentItem,
+            showcaseItems.takeIf { it.size > 1 }?.getOrNull((currentIdx + 1) % showcaseItems.size)
+        )
+        for (item in candidates) {
+            if (item.type == MediaType.LIVE || hasDistinctPanelBackdrop(item)) continue
+            if (tmdbBackdrops.containsKey(item.uid)) continue
+            val cached = TmdbBackdropClient.getCached(item.uid)
+            if (cached != null) {
+                tmdbBackdrops[item.uid] = cached
+                continue
+            }
+            val fetched = TmdbBackdropClient.fetchBackdropUrl(
+                uid = item.uid,
+                rawTitle = item.name,
+                isSeries = item.type == MediaType.SERIES,
+                yearHint = item.year,
+                highRam = isHighRamDevice
+            )
+            tmdbBackdrops[item.uid] = fetched
+            if (fetched.isNotBlank()) {
+                context.imageLoader.enqueue(
+                    ImageRequest.Builder(context).data(fetched).build()
+                )
+            }
+        }
+    }
+
     // Auto-rotate showcase every 7 seconds with 2-second choreographed poster + description reveal
     LaunchedEffect(showcaseItems) {
         if (showcaseItems.isNotEmpty()) {
@@ -202,10 +256,7 @@ fun HomeScreen(
                 delay(3_650L)
                 // Pre-warm upcoming backdrop 1s early so transitions never briefly flash dark
                 val upcoming = showcaseItems.getOrNull((currentIdx + 1) % showcaseItems.size)
-                val upcomingUrl = upgradeArtworkUrl(
-                    upcoming?.backdropUrl?.ifBlank { upcoming.logoUrl }.orEmpty(),
-                    forBackdrop = true
-                )
+                val upcomingUrl = resolveBackdrop(upcoming).first
                 if (upcomingUrl.isNotBlank()) {
                     context.imageLoader.enqueue(
                         ImageRequest.Builder(context).data(upcomingUrl).build()
@@ -250,25 +301,28 @@ fun HomeScreen(
     ) {
         // LAYER 1: Full-Bleed Rotating Showcase Backdrop with 5 Cycling Transitions
         if (currentItem != null) {
-            val prevUrl = upgradeArtworkUrl(previousItem?.backdropUrl?.ifBlank { previousItem.logoUrl }.orEmpty(), forBackdrop = true)
-            val currUrl = upgradeArtworkUrl(currentItem.backdropUrl.ifBlank { currentItem.logoUrl }, forBackdrop = true)
+            val (prevUrl, prevIsLandscape) = resolveBackdrop(previousItem)
+            val (currUrl, currIsLandscape) = resolveBackdrop(currentItem)
             val p = transitionAnim.value
 
             // Outgoing backdrop underneath during transition
             if (p < 1f && prevUrl.isNotBlank() && prevUrl != currUrl) {
-                val outAlpha = when (transitionStyle) {
+                val baseOutAlpha = when (transitionStyle) {
                     4 -> (1f - (p * 2f).coerceIn(0f, 1f)) // Fade-Through-Black
                     2, 5 -> (1f - p).coerceIn(0f, 1f)      // Depth Dissolve & Ken Burns
                     6 -> (1f - p * 0.65f).coerceIn(0.2f, 1f) // Parallax Slide & Dim
                     else -> 1f
                 }
+                val outAlpha = if (prevIsLandscape) baseOutAlpha else baseOutAlpha * 0.48f
                 val outShiftX = if (transitionStyle == 6) -90f * p else 0f
                 AsyncImage(
                     model = prevUrl,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter,
                     modifier = Modifier
                         .fillMaxSize()
+                        .then(if (!prevIsLandscape) Modifier.blur(26.dp) else Modifier)
                         .graphicsLayer {
                             alpha = outAlpha
                             translationX = outShiftX
@@ -360,11 +414,19 @@ fun HomeScreen(
                     }
                 }
 
+                val styledIncomingModifier = if (currIsLandscape) {
+                    incomingModifier
+                } else {
+                    incomingModifier
+                        .blur(26.dp)
+                        .graphicsLayer { alpha = 0.48f }
+                }
                 AsyncImage(
                     model = currUrl,
                     contentDescription = currentItem.name,
                     contentScale = ContentScale.Crop,
-                    modifier = incomingModifier
+                    alignment = Alignment.TopCenter,
+                    modifier = styledIncomingModifier
                 )
             }
         }
@@ -550,7 +612,8 @@ fun HomeScreen(
                             }
                         }
 
-                        // Beat 2: Crisp Mini Poster on bottom-right (clickable via D-pad Right to open title)
+                        // Beat 2: Crisp Poster on bottom-right (larger & uncropped when using ambient blur fallback)
+                        val currHasLandscape = resolveBackdrop(currentItem).second
                         val posterUrl = upgradeArtworkUrl(currentItem.logoUrl.ifBlank { currentItem.backdropUrl }, forBackdrop = false)
                         AnimatedVisibility(
                             visible = posterVisible && posterUrl.isNotBlank(),
@@ -559,11 +622,13 @@ fun HomeScreen(
                         ) {
                             var miniPosterFocused by remember { mutableStateOf(false) }
                             val miniShape = RoundedCornerShape(12.dp)
+                            val posterW = if (currHasLandscape) 126.dp else 188.dp
+                            val posterH = if (currHasLandscape) 182.dp else 274.dp
                             Box(
                                 modifier = Modifier
                                     .padding(4.dp)
-                                    .width(126.dp)
-                                    .height(182.dp)
+                                    .width(posterW)
+                                    .height(posterH)
                                     .onFocusChanged { miniPosterFocused = it.isFocused }
                                     .tvFocusable(
                                         shape = miniShape,
@@ -577,7 +642,7 @@ fun HomeScreen(
                                 AsyncImage(
                                     model = posterUrl,
                                     contentDescription = currentItem.name,
-                                    contentScale = ContentScale.Crop,
+                                    contentScale = if (currHasLandscape) ContentScale.Crop else ContentScale.Fit,
                                     modifier = Modifier.fillMaxSize()
                                 )
                                 if (miniPosterFocused) {

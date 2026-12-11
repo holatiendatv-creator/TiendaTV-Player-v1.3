@@ -13,11 +13,12 @@ android {
         applicationId = "com.tiendatv.player"
         minSdk = 21
         targetSdk = 35
-        versionCode = 107
-        versionName = "3.5.7"
+        versionCode = 108
+        versionName = "3.5.8"
 
         // Pre-configured default Xtream Codes server URL (editable here or in AppConfig.kt)
         buildConfigField("String", "DEFAULT_XTREAM_SERVER", "\"\"")
+        buildConfigField("String", "TMDB_API_KEY", "\"67ba1eee940029e020d440d8b773b379\"")
 
         vectorDrawables {
             useSupportLibrary = true

@@ -82,7 +82,7 @@ fun TiendaNavigationRail(
     modifier: Modifier = Modifier,
     floatingOverlay: Boolean = false,
     railFocusRequester: FocusRequester? = null,
-    onExitRight: (() -> Unit)? = null,
+    onExitRight: (() -> Boolean)? = null,
     onFocusStateChanged: ((Boolean) -> Unit)? = null
 ) {
     val c = LocalTiendaColors.current
@@ -130,7 +130,6 @@ fun TiendaNavigationRail(
                     event.key == Key.DirectionRight
                 ) {
                     onExitRight()
-                    true
                 } else {
                     false
                 }

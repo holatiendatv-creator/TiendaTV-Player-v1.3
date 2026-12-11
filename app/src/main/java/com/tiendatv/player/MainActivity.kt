@@ -602,8 +602,8 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                             railFocusRequester = railFocusRequester,
                                             onFocusStateChanged = { isRailFocused = it },
                                             onExitRight = when (state.selectedTab) {
-                                                NavTab.SETTINGS -> { { runCatching { settingsEntryFocus.requestFocus() } } }
-                                                NavTab.SEARCH -> { { runCatching { searchEntryFocus.requestFocus() } } }
+                                                NavTab.SETTINGS -> { { runCatching { settingsEntryFocus.requestFocus(); true }.getOrDefault(false) } }
+                                                NavTab.SEARCH -> { { runCatching { searchEntryFocus.requestFocus(); true }.getOrDefault(false) } }
                                                 else -> null
                                             }
                                         )

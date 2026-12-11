@@ -149,6 +149,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var profileObserversJob: Job? = null
     private var searchDebounceJob: Job? = null
     private var epgFetchJob: Job? = null
+    private var autoEpgJob: Job? = null
+    private var lastAutoEpgSyncMs: Long = 0L
     private var homeRecsJob: Job? = null
     private val categoryCache = ConcurrentHashMap<String, List<CategoryEntity>>()
     private var cloudSyncPushJob: Job? = null
@@ -671,12 +673,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             refreshAllSections(profile)
+            triggerBackgroundEpgIfNeeded(profile)
+        }
+    }
+
+    private fun cancelAutoEpgForPlayback() {
+        autoEpgJob?.cancel()
+        autoEpgJob = null
+    }
+
+    private fun triggerBackgroundEpgIfNeeded(profile: ProfileEntity) {
+        if (_state.value.activePlayback != null) return
+        if (autoEpgJob?.isActive == true) return
+        val now = System.currentTimeMillis()
+        if (now - lastAutoEpgSyncMs < 6L * 60L * 60L * 1000L) return
+        autoEpgJob = viewModelScope.launch {
+            if (_state.value.activePlayback != null) return@launch
+            lastAutoEpgSyncMs = System.currentTimeMillis()
+            val res = runCatching { repo.refreshXmltvEpg(profile) }
+            if (res.isSuccess && _state.value.activePlayback == null) {
+                val channels = _state.value.liveSlice.items
+                val map = repo.getCurrentProgramsMap(profile.id, channels)
+                _state.update { it.copy(currentProgramsMap = map) }
+                _state.value.focusedLiveChannel?.let { focusLiveChannel(it) }
+            }
         }
     }
 
     fun refreshEpg() {
         val profile = _state.value.activeProfile ?: return
+        cancelAutoEpgForPlayback()
         viewModelScope.launch {
+            lastAutoEpgSyncMs = System.currentTimeMillis()
             repo.refreshXmltvEpg(profile)
             val channels = _state.value.liveSlice.items
             val map = repo.getCurrentProgramsMap(profile.id, channels)
@@ -691,7 +719,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         epgFetchJob?.cancel()
         epgFetchJob = viewModelScope.launch {
             val programs = repo.getEpgForChannel(profile, channel)
-            _state.update { it.copy(focusedChannelEpg = programs) }
+            val now = System.currentTimeMillis()
+            val currentProg = programs.firstOrNull { now in it.startMs..it.endMs } ?: programs.firstOrNull()
+            val key = channel.epgChannelId.ifBlank { channel.streamId }
+            _state.update {
+                val updatedMap = if (currentProg != null && key.isNotBlank()) {
+                    it.currentProgramsMap + (key to currentProg)
+                } else {
+                    it.currentProgramsMap
+                }
+                it.copy(focusedChannelEpg = programs, currentProgramsMap = updatedMap)
+            }
         }
     }
 
@@ -989,6 +1027,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (item.type != MediaType.LIVE && beh == ResumeBehavior.ASK && savedPos > 15_000L) {
                     _state.update { it.copy(pendingResumeChoice = req) }
                 } else {
+                    cancelAutoEpgForPlayback()
                     _state.update { it.copy(activePlayback = req) }
                 }
             }
@@ -1025,6 +1064,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (beh == ResumeBehavior.ASK && savedPos > 15_000L) {
                 _state.update { it.copy(pendingResumeChoice = req) }
             } else {
+                cancelAutoEpgForPlayback()
                 _state.update { it.copy(activePlayback = req) }
             }
         }
@@ -1048,6 +1088,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (entry.type != MediaType.LIVE && beh == ResumeBehavior.ASK && savedPos > 15_000L) {
             _state.update { it.copy(pendingResumeChoice = req) }
         } else {
+            cancelAutoEpgForPlayback()
             _state.update { it.copy(activePlayback = req) }
         }
         // If resuming a Series episode directly from Home, load series details in background for Prev/Next episode buttons
@@ -1178,6 +1219,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             resumePositionMs = savedPos,
             isLive = false
         )
+        cancelAutoEpgForPlayback()
         _state.update { it.copy(activePlayback = req) }
     }
 
@@ -1260,6 +1302,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun confirmResumeChoice(resumeFromSaved: Boolean) {
         val pending = _state.value.pendingResumeChoice ?: return
+        cancelAutoEpgForPlayback()
         _state.update {
             it.copy(
                 pendingResumeChoice = null,
