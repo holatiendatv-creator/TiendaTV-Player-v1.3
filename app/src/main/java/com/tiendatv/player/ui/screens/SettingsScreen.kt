@@ -76,6 +76,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -391,6 +392,16 @@ fun SettingsScreen(
             val activeViewer = settings.activeViewerProfile
             val daysLeft = accountDetails?.daysLeft
             val isRenewalUrgent = daysLeft != null && daysLeft < 7
+            val toolsTabFocus = remember { FocusRequester() }
+            val updateBtnFocusMod = Modifier
+                .then(if (entryFocusRequester != null) Modifier.focusRequester(entryFocusRequester) else Modifier)
+                .focusProperties { down = profilesRowFocus }
+                .onPreviewKeyEvent { ev ->
+                    if (onExitLeft != null && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
+                        onExitLeft()
+                        true
+                    } else false
+                }
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -457,6 +468,7 @@ fun SettingsScreen(
                                         text = strings.downloadAndInstall,
                                         icon = Icons.Rounded.SystemUpdate,
                                         primary = true,
+                                        modifier = updateBtnFocusMod,
                                         onClick = { startUpdateDownload(st.apkUrl) }
                                     )
                                 }
@@ -465,6 +477,7 @@ fun SettingsScreen(
                                         text = strings.installUpdate,
                                         icon = Icons.Rounded.SystemUpdate,
                                         primary = true,
+                                        modifier = updateBtnFocusMod,
                                         onClick = {
                                             if (!AppUpdater.installApk(context, st.apkFile)) {
                                                 updateState = UpdateState.PermissionRequired(st.apkFile)
@@ -477,6 +490,7 @@ fun SettingsScreen(
                                         text = strings.installUpdate,
                                         icon = Icons.Rounded.SystemUpdate,
                                         primary = true,
+                                        modifier = updateBtnFocusMod,
                                         onClick = {
                                             if (AppUpdater.installApk(context, st.apkFile)) {
                                                 updateState = UpdateState.ReadyToInstall(st.apkFile)
@@ -490,6 +504,7 @@ fun SettingsScreen(
                                         text = strings.checkForUpdates,
                                         icon = Icons.Rounded.SystemUpdate,
                                         primary = true,
+                                        modifier = updateBtnFocusMod,
                                         onClick = {
                                             scope.launch {
                                                 updateState = UpdateState.Checking
@@ -526,7 +541,7 @@ fun SettingsScreen(
                             title = strings.manageProfiles,
                             modifier = Modifier
                                 .focusRequester(profilesRowFocus)
-                                .then(if (entryFocusRequester != null) Modifier.focusRequester(entryFocusRequester) else Modifier)
+                                .focusProperties { down = toolsTabFocus }
                                 .onPreviewKeyEvent { ev ->
                                     if (onExitLeft != null && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
                                         onExitLeft()
@@ -563,13 +578,19 @@ fun SettingsScreen(
                                 primary = selectedCategoryTab == tab,
                                 horizontalPadding = 16.dp,
                                 verticalPadding = 10.dp,
-                                modifier = if (tab == SettingsCategoryTab.TOOLS && onExitLeft != null) {
-                                    Modifier.onPreviewKeyEvent { ev ->
-                                        if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
-                                            onExitLeft()
-                                            true
-                                        } else false
-                                    }
+                                modifier = if (tab == SettingsCategoryTab.TOOLS) {
+                                    Modifier
+                                        .focusRequester(toolsTabFocus)
+                                        .then(
+                                            if (onExitLeft != null) {
+                                                Modifier.onPreviewKeyEvent { ev ->
+                                                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
+                                                        onExitLeft()
+                                                        true
+                                                    } else false
+                                                }
+                                            } else Modifier
+                                        )
                                 } else Modifier,
                                 onClick = { selectedCategoryTab = tab }
                             )
