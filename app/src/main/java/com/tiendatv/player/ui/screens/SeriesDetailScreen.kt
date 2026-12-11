@@ -158,17 +158,30 @@ fun SeriesDetailScreen(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer { alpha = if (hasTrueBackdrop) 0.42f else 0.34f }
+                        .graphicsLayer { alpha = if (hasTrueBackdrop) 1.0f else 0.78f }
                 )
             }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
+                        Brush.horizontalGradient(
+                            0.0f to Color(0xE605070D),
+                            0.42f to Color(0xA605070D),
+                            0.72f to Color(0x4005070D),
+                            1.0f to Color(0x1805070D)
+                        )
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
                         Brush.verticalGradient(
-                            0.0f to Color(0x66060913),
-                            0.45f to Color(0xBF060913),
-                            1.0f to Color(0xF205070D)
+                            0.0f to Color(0x3305070D),
+                            0.50f to Color(0x2605070D),
+                            0.85f to Color(0xB305070D),
+                            1.0f to Color(0xE605070D)
                         )
                     )
             )
@@ -186,7 +199,7 @@ fun SeriesDetailScreen(
                 .fillMaxWidth()
                 .height(220.dp)
                 .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xAA080C18))
+                .background(Color(0x55080C18))
                 .border(1.dp, c.glassBorder, RoundedCornerShape(22.dp))
         ) {
             val bg = fullBgUrl
@@ -207,7 +220,7 @@ fun SeriesDetailScreen(
                     .fillMaxSize()
                     .background(
                         Brush.horizontalGradient(
-                            colors = listOf(Color(0xF0000000), Color(0xA6000000), Color(0x28000000))
+                            colors = listOf(Color(0xB8000000), Color(0x66000000), Color(0x14000000))
                         )
                     )
             )

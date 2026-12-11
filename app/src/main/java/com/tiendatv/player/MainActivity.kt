@@ -18,6 +18,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -78,6 +79,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -146,6 +148,37 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
             val seriesScrollMemory = remember { mutableStateMapOf<String, Triple<String?, Int, Int>>() }
             val liveScrollMemory = remember { mutableStateMapOf<String, Triple<String?, Int, Int>>() }
             val activePlayback = state.activePlayback
+            val appContext = LocalContext.current.applicationContext
+            val liveScope = rememberCoroutineScope()
+            val keepLiveController = state.activeProfile != null &&
+                (state.selectedTab == NavTab.LIVE || activePlayback?.isLive == true)
+            val sharedLiveController = if (keepLiveController) {
+                remember(
+                    state.settings.bufferPreset,
+                    state.settings.preferSoftwareDecoder,
+                    state.settings.language,
+                    state.settings.defaultSubtitleLang
+                ) {
+                    TiendaPlayerController(
+                        context = appContext,
+                        scope = liveScope,
+                        bufferPreset = state.settings.bufferPreset,
+                        preferSoftwareDecoder = state.settings.preferSoftwareDecoder,
+                        preferredLanguage = state.settings.language,
+                        defaultSubtitleLang = state.settings.defaultSubtitleLang,
+                        initialAspectMode = state.settings.defaultAspectMode,
+                        isLiveMode = true,
+                        onProgressPersist = { _, _ -> }
+                    )
+                }
+            } else null
+
+            DisposableEffect(sharedLiveController) {
+                onDispose {
+                    sharedLiveController?.release()
+                }
+            }
+
             if (activePlayback != null) {
                 val liveList = state.liveSlice.items
                 val liveIdx = remember(activePlayback.uid, liveList) {
@@ -200,6 +233,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                     },
                     onPrevChannel = { viewModel.switchLiveChannelByOffset(-1) },
                     onNextChannel = { viewModel.switchLiveChannelByOffset(1) },
+                    sharedController = if (activePlayback.isLive) sharedLiveController else null,
                     onSaveProgress = { pos, dur -> viewModel.savePlaybackProgress(pos, dur) },
                     onClose = { viewModel.closePlayer() }
                 )
@@ -460,6 +494,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         onToggleFavorite = { viewModel.toggleFavorite(it) },
                                                         onRefreshEpg = { viewModel.refreshEpg() },
                                                         onRemoveFromHistory = { viewModel.removeMediaFromHistory(it) },
+                                                        sharedController = sharedLiveController,
                                                         initialScrollIndex = liveSaved?.second ?: 0,
                                                         initialScrollOffset = liveSaved?.third ?: 0,
                                                         onSaveScrollFocus = { catId, uid, idx, off ->

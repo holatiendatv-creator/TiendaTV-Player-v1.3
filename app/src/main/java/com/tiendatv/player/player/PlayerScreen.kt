@@ -149,6 +149,7 @@ fun PlayerScreen(
     onSelectLiveChannel: (MediaItemEntity) -> Unit = {},
     onPrevChannel: () -> Unit,
     onNextChannel: () -> Unit,
+    sharedController: TiendaPlayerController? = null,
     onSaveProgress: (positionMs: Long, durationMs: Long) -> Unit,
     onClose: () -> Unit
 ) {
@@ -160,7 +161,8 @@ fun PlayerScreen(
         runCatching { context.imageLoader.memoryCache?.clear() }
     }
 
-    val controller = remember(
+    val isSharedController = sharedController != null
+    val controller = sharedController ?: remember(
         settings.bufferPreset,
         settings.preferSoftwareDecoder,
         settings.language,
@@ -246,8 +248,8 @@ fun PlayerScreen(
 
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    // Keep screen awake, pause on Home/background, and ALWAYS release this controller on dispose
-    DisposableEffect(controller, lifecycleOwner) {
+    // Keep screen awake, pause on Home/background, and release owned controllers on dispose
+    DisposableEffect(controller, lifecycleOwner, isSharedController) {
         val window = (context as? Activity)?.window
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val observer = LifecycleEventObserver { _, event ->
@@ -259,12 +261,14 @@ fun PlayerScreen(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            controller.release()
+            if (!isSharedController) {
+                controller.release()
+            }
         }
     }
 
     LaunchedEffect(request) {
-        controller.play(request)
+        controller.playIfNotActive(request)
         if (request.isLive) {
             if (!showChannelOverlay) {
                 controlsVisible = false
@@ -515,6 +519,9 @@ fun PlayerScreen(
                 view.subtitleView?.setFractionalTextSize(
                     SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * settings.subtitleScale
                 )
+            },
+            onRelease = { view ->
+                view.player = null
             },
             modifier = Modifier.fillMaxSize()
         )

@@ -85,6 +85,9 @@ import coil.size.Precision
 import com.tiendatv.player.data.local.CategoryEntity
 import com.tiendatv.player.data.local.EpgProgramEntity
 import com.tiendatv.player.data.local.MediaItemEntity
+import com.tiendatv.player.data.local.MediaType
+import com.tiendatv.player.player.PlaybackRequest
+import com.tiendatv.player.player.TiendaPlayerController
 import com.tiendatv.player.data.repository.CatalogRepository
 import com.tiendatv.player.data.repository.SortMode
 import com.tiendatv.player.ui.components.CatalogTopBar
@@ -124,6 +127,7 @@ fun LiveTvScreen(
     onToggleFavorite: (MediaItemEntity) -> Unit,
     onRefreshEpg: () -> Unit,
     onRemoveFromHistory: (MediaItemEntity) -> Unit = {},
+    sharedController: TiendaPlayerController? = null,
     initialScrollIndex: Int = 0,
     initialScrollOffset: Int = 0,
     onSaveScrollFocus: (categoryId: String, focusedUid: String?, index: Int, offset: Int) -> Unit = { _, _, _, _ -> }
@@ -137,55 +141,52 @@ fun LiveTvScreen(
     var historyActionChannel by remember { mutableStateOf<MediaItemEntity?>(null) }
     var historyDialogOpenedAtMs by remember { mutableStateOf(0L) }
 
-    // Lightweight TiviMate-style live preview player, strictly released on dispose/background
-    val previewPlayer = remember(context) {
-        val dsFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent(AppConfig.STREAM_USER_AGENT)
-            .setDefaultRequestProperties(mapOf("Connection" to "keep-alive", "Accept" to "*/*"))
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(12_000)
-            .setReadTimeoutMs(25_000)
-        val previewLoadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(8_000, 8_000, 1_200, 2_000)
-            .setPrioritizeTimeOverSizeThresholds(true)
-            .build()
-        ExoPlayer.Builder(context)
-            .setLoadControl(previewLoadControl)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dsFactory))
-            .build()
-            .apply {
-                setWakeMode(C.WAKE_MODE_NETWORK)
-                playWhenReady = true
-            }
-    }
+    // Shared TiendaPlayerController: zero-reload handoff between 16:9 preview and fullscreen PlayerScreen
+    val activePlayer = sharedController?.exoPlayer
 
-    DisposableEffect(previewPlayer, lifecycleOwner) {
+    DisposableEffect(sharedController, lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
-                previewPlayer.pause()
+                sharedController?.pauseForBackground()
             } else if (event == Lifecycle.Event.ON_RESUME) {
-                previewPlayer.play()
+                sharedController?.exoPlayer?.playWhenReady = true
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            previewPlayer.stop()
-            previewPlayer.release()
         }
     }
 
-    // Debounce 600ms so fast D-pad scrolling through channels stays instant and fluid
-    LaunchedEffect(target?.uid) {
-        val url = target?.streamUrl.orEmpty()
-        if (url.isBlank()) {
-            previewPlayer.stop()
+    // Debounce 900ms on channel scroll; skip immediately if returning from fullscreen with same active stream
+    LaunchedEffect(target?.uid, sharedController) {
+        val ctrl = sharedController ?: return@LaunchedEffect
+        val ch = target
+        val url = ch?.streamUrl.orEmpty()
+        if (ch == null || url.isBlank()) {
+            ctrl.stopPreview()
+            return@LaunchedEffect
+        }
+        if (ctrl.isSameStreamActive(ch.uid)) {
+            if (!ctrl.exoPlayer.playWhenReady) {
+                ctrl.exoPlayer.playWhenReady = true
+            }
             return@LaunchedEffect
         }
         delay(900L)
-        previewPlayer.setMediaItem(MediaItem.fromUri(url))
-        previewPlayer.prepare()
-        previewPlayer.playWhenReady = true
+        val epgKey = ch.epgChannelId.ifBlank { ch.streamId }
+        ctrl.playIfNotActive(
+            PlaybackRequest(
+                uid = ch.uid,
+                mediaUid = ch.uid,
+                type = MediaType.LIVE,
+                title = ch.name,
+                subtitle = currentPrograms[epgKey]?.title.orEmpty(),
+                posterUrl = ch.logoUrl,
+                streamUrl = url,
+                isLive = true
+            )
+        )
     }
 
     var rootBounds by remember { mutableStateOf<Rect?>(null) }
@@ -195,7 +196,13 @@ fun LiveTvScreen(
 
     fun triggerFullscreenExpand(channel: MediaItemEntity) {
         if (expandingChannel != null) return
-        expandingChannel = channel
+        val ctrl = sharedController
+        if (ctrl != null && ctrl.isSameStreamActive(channel.uid)) {
+            // Stream is already live: quick fade + instant handoff with zero black cover or reload
+            expandingChannel = channel
+        } else {
+            expandingChannel = channel
+        }
     }
 
     LaunchedEffect(expandingChannel?.uid) {
@@ -203,10 +210,8 @@ fun LiveTvScreen(
         expandAnim.snapTo(0f)
         expandAnim.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 260, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
+            animationSpec = tween(durationMillis = 160, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
         )
-        previewPlayer.stop()
-        previewPlayer.clearMediaItems()
         expandingChannel = null
         onPlayChannel(ch)
     }
@@ -488,14 +493,17 @@ fun LiveTvScreen(
                                 factory = { ctx ->
                                     PlayerView(ctx).apply {
                                         useController = false
-                                        player = previewPlayer
+                                        player = activePlayer
                                         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                                     }
                                 },
                                 update = { view ->
-                                    if (view.player !== previewPlayer) {
-                                        view.player = previewPlayer
+                                    if (view.player !== activePlayer) {
+                                        view.player = activePlayer
                                     }
+                                },
+                                onRelease = { view ->
+                                    view.player = null
                                 },
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -559,9 +567,7 @@ fun LiveTvScreen(
                                         horizontalPadding = 12.dp,
                                         verticalPadding = 7.dp,
                                         onClick = {
-                                            previewPlayer.stop()
-                                            previewPlayer.clearMediaItems()
-                                            onPlayChannel(target)
+                                            triggerFullscreenExpand(target)
                                         }
                                     )
                                     GlassPillButton(
@@ -656,7 +662,8 @@ fun LiveTvScreen(
         val expCh = expandingChannel
         val rBounds = rootBounds
         val pBounds = previewBounds
-        if (expCh != null && rBounds != null && pBounds != null && rBounds.width > 0f && rBounds.height > 0f) {
+        val streamAlreadyLive = expCh != null && sharedController?.isSameStreamActive(expCh.uid) == true
+        if (expCh != null && !streamAlreadyLive && rBounds != null && pBounds != null && rBounds.width > 0f && rBounds.height > 0f) {
             val density = LocalDensity.current
             val p = expandProgress
             val startLeft = pBounds.left - rBounds.left

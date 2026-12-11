@@ -195,10 +195,10 @@ fun CatalogGridScreen(
                     .fillMaxSize()
                     .background(
                         Brush.horizontalGradient(
-                            0.0f to Color(0xE8000000),
-                            0.42f to Color(0xCC000000),
-                            0.78f to Color(0x73000000),
-                            1.0f to Color(0x4D000000)
+                            0.0f to Color(0xCC000000),
+                            0.42f to Color(0x99000000),
+                            0.78f to Color(0x4D000000),
+                            1.0f to Color(0x26000000)
                         )
                     )
             )
@@ -207,10 +207,10 @@ fun CatalogGridScreen(
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            0.0f to Color(0x33000000),
-                            0.38f to Color(0x99000000),
-                            0.70f to Color(0xF0000000),
-                            1.0f to Color(0xFF000000)
+                            0.0f to Color(0x1F000000),
+                            0.42f to Color(0x59000000),
+                            0.74f to Color(0xCC000000),
+                            1.0f to Color(0xEB000000)
                         )
                     )
             )

@@ -451,6 +451,34 @@ class TiendaPlayerController(
         }
     }
 
+    fun isSameStreamActive(uid: String): Boolean {
+        if (isReleased) return false
+        val req = currentRequest ?: return false
+        if (req.uid != uid) return false
+        val state = exoPlayer.playbackState
+        return state == Player.STATE_READY || state == Player.STATE_BUFFERING
+    }
+
+    fun playIfNotActive(request: PlaybackRequest) {
+        if (isSameStreamActive(request.uid)) {
+            currentRequest = request
+            if (!exoPlayer.playWhenReady) {
+                exoPlayer.playWhenReady = true
+            }
+            return
+        }
+        play(request)
+    }
+
+    fun stopPreview() {
+        if (isReleased) return
+        retryJob?.cancel()
+        stallWatchdogJob?.cancel()
+        currentRequest = null
+        exoPlayer.stop()
+        exoPlayer.clearMediaItems()
+    }
+
     fun play(request: PlaybackRequest) {
         if (isReleased) return
         currentRequest = request
