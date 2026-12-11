@@ -443,10 +443,14 @@ class TiendaPlayerController(
 
         // Also log video tracks so unsupported legacy codecs (DivX/XviD/MPEG-2) are immediately visible
         val videoParts = mutableListOf<String>()
+        var hasAnyVideoTrack = false
+        var anyVideoSupported = false
         tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }.forEach { group ->
             for (i in 0 until group.length) {
+                hasAnyVideoTrack = true
                 val fmt = group.getTrackFormat(i)
                 val supported = group.isTrackSupported(i)
+                if (supported) anyVideoSupported = true
                 val selected = group.isTrackSelected(i)
                 val mime = fmt.sampleMimeType?.substringAfter("/")?.uppercase(Locale.ROOT) ?: "?"
                 val res = if (fmt.width > 0 && fmt.height > 0) "${fmt.width}x${fmt.height}" else "?"
@@ -458,6 +462,11 @@ class TiendaPlayerController(
                 exoPlayer.currentPosition,
                 videoParts.take(3).joinToString(", ")
             )
+        }
+        // Trigger dormant LibVLC VOD fallback ONLY when VOD has video track(s) that ExoPlayer/device cannot decode
+        val needsVlcFallback = !(currentRequest?.isLive ?: true) && hasAnyVideoTrack && !anyVideoSupported
+        if (needsVlcFallback) {
+            _uiState.update { it.copy(hasUnsupportedVideoTrack = true) }
         }
 
         // 1. Prefer matching language track if found
@@ -512,6 +521,7 @@ class TiendaPlayerController(
         StreamDiagnostics.startSession(request.title, request.isLive, bufferPreset.name, initHost)
         retryJob?.cancel()
         stallWatchdogJob?.cancel()
+        _uiState.update { it.copy(hasUnsupportedVideoTrack = false) }
 
         // Cleanly stop previous stream before loading the new one
         exoPlayer.stop()

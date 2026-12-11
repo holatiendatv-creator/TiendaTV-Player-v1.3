@@ -145,6 +145,11 @@ object StreamDiagnostics {
     }
 
     @Synchronized
+    fun recordEngineSwitch(positionMs: Long, engine: String) {
+        addEvent(positionMs, "ENGINE_SWITCH $engine")
+    }
+
+    @Synchronized
     fun recordLoadError(positionMs: Long, detail: String) {
         _snapshot.update { it.copy(loadErrorCount = it.loadErrorCount + 1) }
         addEvent(positionMs, "NET_ERR $detail")

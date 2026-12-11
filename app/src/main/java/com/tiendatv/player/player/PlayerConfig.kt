@@ -102,5 +102,6 @@ data class PlayerUiState(
     val audioTracks: List<TrackOption> = emptyList(),
     val subtitleTracks: List<TrackOption> = emptyList(),
     val videoInfoBadge: String = "",
-    val bufferedSeconds: Int = 0
+    val bufferedSeconds: Int = 0,
+    val hasUnsupportedVideoTrack: Boolean = false
 )

@@ -234,7 +234,42 @@ fun PlayerScreen(
         }
     }
 
-    val state by controller.uiState.collectAsState()
+    val exoState by controller.uiState.collectAsState()
+    var useVlcEngine by remember(request.uid) { mutableStateOf(false) }
+    var vlcState by remember(request.uid) { mutableStateOf(VlcFallbackState()) }
+    var vlcHandle by remember(request.uid) { mutableStateOf<VlcFallbackHandle?>(null) }
+
+    // Auto-switch ONLY for VOD when ExoPlayer detects an unsupported legacy video codec (e.g. DivX/XviD)
+    LaunchedEffect(request.uid, exoState.hasUnsupportedVideoTrack) {
+        if (!request.isLive && !useVlcEngine && exoState.hasUnsupportedVideoTrack) {
+            controller.pauseForBackground()
+            useVlcEngine = true
+        }
+    }
+
+    val state = if (useVlcEngine && !request.isLive) {
+        exoState.copy(
+            isPlaying = vlcState.isPlaying,
+            isBuffering = vlcState.isBuffering,
+            isReconnecting = false,
+            currentPositionMs = vlcState.positionMs,
+            durationMs = vlcState.durationMs,
+            errorMessage = vlcState.errorMessage,
+            videoInfoBadge = "VLC"
+        )
+    } else {
+        exoState
+    }
+
+    fun doTogglePlayPause() {
+        if (useVlcEngine && !request.isLive) vlcHandle?.togglePlayPause() else doTogglePlayPause()
+    }
+    fun doSeekBy(deltaMs: Long) {
+        if (useVlcEngine && !request.isLive) vlcHandle?.seekBy(deltaMs) else doSeekBy(deltaMs)
+    }
+    fun doSeekTo(targetMs: Long) {
+        if (useVlcEngine && !request.isLive) vlcHandle?.seekTo(targetMs) else doSeekTo(targetMs)
+    }
     var controlsVisible by remember { mutableStateOf(false) }
     var showChannelOverlay by remember { mutableStateOf(false) }
     var showZapBanner by remember { mutableStateOf(false) }
@@ -259,7 +294,7 @@ fun PlayerScreen(
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
-                controller.pauseForBackground()
+                if (useVlcEngine && !request.isLive) vlcHandle?.pause() else controller.pauseForBackground()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -400,7 +435,7 @@ fun PlayerScreen(
                         when (event.key) {
                             Key.MediaPlayPause, Key.Spacebar -> {
                                 pokeControls()
-                                controller.togglePlayPause()
+                                doTogglePlayPause()
                                 true
                             }
                             Key.ChannelUp -> {
@@ -456,7 +491,7 @@ fun PlayerScreen(
                                     true
                                 } else if (!controlsVisible && !request.isLive) {
                                     pokeControls()
-                                    controller.seekBy(-15_000L)
+                                    doSeekBy(-15_000L)
                                     true
                                 } else {
                                     lastInteractionMs = System.currentTimeMillis()
@@ -466,7 +501,7 @@ fun PlayerScreen(
                             Key.DirectionRight -> {
                                 if (!controlsVisible && !request.isLive) {
                                     pokeControls()
-                                    controller.seekBy(15_000L)
+                                    doSeekBy(15_000L)
                                     true
                                 } else {
                                     lastInteractionMs = System.currentTimeMillis()
@@ -509,6 +544,15 @@ fun PlayerScreen(
     ) {
         // Media3 Video Surface (skipped when MainActivity owns the single live surface)
         if (!useExternalVideoSurface) {
+            if (useVlcEngine && !request.isLive) {
+                VlcFallbackVideoSurface(
+                    streamUrl = request.streamUrl,
+                    startPositionMs = exoState.currentPositionMs.coerceAtLeast(request.startPositionMs),
+                    onHandleReady = { vlcHandle = it },
+                    onStateChanged = { vlcState = it },
+                    onProgressPersist = onSaveProgress
+                )
+            } else {
             AndroidView(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
@@ -531,6 +575,7 @@ fun PlayerScreen(
                 },
                 modifier = Modifier.fillMaxSize()
             )
+            }
         }
 
         // Debounced Buffering / Reconnecting indicator (avoids flicker on brief <450ms micro-refills)
@@ -1052,7 +1097,7 @@ fun PlayerScreen(
                             scrubHint = strings.scrubHint,
                             onSeekTo = { targetMs ->
                                 pokeControls()
-                                controller.seekTo(targetMs)
+                                doSeekTo(targetMs)
                             }
                         )
                         Spacer(modifier = Modifier.height(6.dp))
@@ -1152,7 +1197,7 @@ fun PlayerScreen(
                                     contentDescription = "-10s",
                                     onClick = {
                                         pokeControls()
-                                        controller.seekBy(-10_000L)
+                                        doSeekBy(-10_000L)
                                     }
                                 )
                             }
@@ -1163,7 +1208,7 @@ fun PlayerScreen(
                                 emphasized = true,
                                 onClick = {
                                     pokeControls()
-                                    controller.togglePlayPause()
+                                    doTogglePlayPause()
                                 }
                             )
                             if (!request.isLive) {
@@ -1172,7 +1217,7 @@ fun PlayerScreen(
                                     contentDescription = "+10s",
                                     onClick = {
                                         pokeControls()
-                                        controller.seekBy(10_000L)
+                                        doSeekBy(10_000L)
                                     }
                                 )
                             }
@@ -1205,8 +1250,8 @@ fun PlayerScreen(
                                     contentDescription = strings.startOver,
                                     onClick = {
                                         pokeControls()
-                                        controller.seekTo(0L)
-                                        if (!state.isPlaying) controller.togglePlayPause()
+                                        doSeekTo(0L)
+                                        if (!state.isPlaying) doTogglePlayPause()
                                     }
                                 )
                             }
@@ -1289,8 +1334,8 @@ fun PlayerScreen(
                                     icon = Icons.Rounded.RestartAlt,
                                     onClick = {
                                         pokeControls()
-                                        controller.seekTo(0L)
-                                        if (!state.isPlaying) controller.togglePlayPause()
+                                        doSeekTo(0L)
+                                        if (!state.isPlaying) doTogglePlayPause()
                                     }
                                 )
                             }
@@ -1312,11 +1357,25 @@ fun PlayerScreen(
                             )
                             if (!request.isLive) {
                                 PlayerActionPill(
+                                    label = if (useVlcEngine) "Engine: VLC" else "Engine: Exo",
+                                    icon = Icons.Rounded.Refresh,
+                                    onClick = {
+                                        pokeControls()
+                                        if (useVlcEngine) {
+                                            useVlcEngine = false
+                                            controller.play(request.copy(startPositionMs = vlcState.positionMs))
+                                        } else {
+                                            controller.pauseForBackground()
+                                            useVlcEngine = true
+                                        }
+                                    }
+                                )
+                                PlayerActionPill(
                                     label = "External Player",
                                     icon = Icons.AutoMirrored.Rounded.OpenInNew,
                                     onClick = {
                                         pokeControls()
-                                        if (state.isPlaying) controller.togglePlayPause()
+                                        if (state.isPlaying) doTogglePlayPause()
                                         try {
                                             val extIntent = Intent(Intent.ACTION_VIEW).apply {
                                                 setDataAndType(Uri.parse(request.streamUrl), "video/*")
