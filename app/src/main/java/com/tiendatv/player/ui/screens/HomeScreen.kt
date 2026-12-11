@@ -191,7 +191,7 @@ fun HomeScreen(
 
     val currentItem = showcaseItems.getOrNull(currentIdx) ?: heroItem
     val previousItem = showcaseItems.getOrNull(previousIdx)
-    val transitionStyle = currentIdx % 7
+    val transitionStyle = currentIdx % 4
 
     val tmdbLang = when (strings.playNow) {
         "Reproducir" -> "es-MX"
@@ -342,13 +342,12 @@ fun HomeScreen(
             // Outgoing backdrop underneath during transition
             if (p < 1f && prevUrl.isNotBlank() && prevUrl != currUrl) {
                 val baseOutAlpha = when (transitionStyle) {
-                    4 -> (1f - (p * 2f).coerceIn(0f, 1f)) // Fade-Through-Black
-                    2, 5 -> (1f - p).coerceIn(0f, 1f)      // Depth Dissolve & Ken Burns
-                    6 -> (1f - p * 0.65f).coerceIn(0.2f, 1f) // Parallax Slide & Dim
-                    else -> 1f
+                    3 -> (1f - (p * 2f).coerceIn(0f, 1f))    // Fade-Through-Black
+                    2 -> (1f - p * 0.65f).coerceIn(0.2f, 1f) // Parallax Slide & Dim
+                    else -> (1f - p).coerceIn(0f, 1f)        // Depth Dissolve & Ken Burns
                 }
                 val outAlpha = if (prevIsLandscape) baseOutAlpha else baseOutAlpha * 0.42f
-                val outShiftX = if (transitionStyle == 6) -90f * p else 0f
+                val outShiftX = if (transitionStyle == 2) -90f * p else 0f
                 val prevReq = remember(prevUrl, prevIsLandscape) { buildBackdropRequest(prevUrl, prevIsLandscape) }
                 AsyncImage(
                     model = prevReq,
@@ -364,39 +363,12 @@ fun HomeScreen(
                 )
             }
 
-            // Incoming backdrop with cycling cinema transition
+            // Incoming backdrop with pure-GPU floaty cinema transitions (60fps, zero clip-path allocation)
             if (currUrl.isNotBlank()) {
                 val incomingModifier = when (transitionStyle) {
-                    // 0: Vertical Cinema Blinds (IBO signature staggered vertical strips)
+                    // 0: Depth Dissolve (gentle zoom settle 1.055x -> 1.00x + smooth fade)
                     0 -> {
-                        val blindsShape = GenericShape { size, _ ->
-                            val strips = 7
-                            val stripW = size.width / strips
-                            for (i in 0 until strips) {
-                                val stagger = i * 0.06f
-                                val localP = ((p - stagger) / (1f - stagger)).coerceIn(0f, 1f)
-                                val w = stripW * localP
-                                if (w > 0f) {
-                                    addRect(Rect(i * stripW, 0f, i * stripW + w, size.height))
-                                }
-                            }
-                        }
-                        Modifier
-                            .fillMaxSize()
-                            .clip(blindsShape)
-                    }
-                    // 1: Horizontal Curtain Wipe (smooth left-to-right reveal)
-                    1 -> {
-                        val wipeShape = GenericShape { size, _ ->
-                            addRect(Rect(0f, 0f, size.width * p, size.height))
-                        }
-                        Modifier
-                            .fillMaxSize()
-                            .clip(wipeShape)
-                    }
-                    // 2: Depth Dissolve (gentle zoom settle 1.06x -> 1.00x + fade)
-                    2 -> {
-                        val s = 1.06f - (0.06f * p)
+                        val s = 1.055f - (0.055f * p)
                         Modifier
                             .fillMaxSize()
                             .graphicsLayer {
@@ -405,26 +377,8 @@ fun HomeScreen(
                                 scaleY = s
                             }
                     }
-                    // 3: Center Split Shutter (parts smoothly from center outward)
-                    3 -> {
-                        val splitShape = GenericShape { size, _ ->
-                            val halfW = (size.width * 0.5f) * p
-                            val cx = size.width * 0.5f
-                            addRect(Rect(cx - halfW, 0f, cx + halfW, size.height))
-                        }
-                        Modifier
-                            .fillMaxSize()
-                            .clip(splitShape)
-                    }
-                    // 4: Classic Cinema Fade-Through-Black
-                    4 -> {
-                        val inAlpha = ((p - 0.45f) / 0.55f).coerceIn(0f, 1f)
-                        Modifier
-                            .fillMaxSize()
-                            .graphicsLayer { alpha = inAlpha }
-                    }
-                    // 5: Apple TV+ Ken Burns Drift (gentle horizontal pan + subtle zoom + crossfade)
-                    5 -> {
+                    // 1: Apple TV+ Ken Burns Drift (gentle horizontal pan + subtle zoom + crossfade)
+                    1 -> {
                         val kbScale = 1.045f - (0.045f * p)
                         val kbShiftX = 28f * (1f - p)
                         Modifier
@@ -436,8 +390,8 @@ fun HomeScreen(
                                 translationX = kbShiftX
                             }
                     }
-                    // 6: Parallax Slide & Dim (smooth right-to-left glide)
-                    else -> {
+                    // 2: Parallax Slide & Dim (smooth right-to-left glide)
+                    2 -> {
                         val inShiftX = 90f * (1f - p)
                         Modifier
                             .fillMaxSize()
@@ -445,6 +399,13 @@ fun HomeScreen(
                                 alpha = p
                                 translationX = inShiftX
                             }
+                    }
+                    // 3: Classic Cinema Fade-Through-Black
+                    else -> {
+                        val inAlpha = ((p - 0.42f) / 0.58f).coerceIn(0f, 1f)
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = inAlpha }
                     }
                 }
 

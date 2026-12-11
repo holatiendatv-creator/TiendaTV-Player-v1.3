@@ -52,6 +52,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.tiendatv.player.data.local.MediaItemEntity
 import com.tiendatv.player.data.network.MovieDetails
 import com.tiendatv.player.ui.components.GlassPillButton
@@ -140,8 +142,11 @@ fun MovieDetailScreen(
                 label = "movieDetailBackdrop",
                 modifier = Modifier.fillMaxSize()
             ) { url ->
+                val bgReq = remember(url) {
+                    ImageRequest.Builder(context).data(url).size(960, 540).precision(Precision.INEXACT).build()
+                }
                 AsyncImage(
-                    model = url,
+                    model = bgReq,
                     contentDescription = title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()

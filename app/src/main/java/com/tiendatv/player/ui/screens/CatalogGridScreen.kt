@@ -644,7 +644,7 @@ fun CatalogGridScreen(
                         }
                     }
             ) {
-                items(items, key = { it.uid }) { media ->
+                items(items, key = { it.uid }, contentType = { "poster" }) { media ->
                     val isLastFocused = media.uid == lastFocusedMediaUid
                     if (isLastFocused) {
                         DisposableEffect(media.uid) {

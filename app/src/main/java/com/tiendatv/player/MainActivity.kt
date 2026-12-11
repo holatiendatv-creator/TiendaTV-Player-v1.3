@@ -23,6 +23,8 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.lazy.LazyRow
@@ -376,10 +378,33 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                     val isOverlayCatalogMode = (state.selectedTab == NavTab.MOVIES || state.selectedTab == NavTab.SERIES) &&
                                         state.activeSeries == null
                                     val railSpaceDp by animateDpAsState(
-                                        targetValue = if (state.selectedTab == NavTab.SETTINGS || state.selectedTab == NavTab.SEARCH || isRailFocused) 144.dp else 56.dp,
-                                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                                        targetValue = if (isRailFocused) 148.dp else 56.dp,
+                                        animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
                                         label = "contentRailLockstep"
                                     )
+                                    val focusManager = LocalFocusManager.current
+                                    var autoCollapseFocusTick by remember { mutableIntStateOf(0) }
+                                    LaunchedEffect(autoCollapseFocusTick) {
+                                        if (autoCollapseFocusTick > 0) {
+                                            delay(75L)
+                                            when (state.selectedTab) {
+                                                NavTab.SETTINGS -> {
+                                                    if (!runCatching { settingsEntryFocus.requestFocus(); true }.getOrDefault(false)) {
+                                                        runCatching { focusManager.moveFocus(FocusDirection.Right) }
+                                                    }
+                                                }
+                                                NavTab.SEARCH -> {
+                                                    if (!runCatching { searchEntryFocus.requestFocus(); true }.getOrDefault(false)) {
+                                                        runCatching { focusManager.moveFocus(FocusDirection.Right) }
+                                                    }
+                                                }
+                                                NavTab.LIVE, NavTab.MOVIES, NavTab.SERIES -> {
+                                                    runCatching { focusManager.moveFocus(FocusDirection.Right) }
+                                                }
+                                                else -> {}
+                                            }
+                                        }
+                                    }
                                     val contentStartPadding = if (isOverlayCatalogMode) 0.dp else railSpaceDp
                                     Box(modifier = Modifier.fillMaxSize()) {
                                     Box(
@@ -596,6 +621,9 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                     settingsResetTick++
                                                 } else {
                                                     viewModel.selectTab(tab)
+                                                }
+                                                if (tab != NavTab.HOME) {
+                                                    autoCollapseFocusTick++
                                                 }
                                             },
                                             floatingOverlay = true,

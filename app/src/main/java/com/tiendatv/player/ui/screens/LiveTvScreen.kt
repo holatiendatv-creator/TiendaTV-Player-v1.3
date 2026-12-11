@@ -273,7 +273,7 @@ fun LiveTvScreen(
                     contentPadding = PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    items(channels, key = { it.uid }) { channel ->
+                    items(channels, key = { it.uid }, contentType = { "channel" }) { channel ->
                         val key = channel.epgChannelId.ifBlank { channel.streamId }
                         val nowProg = currentPrograms[key]
                         val isSelected = target?.uid == channel.uid

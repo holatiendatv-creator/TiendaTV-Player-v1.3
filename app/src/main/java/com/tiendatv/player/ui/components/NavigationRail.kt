@@ -43,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -91,10 +92,10 @@ fun TiendaNavigationRail(
     DisposableEffect(Unit) {
         onDispose { onFocusStateChanged?.invoke(false) }
     }
-    val isExpanded = isRailFocused || selectedTab == NavTab.SETTINGS || selectedTab == NavTab.SEARCH
+    val isExpanded = isRailFocused
     val railWidth by animateDpAsState(
-        targetValue = if (isExpanded) 144.dp else 56.dp,
-        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+        targetValue = if (isExpanded) 148.dp else 56.dp,
+        animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
         label = "railWidth"
     )
 
@@ -111,7 +112,34 @@ fun TiendaNavigationRail(
         modifier = modifier
             .fillMaxHeight()
             .width(railWidth)
-            .background(if (c.isDark) Color(0xF5070A12) else c.glassRail)
+            .background(
+                if (c.isDark) {
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0xBA0C1324),
+                            Color(0xA3070C18),
+                            Color(0xBA0B1222)
+                        )
+                    )
+                } else {
+                    Brush.verticalGradient(
+                        colors = listOf(c.glassRail, c.glassRail.copy(alpha = 0.88f))
+                    )
+                }
+            )
+            .background(
+                if (c.isDark) {
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            Color(0x16FFFFFF),
+                            Color(0x06FFFFFF),
+                            Color.Transparent
+                        )
+                    )
+                } else {
+                    Brush.horizontalGradient(listOf(Color(0x22FFFFFF), Color.Transparent))
+                }
+            )
     ) {
     Column(
         modifier = Modifier
@@ -175,16 +203,20 @@ fun TiendaNavigationRail(
             val shape = RoundedCornerShape(12.dp)
             val pillBg by animateColorAsState(
                 targetValue = when {
-                    selected -> c.accentSoft
-                    c.isDark -> Color.Transparent
+                    selected -> c.accentSoft.copy(alpha = 0.82f)
+                    isExpanded && c.isDark -> Color(0x10FFFFFF)
                     else -> Color.Transparent
                 },
-                animationSpec = tween(180),
+                animationSpec = tween(220),
                 label = "railItemBg"
             )
             val pillBorder by animateColorAsState(
-                targetValue = if (selected) c.accent.copy(alpha = 0.55f) else Color.Transparent,
-                animationSpec = tween(180),
+                targetValue = when {
+                    selected -> c.accent.copy(alpha = 0.65f)
+                    isExpanded && c.isDark -> Color(0x18FFFFFF)
+                    else -> Color.Transparent
+                },
+                animationSpec = tween(220),
                 label = "railItemBorder"
             )
             val tint by animateColorAsState(
@@ -238,7 +270,19 @@ fun TiendaNavigationRail(
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight()
                 .width(1.dp)
-                .background(if (c.isDark) Color(0x1FFFFFFF) else c.glassBorder)
+                .background(
+                    if (c.isDark) {
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0x38FFFFFF),
+                                Color(0x1EFFFFFF),
+                                Color(0x0CFFFFFF)
+                            )
+                        )
+                    } else {
+                        Brush.verticalGradient(listOf(c.glassBorder, c.glassBorder.copy(alpha = 0.4f)))
+                    }
+                )
         )
     }
 }

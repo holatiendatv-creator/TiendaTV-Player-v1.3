@@ -1,6 +1,6 @@
 package com.tiendatv.player.ui.components
 
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -49,29 +49,19 @@ fun Modifier.tvFocusable(
     var okDownTimeMs by remember { mutableLongStateOf(0L) }
     var longPressHandled by remember { mutableStateOf(false) }
 
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (isFocused) focusScale else 1f,
-        animationSpec = tween(durationMillis = 90),
+        animationSpec = tween(durationMillis = 100, easing = FastOutSlowInEasing),
         label = "tvFocusScale"
     )
-
-    val borderColor by animateColorAsState(
-        targetValue = if (isFocused) targetRingColor else Color.Transparent,
-        animationSpec = tween(durationMillis = 90),
-        label = "tvFocusBorderColor"
-    )
+    val borderColor = if (isFocused) targetRingColor else Color.Transparent
 
     this
-        .then(
-            if (scale != 1f) {
-                Modifier.graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-            } else {
-                Modifier
-            }
-        )
+        .graphicsLayer {
+            val s = scaleState.value
+            scaleX = s
+            scaleY = s
+        }
         .border(
             width = focusBorderWidth,
             color = borderColor,
