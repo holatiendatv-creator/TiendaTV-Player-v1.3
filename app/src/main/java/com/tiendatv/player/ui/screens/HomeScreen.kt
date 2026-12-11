@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -77,6 +78,8 @@ import com.tiendatv.player.data.local.MediaItemEntity
 import com.tiendatv.player.data.local.MediaType
 import com.tiendatv.player.data.local.WatchHistoryEntity
 import com.tiendatv.player.data.network.TmdbBackdropClient
+import com.tiendatv.player.data.network.TmdbShowcaseMeta
+import java.util.Locale
 import com.tiendatv.player.data.repository.CatalogCounts
 import com.tiendatv.player.ui.components.NavTab
 import com.tiendatv.player.ui.components.ProfileAvatarBadge
@@ -190,8 +193,19 @@ fun HomeScreen(
     val previousItem = showcaseItems.getOrNull(previousIdx)
     val transitionStyle = currentIdx % 7
 
-    // Session-cached TMDB v3 16:9 HD backdrops for showcase items lacking a distinct landscape backdrop
-    val tmdbBackdrops = remember { mutableStateMapOf<String, String>() }
+    val tmdbLang = when (strings.playNow) {
+        "Reproducir" -> "es-MX"
+        "Reproduzir" -> "pt-BR"
+        else -> "en-US"
+    }
+    val watchNowLabel = when (tmdbLang) {
+        "es-MX" -> "Ver Ahora"
+        "pt-BR" -> "Assistir Agora"
+        else -> "Watch Now"
+    }
+
+    // Session-cached TMDB v3 metadata (16:9 HD backdrop + localized synopsis + year + rating)
+    val tmdbMetaMap = remember(tmdbLang) { mutableStateMapOf<String, TmdbShowcaseMeta>() }
 
     fun hasDistinctPanelBackdrop(item: MediaItemEntity?): Boolean {
         if (item == null) return false
@@ -200,41 +214,52 @@ fun HomeScreen(
         return bd.startsWith("http", ignoreCase = true) && bd != poster
     }
 
+    fun resolveMeta(item: MediaItemEntity?): TmdbShowcaseMeta? {
+        if (item == null) return null
+        return tmdbMetaMap[item.uid] ?: TmdbBackdropClient.getCachedMeta(item.uid, tmdbLang)
+    }
+
     fun resolveBackdrop(item: MediaItemEntity?): Pair<String, Boolean> {
         if (item == null) return "" to false
-        val tmdbUrl = tmdbBackdrops[item.uid] ?: TmdbBackdropClient.getCached(item.uid)
-        if (!tmdbUrl.isNullOrBlank()) return tmdbUrl to true
+        val tmdbUrl = resolveMeta(item)?.backdropUrl.orEmpty()
+        if (tmdbUrl.isNotBlank()) return tmdbUrl to true
         if (hasDistinctPanelBackdrop(item)) {
             return upgradeArtworkUrl(item.backdropUrl, forBackdrop = true) to true
         }
         return upgradeArtworkUrl(item.backdropUrl.ifBlank { item.logoUrl }, forBackdrop = true) to false
     }
 
-    // Lazily resolve TMDB 16:9 HD backdrops for current + upcoming slide only (zero playback impact)
-    LaunchedEffect(currentIdx, showcaseItems) {
+    // Lazily resolve TMDB backdrop + synopsis/year/rating for current + upcoming slide only (zero playback impact)
+    LaunchedEffect(currentIdx, showcaseItems, tmdbLang) {
         val candidates = listOfNotNull(
             currentItem,
             showcaseItems.takeIf { it.size > 1 }?.getOrNull((currentIdx + 1) % showcaseItems.size)
         )
         for (item in candidates) {
-            if (item.type == MediaType.LIVE || hasDistinctPanelBackdrop(item)) continue
-            if (tmdbBackdrops.containsKey(item.uid)) continue
-            val cached = TmdbBackdropClient.getCached(item.uid)
+            if (item.type == MediaType.LIVE) continue
+            val needsEnrichment = !hasDistinctPanelBackdrop(item) ||
+                item.plot.isBlank() ||
+                item.year.isBlank() ||
+                item.rating <= 0.0
+            if (!needsEnrichment) continue
+            if (tmdbMetaMap.containsKey(item.uid)) continue
+            val cached = TmdbBackdropClient.getCachedMeta(item.uid, tmdbLang)
             if (cached != null) {
-                tmdbBackdrops[item.uid] = cached
+                tmdbMetaMap[item.uid] = cached
                 continue
             }
-            val fetched = TmdbBackdropClient.fetchBackdropUrl(
+            val fetched = TmdbBackdropClient.fetchShowcaseMeta(
                 uid = item.uid,
                 rawTitle = item.name,
                 isSeries = item.type == MediaType.SERIES,
                 yearHint = item.year,
-                highRam = isHighRamDevice
+                highRam = isHighRamDevice,
+                language = tmdbLang
             )
-            tmdbBackdrops[item.uid] = fetched
-            if (fetched.isNotBlank()) {
+            tmdbMetaMap[item.uid] = fetched
+            if (fetched.backdropUrl.isNotBlank()) {
                 context.imageLoader.enqueue(
-                    ImageRequest.Builder(context).data(fetched).build()
+                    ImageRequest.Builder(context).data(fetched.backdropUrl).build()
                 )
             }
         }
@@ -569,6 +594,9 @@ fun HomeScreen(
                                         .padding(horizontal = 18.dp, vertical = 14.dp),
                                     verticalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
+                                    val tmdbMeta = resolveMeta(currentItem)
+                                    val displayYear = currentItem.year.trim().ifBlank { tmdbMeta?.year.orEmpty() }
+                                    val displayRating = if (currentItem.rating > 0.0) currentItem.rating else (tmdbMeta?.rating ?: 0.0)
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -592,12 +620,36 @@ fun HomeScreen(
                                             fontSize = 18.sp,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
                                         )
+                                        if (displayYear.isNotBlank()) {
+                                            Text(
+                                                text = displayYear,
+                                                color = Color(0xE6FFFFFF),
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(Color(0x24FFFFFF))
+                                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                        if (displayRating >= 1.0) {
+                                            Text(
+                                                text = "★ ${String.format(Locale.US, "%.1f", displayRating)}",
+                                                color = c.badgeGold,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(Color(0x28F59E0B))
+                                                    .border(0.8.dp, c.badgeGold.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
                                     }
-                                    val synopsis = currentItem.plot.ifBlank {
-                                        if (currentItem.year.isNotBlank()) currentItem.year else ""
-                                    }
+                                    val synopsis = currentItem.plot.trim().ifBlank { tmdbMeta?.overview.orEmpty() }
                                     if (synopsis.isNotBlank()) {
                                         Text(
                                             text = synopsis,
@@ -606,6 +658,42 @@ fun HomeScreen(
                                             lineHeight = 19.sp,
                                             maxLines = 3,
                                             overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    var watchBtnFocused by remember { mutableStateOf(false) }
+                                    val watchBtnShape = RoundedCornerShape(10.dp)
+                                    Row(
+                                        modifier = Modifier
+                                            .onFocusChanged { watchBtnFocused = it.isFocused }
+                                            .tvFocusable(
+                                                shape = watchBtnShape,
+                                                focusScale = 1.05f,
+                                                focusBorderColor = Color.White,
+                                                onClick = { onOpenMedia(currentItem) }
+                                            )
+                                            .clip(watchBtnShape)
+                                            .background(
+                                                Brush.horizontalGradient(
+                                                    if (watchBtnFocused) listOf(c.badgeGold, c.accent)
+                                                    else listOf(c.accent, c.badgeGold)
+                                                )
+                                            )
+                                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PlayArrow,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = watchNowLabel,
+                                            color = Color.White,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Bold
                                         )
                                     }
                                 }
