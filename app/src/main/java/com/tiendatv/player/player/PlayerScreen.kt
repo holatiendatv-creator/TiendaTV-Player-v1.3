@@ -262,13 +262,13 @@ fun PlayerScreen(
     }
 
     fun doTogglePlayPause() {
-        if (useVlcEngine && !request.isLive) vlcHandle?.togglePlayPause() else doTogglePlayPause()
+        if (useVlcEngine && !request.isLive) vlcHandle?.togglePlayPause() else controller.togglePlayPause()
     }
     fun doSeekBy(deltaMs: Long) {
-        if (useVlcEngine && !request.isLive) vlcHandle?.seekBy(deltaMs) else doSeekBy(deltaMs)
+        if (useVlcEngine && !request.isLive) vlcHandle?.seekBy(deltaMs) else controller.seekBy(deltaMs)
     }
     fun doSeekTo(targetMs: Long) {
-        if (useVlcEngine && !request.isLive) vlcHandle?.seekTo(targetMs) else doSeekTo(targetMs)
+        if (useVlcEngine && !request.isLive) vlcHandle?.seekTo(targetMs) else controller.seekTo(targetMs)
     }
     var controlsVisible by remember { mutableStateOf(false) }
     var showChannelOverlay by remember { mutableStateOf(false) }
