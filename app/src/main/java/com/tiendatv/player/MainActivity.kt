@@ -379,15 +379,15 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                     val isOverlayCatalogMode = (state.selectedTab == NavTab.MOVIES || state.selectedTab == NavTab.SERIES) &&
                                         state.activeSeries == null
                                     val railSpaceDp by animateDpAsState(
-                                        targetValue = if (isRailFocused) 148.dp else 56.dp,
-                                        animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
+                                        targetValue = if (isRailFocused) 146.dp else 56.dp,
+                                        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
                                         label = "contentRailLockstep"
                                     )
                                     val focusManager = LocalFocusManager.current
                                     var autoCollapseFocusTick by remember { mutableIntStateOf(0) }
                                     LaunchedEffect(autoCollapseFocusTick) {
                                         if (autoCollapseFocusTick > 0) {
-                                            delay(75L)
+                                            delay(120L)
                                             when (state.selectedTab) {
                                                 NavTab.SETTINGS -> {
                                                     if (!runCatching { settingsEntryFocus.requestFocus(); true }.getOrDefault(false)) {
