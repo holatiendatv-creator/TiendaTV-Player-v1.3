@@ -2,6 +2,8 @@ package com.tiendatv.player.ui.screens
 
 import androidx.annotation.OptIn
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,11 +51,17 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -179,7 +188,44 @@ fun LiveTvScreen(
         previewPlayer.playWhenReady = true
     }
 
-    Row(modifier = Modifier.fillMaxSize()) {
+    var rootBounds by remember { mutableStateOf<Rect?>(null) }
+    var previewBounds by remember { mutableStateOf<Rect?>(null) }
+    var expandingChannel by remember { mutableStateOf<MediaItemEntity?>(null) }
+    val expandAnim = remember { Animatable(0f) }
+
+    fun triggerFullscreenExpand(channel: MediaItemEntity) {
+        if (expandingChannel != null) return
+        expandingChannel = channel
+    }
+
+    LaunchedEffect(expandingChannel?.uid) {
+        val ch = expandingChannel ?: return@LaunchedEffect
+        expandAnim.snapTo(0f)
+        expandAnim.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 260, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
+        )
+        previewPlayer.stop()
+        previewPlayer.clearMediaItems()
+        expandingChannel = null
+        onPlayChannel(ch)
+    }
+
+    val expandProgress = expandAnim.value
+    val isExpanding = expandingChannel != null
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { rootBounds = it.boundsInRoot() }
+    ) {
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                alpha = if (isExpanding) (1f - expandProgress * 0.92f).coerceIn(0f, 1f) else 1f
+            }
+    ) {
         if (useCategorySidebar) {
             CategorySidebar(
                 categories = categories,
@@ -307,11 +353,7 @@ fun LiveTvScreen(
                                             onToggleFavorite(channel)
                                         }
                                     },
-                                    onClick = {
-                                        previewPlayer.stop()
-                                        previewPlayer.clearMediaItems()
-                                        onPlayChannel(channel)
-                                    }
+                                    onClick = { triggerFullscreenExpand(channel) }
                                 )
                                 .clip(shape)
                                 .background(rowBg)
@@ -429,6 +471,7 @@ fun LiveTvScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(16f / 9f)
+                                .onGloballyPositioned { previewBounds = it.boundsInRoot() }
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(Color.Black)
                                 .tvFocusable(
@@ -436,9 +479,7 @@ fun LiveTvScreen(
                                     focusScale = 1.015f,
                                     onClick = {
                                         if (target != null) {
-                                            previewPlayer.stop()
-                                            previewPlayer.clearMediaItems()
-                                            onPlayChannel(target)
+                                            triggerFullscreenExpand(target)
                                         }
                                     }
                                 )
@@ -606,6 +647,65 @@ fun LiveTvScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+
+        // Smooth GPU-driven cinema frame expanding from the 16:9 preview window to full screen
+        val expCh = expandingChannel
+        val rBounds = rootBounds
+        val pBounds = previewBounds
+        if (expCh != null && rBounds != null && pBounds != null && rBounds.width > 0f && rBounds.height > 0f) {
+            val density = LocalDensity.current
+            val p = expandProgress
+            val startLeft = pBounds.left - rBounds.left
+            val startTop = pBounds.top - rBounds.top
+            val curLeft = startLeft * (1f - p)
+            val curTop = startTop * (1f - p)
+            val curW = pBounds.width + (rBounds.width - pBounds.width) * p
+            val curH = pBounds.height + (rBounds.height - pBounds.height) * p
+            val cornerDp = (14f * (1f - p)).dp
+
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(curLeft.toInt(), curTop.toInt()) }
+                    .width(with(density) { curW.toDp() })
+                    .height(with(density) { curH.toDp() })
+                    .clip(RoundedCornerShape(cornerDp))
+                    .background(Color.Black)
+                    .border(
+                        width = (1.5f * (1f - p)).dp,
+                        color = c.accent.copy(alpha = (1f - p) * 0.7f),
+                        shape = RoundedCornerShape(cornerDp)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.graphicsLayer { alpha = (0.35f + p * 0.65f).coerceIn(0f, 1f) }
+                ) {
+                    if (expCh.logoUrl.isNotBlank()) {
+                        val ctx = LocalContext.current
+                        val expLogoReq = remember(expCh.logoUrl, ctx) {
+                            ImageRequest.Builder(ctx).data(expCh.logoUrl).size(160, 160).precision(Precision.INEXACT).build()
+                        }
+                        AsyncImage(
+                            model = expLogoReq,
+                            contentDescription = expCh.name,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(72.dp)
+                        )
+                    }
+                    Text(
+                        text = expCh.name,
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

@@ -1,6 +1,8 @@
 package com.tiendatv.player.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -123,6 +126,54 @@ fun SeriesDetailScreen(
         }
     }
 
+    val fullBgUrl = details?.backdropUrl?.ifBlank { series.backdropUrl.ifBlank { series.logoUrl } }
+        ?: series.backdropUrl.ifBlank { series.logoUrl }
+    val hasTrueBackdrop = !details?.backdropUrl.isNullOrBlank() ||
+        (series.backdropUrl.isNotBlank() && series.backdropUrl != series.logoUrl)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(if (c.isDark) Color(0xFF060913) else c.canvasTop)
+    ) {
+        // Full-screen ambient backdrop behind the entire Series page (never flat black)
+        if (fullBgUrl.isNotBlank()) {
+            Crossfade(
+                targetState = fullBgUrl,
+                animationSpec = tween(420),
+                label = "seriesFullBackdrop",
+                modifier = Modifier.fillMaxSize()
+            ) { url ->
+                val ctx = LocalContext.current
+                val ambientReq = remember(url, hasTrueBackdrop) {
+                    ImageRequest.Builder(ctx)
+                        .data(url)
+                        .size(if (hasTrueBackdrop) 960 else 160, if (hasTrueBackdrop) 540 else 90)
+                        .precision(Precision.INEXACT)
+                        .build()
+                }
+                AsyncImage(
+                    model = ambientReq,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = if (hasTrueBackdrop) 0.42f else 0.34f }
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color(0x66060913),
+                            0.45f to Color(0xBF060913),
+                            1.0f to Color(0xF205070D)
+                        )
+                    )
+            )
+        }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -135,11 +186,10 @@ fun SeriesDetailScreen(
                 .fillMaxWidth()
                 .height(220.dp)
                 .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xFF000000))
+                .background(Color(0xAA080C18))
                 .border(1.dp, c.glassBorder, RoundedCornerShape(22.dp))
         ) {
-            val bg = details?.backdropUrl?.ifBlank { series.backdropUrl.ifBlank { series.logoUrl } }
-                ?: series.backdropUrl.ifBlank { series.logoUrl }
+            val bg = fullBgUrl
             if (bg.isNotBlank()) {
                 val ctx = LocalContext.current
                 val bgReq = remember(bg) {
@@ -411,5 +461,6 @@ fun SeriesDetailScreen(
                 }
             }
         }
+    }
     }
 }
