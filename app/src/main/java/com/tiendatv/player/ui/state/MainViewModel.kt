@@ -1185,7 +1185,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun closePlayer() {
-        TiendaPlayerController.releaseAnyActive()
+        val current = _state.value
+        val keepLiveShared = current.activePlayback?.isLive == true && current.selectedTab == NavTab.LIVE
+        if (!keepLiveShared) {
+            TiendaPlayerController.releaseAnyActive()
+        }
         _state.update { it.copy(activePlayback = null) }
         val profile = _state.value.activeProfile
         val series = _state.value.activeSeries

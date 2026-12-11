@@ -447,7 +447,7 @@ fun LiveTvScreen(
                                 .background(Color.Black)
                                 .tvFocusable(
                                     shape = RoundedCornerShape(14.dp),
-                                    focusScale = 1.015f,
+                                    focusScale = 1.0f,
                                     onClick = {
                                         if (target != null) {
                                             triggerFullscreenExpand(target)

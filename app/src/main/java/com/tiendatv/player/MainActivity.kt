@@ -14,6 +14,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import com.tiendatv.player.config.AppConfig
 import android.os.Bundle
+import android.view.LayoutInflater
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.border
@@ -1090,7 +1091,11 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                     Box(modifier = boxModifier.background(Color.Black)) {
                         AndroidView(
                             factory = { ctx ->
-                                PlayerView(ctx).apply {
+                                (LayoutInflater.from(ctx).inflate(
+                                    R.layout.view_live_texture_player,
+                                    null,
+                                    false
+                                ) as PlayerView).apply {
                                     useController = false
                                     player = sharedLiveController.exoPlayer
                                     resizeMode = if (isLiveFullscreen) {
@@ -1120,11 +1125,13 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                         )
 
                         val previewTarget = state.focusedLiveChannel ?: state.liveSlice.items.firstOrNull()
-                        if (!isLiveFullscreen && p < 0.05f && hasRects && previewTarget != null) {
+                        val badgeAlpha = (1f - p * 4f).coerceIn(0f, 1f)
+                        if (badgeAlpha > 0.01f && hasRects && previewTarget != null) {
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopStart)
                                     .padding(10.dp)
+                                    .graphicsLayer { alpha = badgeAlpha }
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(Color(0xCCEF4444))
                                     .padding(horizontal = 8.dp, vertical = 3.dp)
@@ -1140,6 +1147,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                 modifier = Modifier
                                     .align(Alignment.BottomEnd)
                                     .padding(10.dp)
+                                    .graphicsLayer { alpha = badgeAlpha }
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(Color(0xB30B0D11))
                                     .padding(horizontal = 9.dp, vertical = 4.dp)
