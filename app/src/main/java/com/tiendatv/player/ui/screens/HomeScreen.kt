@@ -199,9 +199,9 @@ fun HomeScreen(
         else -> "en-US"
     }
     val watchNowLabel = when (tmdbLang) {
-        "es-MX" -> "Ver Ahora"
-        "pt-BR" -> "Assistir Agora"
-        else -> "Watch Now"
+        "es-MX" -> "Ver"
+        "pt-BR" -> "Assistir"
+        else -> "Play"
     }
 
     // Session-cached TMDB v3 metadata (16:9 HD backdrop + localized synopsis + year + rating)
@@ -587,114 +587,133 @@ fun HomeScreen(
                                 exit = fadeOut(tween(180))
                             ) {
                                 Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(Color(0xA805070B))
-                                        .padding(horizontal = 18.dp, vertical = 14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    val tmdbMeta = resolveMeta(currentItem)
-                                    val displayYear = currentItem.year.trim().ifBlank { tmdbMeta?.year.orEmpty() }
-                                    val displayRating = if (currentItem.rating > 0.0) currentItem.rating else (tmdbMeta?.rating ?: 0.0)
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        if (trendingUids.contains(currentItem.uid)) {
-                                            Text(
-                                                text = "TRENDING",
-                                                color = Color.White,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                letterSpacing = 0.8.sp,
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(6.dp))
-                                                    .background(Brush.horizontalGradient(listOf(c.accent, c.badgeGold)))
-                                                    .padding(horizontal = 7.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                        Text(
-                                            text = currentItem.name,
-                                            color = Color.White,
-                                            fontSize = 18.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false)
-                                        )
-                                        if (displayYear.isNotBlank()) {
-                                            Text(
-                                                text = displayYear,
-                                                color = Color(0xE6FFFFFF),
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(6.dp))
-                                                    .background(Color(0x24FFFFFF))
-                                                    .padding(horizontal = 7.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                        if (displayRating >= 1.0) {
-                                            Text(
-                                                text = "★ ${String.format(Locale.US, "%.1f", displayRating)}",
-                                                color = c.badgeGold,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(6.dp))
-                                                    .background(Color(0x28F59E0B))
-                                                    .border(0.8.dp, c.badgeGold.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
-                                                    .padding(horizontal = 7.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
-                                    val synopsis = currentItem.plot.trim().ifBlank { tmdbMeta?.overview.orEmpty() }
-                                    if (synopsis.isNotBlank()) {
-                                        Text(
-                                            text = synopsis,
-                                            color = Color(0xE6FFFFFF),
-                                            fontSize = 13.5.sp,
-                                            lineHeight = 19.sp,
-                                            maxLines = 3,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(3.dp))
+                                    // Floating Principal-style dark glass Play pill above the description card
                                     var watchBtnFocused by remember { mutableStateOf(false) }
-                                    val watchBtnShape = RoundedCornerShape(10.dp)
+                                    val playPillShape = RoundedCornerShape(999.dp)
                                     Row(
                                         modifier = Modifier
                                             .onFocusChanged { watchBtnFocused = it.isFocused }
                                             .tvFocusable(
-                                                shape = watchBtnShape,
-                                                focusScale = 1.05f,
+                                                shape = playPillShape,
+                                                focusScale = 1.06f,
                                                 focusBorderColor = Color.White,
                                                 onClick = { onOpenMedia(currentItem) }
                                             )
-                                            .clip(watchBtnShape)
+                                            .clip(playPillShape)
                                             .background(
-                                                Brush.horizontalGradient(
-                                                    if (watchBtnFocused) listOf(c.badgeGold, c.accent)
-                                                    else listOf(c.accent, c.badgeGold)
-                                                )
+                                                if (watchBtnFocused) c.accent.copy(alpha = 0.28f)
+                                                else Color(0xCC0E152C)
                                             )
-                                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                                            .border(
+                                                width = if (watchBtnFocused) 1.6.dp else 1.2.dp,
+                                                color = if (watchBtnFocused) Color.White else c.badgeGold.copy(alpha = 0.65f),
+                                                shape = playPillShape
+                                            )
+                                            .padding(start = 5.dp, end = 14.dp, top = 4.dp, bottom = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.PlayArrow,
-                                            contentDescription = null,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(16.dp)
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(24.dp)
+                                                .clip(CircleShape)
+                                                .background(Brush.horizontalGradient(listOf(c.accent, c.badgeGold))),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.PlayArrow,
+                                                contentDescription = null,
+                                                tint = Color(0xFF0A0D14),
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
                                         Text(
                                             text = watchNowLabel,
                                             color = Color.White,
                                             fontSize = 12.5.sp,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.3.sp
                                         )
+                                    }
+
+                                    // Compact, text-only frosted description card aligned cleanly with poster
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(Color(0xA805070B))
+                                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        val tmdbMeta = resolveMeta(currentItem)
+                                        val displayYear = currentItem.year.trim().ifBlank { tmdbMeta?.year.orEmpty() }
+                                        val displayRating = if (currentItem.rating > 0.0) currentItem.rating else (tmdbMeta?.rating ?: 0.0)
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            if (trendingUids.contains(currentItem.uid)) {
+                                                Text(
+                                                    text = "TRENDING",
+                                                    color = Color.White,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    letterSpacing = 0.8.sp,
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(Brush.horizontalGradient(listOf(c.accent, c.badgeGold)))
+                                                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                            Text(
+                                                text = currentItem.name,
+                                                color = Color.White,
+                                                fontSize = 18.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            if (displayYear.isNotBlank()) {
+                                                Text(
+                                                    text = displayYear,
+                                                    color = Color(0xE6FFFFFF),
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(Color(0x24FFFFFF))
+                                                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                            if (displayRating >= 1.0) {
+                                                Text(
+                                                    text = "★ ${String.format(Locale.US, "%.1f", displayRating)}",
+                                                    color = c.badgeGold,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(Color(0x28F59E0B))
+                                                        .border(0.8.dp, c.badgeGold.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                                                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                        val synopsis = currentItem.plot.trim().ifBlank { tmdbMeta?.overview.orEmpty() }
+                                        if (synopsis.isNotBlank()) {
+                                            Text(
+                                                text = synopsis,
+                                                color = Color(0xE6FFFFFF),
+                                                fontSize = 13.5.sp,
+                                                lineHeight = 19.sp,
+                                                maxLines = 3,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
                                 }
                             }
