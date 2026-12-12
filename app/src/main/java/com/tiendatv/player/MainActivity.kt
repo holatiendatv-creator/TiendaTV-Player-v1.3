@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import com.tiendatv.player.config.AppConfig
 import android.os.Bundle
 import android.view.LayoutInflater
+import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.border
@@ -323,14 +324,15 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                             }
                         }
 
+                        val openMovie = state.activeMovie
+                        val openSeries = state.activeSeries
                         if (isBlockingSync) {
                             CleanFullScreenSync(
                                 stage = state.syncProgress.stage,
                                 progress = state.syncProgress.progressFraction,
                                 title = strings.syncingCatalog
                             )
-                        } else if (state.activeMovie != null) {
-                            val openMovie = state.activeMovie!!
+                        } else if (openMovie != null) {
                             MovieDetailScreen(
                                 movie = openMovie,
                                 details = state.activeMovieDetails,
@@ -342,8 +344,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                 onToggleFavorite = { viewModel.toggleFavorite(openMovie) },
                                 onBack = { viewModel.closeMovieDetail() }
                             )
-                        } else if (state.activeSeries != null) {
-                            val openSeries = state.activeSeries!!
+                        } else if (openSeries != null) {
                             SeriesDetailScreen(
                                 series = openSeries,
                                 details = state.activeSeriesDetails,
@@ -882,7 +883,6 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                 .width(86.dp)
                                                 .then(if (idx == activeIdx) Modifier.focusRequester(initialProfFocus) else Modifier)
                                                 .onFocusChanged { tileFocused = it.isFocused }
-                                                .focusable(interactionSource = interactionSource)
                                                 .clickable(
                                                     interactionSource = interactionSource,
                                                     indication = null,
@@ -1089,8 +1089,8 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                     val p = liveExpandProgress
                     val boxModifier = when {
                         isLiveFullscreen && !hasRects -> Modifier.fillMaxSize()
-                        hasRects -> {
-                            val startLeft = pBounds!!.left - rBounds!!.left
+                        hasRects && pBounds != null && rBounds != null -> {
+                            val startLeft = pBounds.left - rBounds.left
                             val startTop = pBounds.top - rBounds.top
                             val curLeft = startLeft * (1f - p)
                             val curTop = startTop * (1f - p)
@@ -1124,6 +1124,9 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                     null,
                                     false
                                 ) as PlayerView).apply {
+                                    isFocusable = false
+                                    isFocusableInTouchMode = false
+                                    descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                                     useController = false
                                     player = sharedLiveController.exoPlayer
                                     resizeMode = if (isLiveFullscreen) {

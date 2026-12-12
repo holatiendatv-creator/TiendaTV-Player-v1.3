@@ -1,6 +1,7 @@
 package com.tiendatv.player.player
 
 import android.net.Uri
+import android.view.ViewGroup
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.foundation.layout.fillMaxSize
@@ -194,6 +195,9 @@ fun VlcFallbackVideoSurface(
         AndroidView(
             factory = { ctx ->
                 VLCVideoLayout(ctx).also { layout ->
+                    layout.isFocusable = false
+                    layout.isFocusableInTouchMode = false
+                    layout.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                     val (libVlc, mediaPlayer, _) = holder
                     mediaPlayer.attachViews(layout, null, true, false)
                     val media = Media(libVlc, Uri.parse(streamUrl)).apply {

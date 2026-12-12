@@ -2,6 +2,9 @@ package com.tiendatv.player.player
 
 import android.app.Activity
 import android.view.WindowManager
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
@@ -286,8 +289,11 @@ fun PlayerScreen(
     val playPauseFocus = remember { FocusRequester() }
     val audioButtonFocus = remember { FocusRequester() }
     val episodesButtonFocus = remember { FocusRequester() }
+    val rootPlayerFocus = remember { FocusRequester() }
     val overlayFocus = remember { FocusRequester() }
+    val overlayCatFocus = remember { FocusRequester() }
     val errorRetryFocus = remember { FocusRequester() }
+    var overlayHasFocus by remember { mutableStateOf(false) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -340,12 +346,20 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(controlsVisible) {
+    LaunchedEffect(controlsVisible, showChannelOverlay, showAudioDialog, showSubtitleDialog, showEpisodesDrawer) {
         controller.setHudVisible(controlsVisible)
-        if (controlsVisible && !showChannelOverlay) {
-            try {
-                playPauseFocus.requestFocus()
-            } catch (_: Exception) {
+        val hudActive = controlsVisible && !showChannelOverlay && !showAudioDialog &&
+            !showSubtitleDialog && !showEpisodesDrawer && state.errorMessage == null
+        if (hudActive) {
+            delay(60L)
+            runCatching {
+                if (showToolsDrawer && hasEpisodesList) {
+                    episodesButtonFocus.requestFocus()
+                } else if (showToolsDrawer) {
+                    audioButtonFocus.requestFocus()
+                } else {
+                    playPauseFocus.requestFocus()
+                }
             }
         } else if (!controlsVisible) {
             showToolsDrawer = false
@@ -366,16 +380,24 @@ fun PlayerScreen(
         }
     }
 
+    val isCleanFullscreen = !showChannelOverlay && !controlsVisible && !showAudioDialog &&
+        !showSubtitleDialog && !showEpisodesDrawer && !showStillWatchingDialog &&
+        state.errorMessage == null && !state.isEnded
+
+    LaunchedEffect(isCleanFullscreen) {
+        if (isCleanFullscreen) {
+            delay(60L)
+            runCatching { rootPlayerFocus.requestFocus() }
+        }
+    }
+
     LaunchedEffect(showChannelOverlay) {
         if (showChannelOverlay) {
             controlsVisible = false
             showZapBanner = false
             overlayLastInteractionMs = System.currentTimeMillis()
-            delay(80L)
-            try {
-                overlayFocus.requestFocus()
-            } catch (_: Exception) {
-            }
+        } else {
+            overlayHasFocus = false
         }
     }
 
@@ -432,6 +454,19 @@ fun PlayerScreen(
                     if (showStillWatchingDialog || showChannelOverlay || showAudioDialog || showSubtitleDialog || showEpisodesDrawer || state.errorMessage != null || state.isEnded) {
                         if (showChannelOverlay) {
                             overlayLastInteractionMs = System.currentTimeMillis()
+                            if (!overlayHasFocus && (
+                                event.key == Key.DirectionUp ||
+                                event.key == Key.DirectionDown ||
+                                event.key == Key.DirectionLeft ||
+                                event.key == Key.DirectionRight ||
+                                event.key == Key.DirectionCenter ||
+                                event.key == Key.Enter
+                            )) {
+                                if (runCatching { overlayFocus.requestFocus() }.isFailure) {
+                                    runCatching { overlayCatFocus.requestFocus() }
+                                }
+                                return@onPreviewKeyEvent true
+                            }
                         }
                         false
                     } else {
@@ -530,17 +565,19 @@ fun PlayerScreen(
                     false
                 }
             }
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) {
-                if (showChannelOverlay) {
-                    showChannelOverlay = false
-                } else {
-                    controlsVisible = !controlsVisible
-                    if (controlsVisible) {
-                        showZapBanner = false
-                        lastInteractionMs = System.currentTimeMillis()
+            .focusRequester(rootPlayerFocus)
+            .focusProperties { canFocus = isCleanFullscreen }
+            .focusable()
+            .pointerInput(Unit) {
+                detectTapGestures {
+                    if (showChannelOverlay) {
+                        showChannelOverlay = false
+                    } else {
+                        controlsVisible = !controlsVisible
+                        if (controlsVisible) {
+                            showZapBanner = false
+                            lastInteractionMs = System.currentTimeMillis()
+                        }
                     }
                 }
             }
@@ -560,6 +597,9 @@ fun PlayerScreen(
             AndroidView(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
+                        isFocusable = false
+                        isFocusableInTouchMode = false
+                        descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                         useController = false
                         player = controller.exoPlayer
                         resizeMode = state.aspectMode.toMedia3ResizeMode()
@@ -905,9 +945,61 @@ fun PlayerScreen(
             exit = slideOutHorizontally(tween(180)) { -it / 2 } + fadeOut(tween(150)),
             modifier = Modifier.fillMaxSize()
         ) {
+            val overlayCatListState = rememberLazyListState()
+            val overlayChListState = rememberLazyListState()
+            var composedOverlayCatKey by remember { mutableStateOf<String?>(null) }
+            val normalizedOverlayCat = selectedLiveCategoryId.ifBlank { "" }
+            var lastOverlayChannelUid by remember(selectedLiveCategoryId) { mutableStateOf<String?>(request.uid) }
+            var composedOverlayChUid by remember(selectedLiveCategoryId) { mutableStateOf<String?>(null) }
+
+            val targetChIdx = remember(liveChannels, lastOverlayChannelUid, request.uid) {
+                if (liveChannels.isEmpty()) -1
+                else {
+                    val wanted = lastOverlayChannelUid ?: request.uid
+                    val found = liveChannels.indexOfFirst { it.uid == wanted }
+                    if (found >= 0) found else 0
+                }
+            }
+            val targetCatIdx = remember(liveCategories, normalizedOverlayCat) {
+                if (normalizedOverlayCat.isEmpty()) 0
+                else {
+                    val found = liveCategories.indexOfFirst { it.categoryId == normalizedOverlayCat }
+                    if (found >= 0) found + 1 else 0
+                }
+            }
+
+            // Guarantee focus lands inside the drawer whenever it opens (even if playing channel is off-screen or in another category)
+            LaunchedEffect(Unit) {
+                if (targetCatIdx > 0) {
+                    runCatching { overlayCatListState.scrollToItem((targetCatIdx - 2).coerceAtLeast(0)) }
+                }
+                if (targetChIdx >= 0) {
+                    runCatching { overlayChListState.scrollToItem((targetChIdx - 2).coerceAtLeast(0)) }
+                }
+                delay(70L)
+                val focused = if (targetChIdx >= 0) {
+                    runCatching { overlayFocus.requestFocus() }.isSuccess
+                } else {
+                    runCatching { overlayCatFocus.requestFocus() }.isSuccess
+                }
+                if (!focused || !overlayHasFocus) {
+                    delay(140L)
+                    if (!overlayHasFocus) {
+                        if (targetChIdx >= 0) {
+                            if (runCatching { overlayFocus.requestFocus() }.isFailure) {
+                                runCatching { overlayCatFocus.requestFocus() }
+                            }
+                        } else {
+                            runCatching { overlayCatFocus.requestFocus() }
+                        }
+                    }
+                }
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxSize()
+                    .onFocusChanged { overlayHasFocus = it.hasFocus }
                     .background(
                         Brush.horizontalGradient(
                             colors = listOf(
@@ -919,11 +1011,6 @@ fun PlayerScreen(
                         )
                     )
             ) {
-                val overlayCatFocus = remember { FocusRequester() }
-                var composedOverlayCatKey by remember { mutableStateOf<String?>(null) }
-                val normalizedOverlayCat = selectedLiveCategoryId.ifBlank { "" }
-                var lastOverlayChannelUid by remember(selectedLiveCategoryId) { mutableStateOf<String?>(request.uid) }
-                var composedOverlayChUid by remember(selectedLiveCategoryId) { mutableStateOf<String?>(null) }
 
                 // Column 1: Categories (remembers active category when moving Left from Channels)
                 Column(
@@ -943,6 +1030,7 @@ fun PlayerScreen(
                         modifier = Modifier.padding(horizontal = 8.dp)
                     )
                     LazyColumn(
+                        state = overlayCatListState,
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                         contentPadding = PaddingValues(bottom = 16.dp),
                         modifier = Modifier
@@ -1039,6 +1127,7 @@ fun PlayerScreen(
                     }
 
                     LazyColumn(
+                        state = overlayChListState,
                         verticalArrangement = Arrangement.spacedBy(5.dp),
                         contentPadding = PaddingValues(bottom = 20.dp),
                         modifier = Modifier
@@ -1046,7 +1135,7 @@ fun PlayerScreen(
                             .focusGroup()
                             .focusProperties {
                                 enter = {
-                                    if (lastOverlayChannelUid != null && composedOverlayChUid == lastOverlayChannelUid) {
+                                    if (targetChIdx >= 0 && composedOverlayChUid == liveChannels.getOrNull(targetChIdx)?.uid) {
                                         overlayFocus
                                     } else {
                                         FocusRequester.Default
@@ -1060,9 +1149,10 @@ fun PlayerScreen(
                                 } else false
                             }
                     ) {
-                        items(liveChannels, key = { it.uid }) { ch ->
+                        items(liveChannels.size, key = { idx -> liveChannels[idx].uid }) { idx ->
+                            val ch = liveChannels[idx]
                             val isPlayingNow = ch.uid == request.uid
-                            val isTargetCh = ch.uid == (lastOverlayChannelUid ?: request.uid)
+                            val isTargetCh = idx == targetChIdx
                             if (isTargetCh) {
                                 DisposableEffect(ch.uid) {
                                     composedOverlayChUid = ch.uid
@@ -1088,8 +1178,8 @@ fun PlayerScreen(
                                     .tvFocusable(
                                         shape = shape,
                                         focusScale = 1.02f,
-                                        focusBorderWidth = 0.dp,
-                                        focusBorderColor = Color.Transparent,
+                                        focusBorderWidth = 2.dp,
+                                        focusBorderColor = if (isPlayingNow) Color.White else Color(0xFFFF7A45),
                                         onFocused = {
                                             lastOverlayChannelUid = ch.uid
                                             overlayLastInteractionMs = System.currentTimeMillis()
@@ -1162,15 +1252,14 @@ fun PlayerScreen(
                     }
                 }
 
-                // Transparent tap area on the right to return to fullscreen
+                // Transparent tap area on the right to return to fullscreen (touch-only; never steals TV D-pad focus)
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { showChannelOverlay = false }
+                        .pointerInput(Unit) {
+                            detectTapGestures { showChannelOverlay = false }
+                        }
                 )
             }
         }
@@ -1858,8 +1947,8 @@ private fun OverlayCategoryRow(
             .tvFocusable(
                 shape = shape,
                 focusScale = 1.02f,
-                focusBorderWidth = 0.dp,
-                focusBorderColor = Color.Transparent,
+                focusBorderWidth = 2.dp,
+                focusBorderColor = if (selected) Color.White else Color(0xFFFF7A45),
                 onClick = onClick
             )
             .clip(shape)
@@ -1959,13 +2048,16 @@ private fun TrackPickerOverlay(
     onDismiss: () -> Unit
 ) {
     val firstFocus = remember { FocusRequester() }
+    val trackListState = rememberLazyListState()
+    val selectedTrackIdx = remember(tracks) { tracks.indexOfFirst { it.isSelected } }
 
     LaunchedEffect(tracks, includeOffOption) {
-        delay(60L)
-        try {
-            firstFocus.requestFocus()
-        } catch (_: Exception) {
-        }
+        val scrollTarget = if (selectedTrackIdx >= 0) {
+            selectedTrackIdx + if (includeOffOption) 1 else 0
+        } else 0
+        runCatching { trackListState.scrollToItem((scrollTarget - 1).coerceAtLeast(0)) }
+        delay(70L)
+        runCatching { firstFocus.requestFocus() }
     }
 
     BackHandler(enabled = true) {
@@ -2008,7 +2100,7 @@ private fun TrackPickerOverlay(
                 Text(text = emptyLabel, color = Color(0xAAFFFFFF), fontSize = 14.sp)
             } else {
                 val selectedIdx = tracks.indexOfFirst { it.isSelected }
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyColumn(state = trackListState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (includeOffOption) {
                         item(key = "track_off") {
                             val noneSelected = tracks.none { it.isSelected }

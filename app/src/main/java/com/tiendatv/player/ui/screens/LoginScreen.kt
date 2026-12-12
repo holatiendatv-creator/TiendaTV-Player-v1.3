@@ -151,7 +151,7 @@ fun LoginScreen(
                         autoCorrectEnabled = false
                     ),
                     keyboardActions = KeyboardActions(
-                        onNext = { passwordFocus.requestFocus() }
+                        onNext = { runCatching { passwordFocus.requestFocus() } }
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )

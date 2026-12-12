@@ -276,6 +276,7 @@ fun LiveTvScreen(
                 }
 
                 val lastFocusedChannelFocus = remember { FocusRequester() }
+                val firstChannelFocus = remember { FocusRequester() }
                 var composedChannelUid by remember(selectedCategoryId) { mutableStateOf<String?>(null) }
                 LaunchedEffect(restoreChannelFocus, focusedChannel?.uid, channels.size) {
                     val restoreUid = focusedChannel?.uid
@@ -286,11 +287,20 @@ fun LiveTvScreen(
                         }
                     }
                 }
-                LaunchedEffect(restoreChannelFocus, composedChannelUid, target?.uid) {
-                    if (restoreChannelFocus && target?.uid != null && composedChannelUid == target.uid) {
-                        delay(80L)
-                        runCatching { lastFocusedChannelFocus.requestFocus() }
-                        onConsumedRestoreChannelFocus()
+                LaunchedEffect(restoreChannelFocus, composedChannelUid, target?.uid, channels.size) {
+                    if (restoreChannelFocus && channels.isNotEmpty()) {
+                        val targetInList = target?.uid != null && channels.any { it.uid == target.uid }
+                        if (targetInList && composedChannelUid == target?.uid) {
+                            delay(80L)
+                            if (runCatching { lastFocusedChannelFocus.requestFocus() }.isFailure) {
+                                runCatching { firstChannelFocus.requestFocus() }
+                            }
+                            onConsumedRestoreChannelFocus()
+                        } else if (!targetInList) {
+                            delay(80L)
+                            runCatching { firstChannelFocus.requestFocus() }
+                            onConsumedRestoreChannelFocus()
+                        }
                     }
                 }
 
@@ -312,7 +322,8 @@ fun LiveTvScreen(
                     contentPadding = PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    items(channels, key = { it.uid }, contentType = { "channel" }) { channel ->
+                    items(channels.size, key = { idx -> channels[idx].uid }, contentType = { "channel" }) { idx ->
+                        val channel = channels[idx]
                         val key = channel.epgChannelId.ifBlank { channel.streamId }
                         val nowProg = currentPrograms[key]
                         val isSelected = target?.uid == channel.uid
@@ -331,14 +342,20 @@ fun LiveTvScreen(
                             label = "chRowBg"
                         )
 
+                        val chFocusMod = when {
+                            isSelected && idx == 0 -> Modifier.focusRequester(lastFocusedChannelFocus).focusRequester(firstChannelFocus)
+                            isSelected -> Modifier.focusRequester(lastFocusedChannelFocus)
+                            idx == 0 -> Modifier.focusRequester(firstChannelFocus)
+                            else -> Modifier
+                        }
                         Row(
-                            modifier = (if (isSelected) Modifier.focusRequester(lastFocusedChannelFocus) else Modifier)
+                            modifier = chFocusMod
                                 .fillMaxWidth()
                                 .tvFocusable(
                                     shape = shape,
                                     focusScale = 1.015f,
-                                    focusBorderWidth = 0.dp,
-                                    focusBorderColor = Color.Transparent,
+                                    focusBorderWidth = 2.dp,
+                                    focusBorderColor = c.focusRing,
                                     onFocused = { onFocusChannel(channel) },
                                     onLongClick = {
                                         if (selectedCategoryId == CatalogRepository.CAT_HISTORY) {
