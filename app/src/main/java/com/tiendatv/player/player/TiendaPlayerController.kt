@@ -234,6 +234,8 @@ class TiendaPlayerController(
                             isReconnecting = false,
                             reconnectAttempt = 0,
                             errorMessage = null,
+                            errorHttpCode = null,
+                            errorKind = PlaybackErrorKind.NONE,
                             durationMs = exoPlayer.duration.coerceAtLeast(0L)
                         )
                     }
@@ -281,13 +283,35 @@ class TiendaPlayerController(
 
         override fun onPlayerError(error: PlaybackException) {
             if (isReleased) return
-            val errMsg = error.errorCodeName + ": " + (error.localizedMessage ?: "Playback error")
+            var cause: Throwable? = error.cause
+            var httpCode: Int? = null
+            var depth = 0
+            while (cause != null && depth < 6) {
+                if (cause is HttpDataSource.InvalidResponseCodeException) {
+                    httpCode = cause.responseCode
+                    break
+                }
+                cause = cause.cause
+                depth++
+            }
+            val code = error.errorCode
+            val kind = when {
+                httpCode == 404 || httpCode == 410 -> PlaybackErrorKind.NOT_FOUND
+                httpCode == 401 || httpCode == 403 -> PlaybackErrorKind.ACCESS_LIMIT
+                httpCode != null && httpCode in 500..599 -> PlaybackErrorKind.SERVER_ERROR
+                code in 3000..4999 -> PlaybackErrorKind.FORMAT
+                code in 2000..2999 -> PlaybackErrorKind.NETWORK
+                else -> PlaybackErrorKind.UNKNOWN
+            }
+            val httpTag = if (httpCode != null) " (HTTP $httpCode)" else ""
+            val errMsg = "${error.errorCodeName}$httpTag: ${error.localizedMessage ?: "Playback error"}"
             StreamDiagnostics.recordLoadError(exoPlayer.currentPosition.coerceAtLeast(0L), errMsg.take(80))
+            _uiState.update { it.copy(errorHttpCode = httpCode, errorKind = kind) }
+
             val req = currentRequest
-            if (req != null && !req.isLive && !_uiState.value.hasUnsupportedVideoTrack) {
-                val code = error.errorCode
-                val isFormatOrDecoderError = code in 3000..4999
-                if (isFormatOrDecoderError || retryCount >= 1) {
+            if (req != null && !req.isLive) {
+                // Definitive HTTP 404/410 on VOD: show clear plain-language popup right away (no wasted retries)
+                if (kind == PlaybackErrorKind.NOT_FOUND) {
                     retryJob?.cancel()
                     stallWatchdogJob?.cancel()
                     exoPlayer.stop()
@@ -296,12 +320,33 @@ class TiendaPlayerController(
                         it.copy(
                             isBuffering = false,
                             isReconnecting = false,
-                            errorMessage = null,
-                            hasUnsupportedVideoTrack = true,
-                            unsupportedVideoUid = req.uid
+                            errorMessage = errMsg,
+                            errorHttpCode = httpCode,
+                            errorKind = kind
                         )
                     }
                     return
+                }
+                if (!_uiState.value.hasUnsupportedVideoTrack) {
+                    val isFormatOrDecoderError = kind == PlaybackErrorKind.FORMAT
+                    if (isFormatOrDecoderError || retryCount >= 1) {
+                        retryJob?.cancel()
+                        stallWatchdogJob?.cancel()
+                        exoPlayer.stop()
+                        exoPlayer.clearMediaItems()
+                        _uiState.update {
+                            it.copy(
+                                isBuffering = false,
+                                isReconnecting = false,
+                                errorMessage = null,
+                                errorHttpCode = httpCode,
+                                errorKind = kind,
+                                hasUnsupportedVideoTrack = true,
+                                unsupportedVideoUid = req.uid
+                            )
+                        }
+                        return
+                    }
                 }
             }
             scheduleReconnect(errMsg)
@@ -585,6 +630,8 @@ class TiendaPlayerController(
                 isReconnecting = false,
                 reconnectAttempt = 0,
                 errorMessage = null,
+                errorHttpCode = null,
+                errorKind = PlaybackErrorKind.NONE,
                 videoInfoBadge = ""
             )
         }

@@ -13,6 +13,9 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import com.tiendatv.player.config.AppLanguage
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
@@ -619,32 +622,176 @@ fun PlayerScreen(
             }
         }
 
-        // Fatal error overlay with manual retry
+        // Option 3: Helpful Diagnostic Pill error overlay (plain language + Connection/Server pill + Next Episode)
         if (state.errorMessage != null) {
+            val isEs = settings.language == AppLanguage.ES
+            val isPt = settings.language == AppLanguage.PT
+            val errKind = state.errorKind
+            val httpCode = state.errorHttpCode
+
+            val friendlyTitle = when (errKind) {
+                PlaybackErrorKind.NOT_FOUND -> when {
+                    isEs -> if (request.isLive) "Canal no disponible" else "Video no disponible"
+                    isPt -> if (request.isLive) "Canal indisponível" else "Vídeo indisponível"
+                    else -> if (request.isLive) "Channel Unavailable" else "Can't Play This Video"
+                }
+                PlaybackErrorKind.ACCESS_LIMIT -> when {
+                    isEs -> "Límite de pantallas o acceso"
+                    isPt -> "Limite de telas ou acesso"
+                    else -> "Access or Screen Limit"
+                }
+                PlaybackErrorKind.SERVER_ERROR -> when {
+                    isEs -> "Servidor temporalmente ocupado"
+                    isPt -> "Servidor temporariamente ocupado"
+                    else -> "Server Temporarily Busy"
+                }
+                PlaybackErrorKind.NETWORK -> when {
+                    isEs -> "Sin respuesta del servidor"
+                    isPt -> "Sem resposta do servidor"
+                    else -> "Connection Issue"
+                }
+                PlaybackErrorKind.FORMAT -> when {
+                    isEs -> "Formato no compatible"
+                    isPt -> "Formato não compatível"
+                    else -> "Unsupported Format"
+                }
+                else -> when {
+                    isEs -> "No se pudo reproducir"
+                    isPt -> "Não foi possível reproduzir"
+                    else -> "Can't Play This Video"
+                }
+            }
+
+            val friendlySubtitle = when (errKind) {
+                PlaybackErrorKind.NOT_FOUND -> when {
+                    isEs -> if (hasNextEpisode) "Este episodio no está disponible en el servidor en este momento. Prueba el siguiente episodio." else "Este video no está disponible en el servidor en este momento."
+                    isPt -> if (hasNextEpisode) "Este episódio não está disponível no servidor agora. Tente o próximo episódio." else "Este vídeo não está disponível no servidor no momento."
+                    else -> if (hasNextEpisode) "This episode link is currently offline on the server. Try the next episode." else "This video link is currently offline on the server."
+                }
+                PlaybackErrorKind.ACCESS_LIMIT -> when {
+                    isEs -> "Todas las pantallas de tu plan pueden estar en uso o la sesión necesita refrescarse."
+                    isPt -> "Todas as telas do seu plano podem estar em uso ou a sessão precisa ser atualizada."
+                    else -> "Your plan's screen limit may be full, or your stream session needs a quick refresh."
+                }
+                PlaybackErrorKind.SERVER_ERROR -> when {
+                    isEs -> "El servidor de transmisión tuvo un fallo temporal. Intenta de nuevo en unos segundos."
+                    isPt -> "O servidor teve uma falha temporária. Tente novamente em alguns segundos."
+                    else -> "The streaming server hit a temporary issue. Try again in a few seconds."
+                }
+                PlaybackErrorKind.NETWORK -> when {
+                    isEs -> "No se pudo conectar al servidor. Revisa tu internet y presiona Reintentar."
+                    isPt -> "Não foi possível conectar ao servidor. Verifique sua internet e tente novamente."
+                    else -> "Could not reach the server. Check your internet connection and tap Retry."
+                }
+                PlaybackErrorKind.FORMAT -> when {
+                    isEs -> "Este archivo usa un formato que no se pudo abrir en esta TV."
+                    isPt -> "Este arquivo usa um formato que não pôde ser aberto nesta TV."
+                    else -> "This video uses a format that could not be opened on this TV."
+                }
+                else -> when {
+                    isEs -> "El servidor no pudo enviar este video ahora mismo. Intenta de nuevo o prueba otro."
+                    isPt -> "O servidor não conseguiu enviar este vídeo agora. Tente novamente ou escolha outro."
+                    else -> "The server could not load this stream right now. Tap Retry or try another title."
+                }
+            }
+
+            val connOk = errKind != PlaybackErrorKind.NETWORK
+            val connText = when {
+                isEs -> if (connOk) "Conexión: OK" else "Conexión: Error"
+                isPt -> if (connOk) "Conexão: OK" else "Conexão: Erro"
+                else -> if (connOk) "Connection: OK" else "Connection: Issue"
+            }
+            val serverStatusText = when {
+                httpCode != null -> if (isEs || isPt) "Servidor: $httpCode" else "Server: $httpCode"
+                errKind == PlaybackErrorKind.FORMAT -> if (isEs || isPt) "Formato" else "Format"
+                errKind == PlaybackErrorKind.NETWORK -> if (isEs || isPt) "Sin señal" else "Timeout"
+                else -> if (isEs || isPt) "Servidor: Error" else "Server: Error"
+            }
+            val nextEpLabel = when {
+                isEs -> "Siguiente"
+                isPt -> "Próximo"
+                else -> "Next Episode"
+            }
+
             Column(
                 modifier = Modifier
                     .align(Alignment.Center)
+                    .widthIn(min = 380.dp, max = 520.dp)
                     .clip(RoundedCornerShape(20.dp))
-                    .background(Color(0xE60B0D11))
-                    .padding(28.dp),
+                    .background(Color(0xF2111622))
+                    .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 28.dp, vertical = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(11.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFFF4D2D))
+                    )
+                    Text(
+                        text = friendlyTitle,
+                        color = Color.White,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = strings.playbackError,
-                    color = Color(0xFFF87171),
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = state.errorMessage.orEmpty(),
-                    color = Color(0xCCFFFFFF),
-                    fontSize = 13.sp,
-                    maxLines = 2,
+                    text = friendlySubtitle,
+                    color = Color(0xD8D7E0F0),
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(18.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Spacer(modifier = Modifier.height(14.dp))
+                // Compact diagnostic status pill: Connection: OK · Server: 404
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xFF0A0E17))
+                        .border(1.dp, Color(0x24FFFFFF), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (connOk) Color(0xFF22C55E) else Color(0xFFF87171))
+                    )
+                    Text(
+                        text = connText,
+                        color = Color(0xFFCBD5E1),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "·",
+                        color = Color(0x66FFFFFF),
+                        fontSize = 12.sp
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFF5B841))
+                    )
+                    Text(
+                        text = serverStatusText,
+                        color = Color(0xFFCBD5E1),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Spacer(modifier = Modifier.height(20.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PlayerActionPill(
                         label = strings.retry,
                         icon = Icons.Rounded.Refresh,
@@ -658,7 +805,18 @@ fun PlayerScreen(
                             }
                         }
                     )
-                    if (useVlcEngine && !request.isLive) {
+                    if (!request.isLive && hasNextEpisode) {
+                        PlayerActionPill(
+                            label = nextEpLabel,
+                            icon = Icons.Rounded.SkipNext,
+                            onClick = {
+                                useVlcEngine = false
+                                vlcState = VlcFallbackState()
+                                onNextEpisode()
+                            }
+                        )
+                    }
+                    if (useVlcEngine && !request.isLive && errKind != PlaybackErrorKind.NOT_FOUND) {
                         PlayerActionPill(
                             label = "Engine: Exo",
                             icon = Icons.Rounded.Refresh,

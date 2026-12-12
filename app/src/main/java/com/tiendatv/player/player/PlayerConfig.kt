@@ -88,6 +88,16 @@ data class TrackOption(
     val trackIndex: Int
 )
 
+enum class PlaybackErrorKind {
+    NONE,
+    NOT_FOUND,
+    ACCESS_LIMIT,
+    SERVER_ERROR,
+    NETWORK,
+    FORMAT,
+    UNKNOWN
+}
+
 data class PlayerUiState(
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = true,
@@ -104,5 +114,7 @@ data class PlayerUiState(
     val videoInfoBadge: String = "",
     val bufferedSeconds: Int = 0,
     val hasUnsupportedVideoTrack: Boolean = false,
-    val unsupportedVideoUid: String? = null
+    val unsupportedVideoUid: String? = null,
+    val errorHttpCode: Int? = null,
+    val errorKind: PlaybackErrorKind = PlaybackErrorKind.NONE
 )
