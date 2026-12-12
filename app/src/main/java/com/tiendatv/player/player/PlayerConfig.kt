@@ -103,5 +103,6 @@ data class PlayerUiState(
     val subtitleTracks: List<TrackOption> = emptyList(),
     val videoInfoBadge: String = "",
     val bufferedSeconds: Int = 0,
-    val hasUnsupportedVideoTrack: Boolean = false
+    val hasUnsupportedVideoTrack: Boolean = false,
+    val unsupportedVideoUid: String? = null
 )

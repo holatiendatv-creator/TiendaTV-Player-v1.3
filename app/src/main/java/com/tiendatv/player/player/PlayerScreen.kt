@@ -232,12 +232,15 @@ fun PlayerScreen(
 
     val exoState by controller.uiState.collectAsState()
     var useVlcEngine by remember(request.uid) { mutableStateOf(false) }
+    var vlcRetryNonce by remember(request.uid) { mutableIntStateOf(0) }
     var vlcState by remember(request.uid) { mutableStateOf(VlcFallbackState()) }
     var vlcHandle by remember(request.uid) { mutableStateOf<VlcFallbackHandle?>(null) }
 
-    // Auto-switch ONLY for VOD when ExoPlayer detects an unsupported legacy container/codec or fails to open VOD
-    LaunchedEffect(request.uid, exoState.hasUnsupportedVideoTrack) {
-        if (!request.isLive && !useVlcEngine && exoState.hasUnsupportedVideoTrack) {
+    // Auto-switch ONLY for VOD when ExoPlayer flags THIS exact episode/movie UID (never stale from prior episode)
+    LaunchedEffect(request.uid, exoState.hasUnsupportedVideoTrack, exoState.unsupportedVideoUid) {
+        if (!request.isLive && !useVlcEngine &&
+            exoState.hasUnsupportedVideoTrack && exoState.unsupportedVideoUid == request.uid
+        ) {
             controller.stopPreview()
             useVlcEngine = true
         }
@@ -247,6 +250,7 @@ fun PlayerScreen(
         exoState.copy(
             isPlaying = vlcState.isPlaying,
             isBuffering = vlcState.isBuffering,
+            isEnded = vlcState.isEnded,
             isReconnecting = false,
             currentPositionMs = vlcState.positionMs,
             durationMs = vlcState.durationMs,
@@ -544,6 +548,7 @@ fun PlayerScreen(
                 VlcFallbackVideoSurface(
                     streamUrl = request.streamUrl,
                     startPositionMs = exoState.currentPositionMs.coerceAtLeast(request.resumePositionMs),
+                    retryNonce = vlcRetryNonce,
                     onHandleReady = { vlcHandle = it },
                     onStateChanged = { vlcState = it },
                     onProgressPersist = onSaveProgress
@@ -644,8 +649,26 @@ fun PlayerScreen(
                         label = strings.retry,
                         icon = Icons.Rounded.Refresh,
                         modifier = Modifier.focusRequester(errorRetryFocus),
-                        onClick = { controller.retryManual() }
+                        onClick = {
+                            if (useVlcEngine && !request.isLive) {
+                                vlcState = VlcFallbackState(isBuffering = true)
+                                vlcRetryNonce++
+                            } else {
+                                controller.retryManual(request)
+                            }
+                        }
                     )
+                    if (useVlcEngine && !request.isLive) {
+                        PlayerActionPill(
+                            label = "Engine: Exo",
+                            icon = Icons.Rounded.Refresh,
+                            onClick = {
+                                useVlcEngine = false
+                                vlcState = VlcFallbackState()
+                                controller.retryManual(request, forceExo = true)
+                            }
+                        )
+                    }
                     PlayerActionPill(
                         label = strings.back,
                         icon = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -1359,9 +1382,13 @@ fun PlayerScreen(
                                         pokeControls()
                                         if (useVlcEngine) {
                                             useVlcEngine = false
-                                            controller.play(request.copy(resumePositionMs = vlcState.positionMs))
+                                            vlcState = VlcFallbackState()
+                                            controller.play(
+                                                request.copy(resumePositionMs = vlcState.positionMs),
+                                                skipLegacyExtAutoVlc = true
+                                            )
                                         } else {
-                                            controller.pauseForBackground()
+                                            controller.stopPreview()
                                             useVlcEngine = true
                                         }
                                     }

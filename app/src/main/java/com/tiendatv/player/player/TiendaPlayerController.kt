@@ -297,7 +297,8 @@ class TiendaPlayerController(
                             isBuffering = false,
                             isReconnecting = false,
                             errorMessage = null,
-                            hasUnsupportedVideoTrack = true
+                            hasUnsupportedVideoTrack = true,
+                            unsupportedVideoUid = req.uid
                         )
                     }
                     return
@@ -511,7 +512,7 @@ class TiendaPlayerController(
         // Trigger dormant LibVLC VOD fallback ONLY when VOD has video track(s) that ExoPlayer/device cannot decode
         val needsVlcFallback = !(currentRequest?.isLive ?: true) && hasAnyVideoTrack && !anyVideoSupported
         if (needsVlcFallback) {
-            _uiState.update { it.copy(hasUnsupportedVideoTrack = true) }
+            _uiState.update { it.copy(hasUnsupportedVideoTrack = true, unsupportedVideoUid = currentRequest?.uid) }
         }
 
         // 1. Prefer matching language track if found
@@ -554,7 +555,7 @@ class TiendaPlayerController(
         exoPlayer.clearMediaItems()
     }
 
-    fun play(request: PlaybackRequest) {
+    fun play(request: PlaybackRequest, skipLegacyExtAutoVlc: Boolean = false) {
         if (isReleased) return
         currentRequest = request
         retryCount = 0
@@ -567,7 +568,7 @@ class TiendaPlayerController(
         StreamDiagnostics.startSession(request.title, request.isLive, bufferPreset.name, initHost)
         retryJob?.cancel()
         stallWatchdogJob?.cancel()
-        _uiState.update { it.copy(hasUnsupportedVideoTrack = false) }
+        _uiState.update { it.copy(hasUnsupportedVideoTrack = false, unsupportedVideoUid = null) }
 
         // Cleanly stop previous stream before loading the new one
         exoPlayer.stop()
@@ -588,11 +589,11 @@ class TiendaPlayerController(
             )
         }
 
-        if (!request.isLive) {
+        if (!request.isLive && !skipLegacyExtAutoVlc) {
             val cleanPath = request.streamUrl.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
             val legacyExts = listOf(".avi", ".divx", ".wmv", ".flv", ".mpg", ".mpeg", ".vob", ".asf", ".rmvb")
             if (legacyExts.any { cleanPath.endsWith(it) }) {
-                _uiState.update { it.copy(isBuffering = false, hasUnsupportedVideoTrack = true) }
+                _uiState.update { it.copy(isBuffering = false, hasUnsupportedVideoTrack = true, unsupportedVideoUid = request.uid) }
                 return
             }
         }
@@ -617,11 +618,15 @@ class TiendaPlayerController(
         }
     }
 
-    fun retryManual() {
+    fun retryManual(overrideRequest: PlaybackRequest? = null, forceExo: Boolean = false) {
         if (isReleased) return
-        val req = currentRequest ?: return
+        val req = overrideRequest ?: currentRequest ?: return
         val resumeAt = if (req.isLive) 0L else exoPlayer.currentPosition.coerceAtLeast(req.resumePositionMs)
-        play(req.copy(resumePositionMs = resumeAt))
+        if (forceExo) {
+            play(req.copy(resumePositionMs = resumeAt), skipLegacyExtAutoVlc = true)
+        } else {
+            play(req.copy(resumePositionMs = resumeAt))
+        }
     }
 
     private fun startLiveStallWatchdog() {
@@ -780,7 +785,7 @@ class TiendaPlayerController(
             }
         }
         if (hasAnyVideo && (hasLegacyCodec || !anySupported)) {
-            _uiState.update { it.copy(hasUnsupportedVideoTrack = true) }
+            _uiState.update { it.copy(hasUnsupportedVideoTrack = true, unsupportedVideoUid = currentRequest?.uid) }
         }
     }
 
@@ -895,7 +900,7 @@ class TiendaPlayerController(
                         vodBlackScreenSec++
                         if (vodBlackScreenSec >= 2) {
                             vodBlackScreenSec = 0
-                            _uiState.update { it.copy(hasUnsupportedVideoTrack = true) }
+                            _uiState.update { it.copy(hasUnsupportedVideoTrack = true, unsupportedVideoUid = currentRequest?.uid) }
                         }
                     } else {
                         vodBlackScreenSec = 0
