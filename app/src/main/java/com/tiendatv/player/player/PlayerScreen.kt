@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import android.view.WindowManager
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -1665,6 +1666,7 @@ fun PlayerScreen(
                                         val launched = launchExternalVideoPlayer(context, request.streamUrl, request.title)
                                         if (!launched) {
                                             externalPlayerNotFound = true
+                                            Toast.makeText(context, strings.noExternalPlayerFound, Toast.LENGTH_LONG).show()
                                         }
                                     }
                                 )
@@ -2500,22 +2502,25 @@ private fun EpisodesDrawerOverlay(
 }
 
 private fun launchExternalVideoPlayer(context: Context, streamUrl: String, title: String): Boolean {
+    val uri = Uri.parse(streamUrl)
+    val videoIntent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(uri, "video/*")
+        putExtra("title", title)
+        putExtra(Intent.EXTRA_TITLE, title)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
     return try {
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(Uri.parse(streamUrl), "video/*")
-            putExtra("title", title)
+        val chooser = Intent.createChooser(videoIntent, title).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        val chooser = Intent.createChooser(intent, title).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        if (intent.resolveActivity(context.packageManager) != null) {
-            context.startActivity(chooser)
+        context.startActivity(chooser)
+        true
+    } catch (_: Exception) {
+        try {
+            context.startActivity(videoIntent)
             true
-        } else {
+        } catch (_: Exception) {
             false
         }
-    } catch (_: Exception) {
-        false
     }
 }
