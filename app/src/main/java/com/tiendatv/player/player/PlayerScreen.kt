@@ -10,6 +10,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
@@ -84,6 +86,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -249,6 +252,66 @@ fun PlayerScreen(
         state.unsupportedVideoUid == request.uid
     var externalPlayerNotFound by remember(request.uid) { mutableStateOf(false) }
     val externalPlayerBtnFocus = remember { FocusRequester() }
+
+    val latestRequest by rememberUpdatedState(request)
+    val latestHasNextEpisode by rememberUpdatedState(hasNextEpisode)
+    val latestOnNextEpisode by rememberUpdatedState(onNextEpisode)
+    val latestOnSaveProgress by rememberUpdatedState(onSaveProgress)
+
+    // Receives playback completion & progress when VLC / MX Player / Nova closes
+    val externalPlayerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val data = result.data
+        val extras = data?.extras
+        val vlcPos = (extras?.get("extra_position") as? Number)?.toLong()
+        val vlcDur = (extras?.get("extra_duration") as? Number)?.toLong() ?: 0L
+        val mxEndBy = data?.getStringExtra("end_by")
+        val mxPos = (extras?.get("position") as? Number)?.toLong()
+        val mxDur = (extras?.get("duration") as? Number)?.toLong() ?: 0L
+
+        val reportedDurMs = when {
+            vlcDur > 0L -> vlcDur
+            mxDur > 0L -> mxDur
+            else -> 0L
+        }
+        val reportedPosMs = when {
+            vlcPos != null -> vlcPos
+            mxPos != null -> mxPos
+            else -> Long.MIN_VALUE
+        }
+
+        val finishedByVlc = result.resultCode == Activity.RESULT_OK && vlcPos == -1L
+        val finishedByMx = mxEndBy == "playback_completion"
+        val finishedByRatio = reportedPosMs > 0L && reportedDurMs > 30_000L &&
+            reportedPosMs >= (reportedDurMs * 0.90).toLong()
+        val isCompleted = finishedByVlc || finishedByMx || finishedByRatio
+
+        if (isCompleted && reportedDurMs > 0L) {
+            latestOnSaveProgress(reportedDurMs, reportedDurMs)
+        } else if (reportedPosMs > 5_000L && reportedDurMs > 0L) {
+            latestOnSaveProgress(reportedPosMs, reportedDurMs)
+        }
+
+        if (isCompleted && !latestRequest.isLive && latestHasNextEpisode) {
+            latestOnNextEpisode()
+        }
+    }
+
+    fun openInExternalPlayer(streamUrl: String, title: String): Boolean {
+        val videoIntent = buildExternalVideoIntent(streamUrl, title)
+        return try {
+            externalPlayerLauncher.launch(Intent.createChooser(videoIntent, title))
+            true
+        } catch (_: Exception) {
+            try {
+                externalPlayerLauncher.launch(videoIntent)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+    }
 
     LaunchedEffect(showExternalPlayerPrompt) {
         if (showExternalPlayerPrompt) {
@@ -827,7 +890,7 @@ fun PlayerScreen(
                             label = strings.openExternalPlayer,
                             icon = Icons.AutoMirrored.Rounded.OpenInNew,
                             onClick = {
-                                if (!launchExternalVideoPlayer(context, request.streamUrl, request.title)) {
+                                if (!openInExternalPlayer(request.streamUrl, request.title)) {
                                     externalPlayerNotFound = true
                                 }
                             }
@@ -891,16 +954,28 @@ fun PlayerScreen(
                         )
                     }
                     Spacer(modifier = Modifier.height(20.dp))
+                    val legacyNextEpLabel = when (settings.language) {
+                        AppLanguage.ES -> "Siguiente"
+                        AppLanguage.PT -> "Próximo"
+                        else -> "Next Episode"
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         PlayerActionPill(
                             label = strings.openExternalPlayer,
                             icon = Icons.AutoMirrored.Rounded.OpenInNew,
                             modifier = Modifier.focusRequester(externalPlayerBtnFocus),
                             onClick = {
-                                val launched = launchExternalVideoPlayer(context, request.streamUrl, request.title)
+                                val launched = openInExternalPlayer(request.streamUrl, request.title)
                                 externalPlayerNotFound = !launched
                             }
                         )
+                        if (!request.isLive && hasNextEpisode) {
+                            PlayerActionPill(
+                                label = legacyNextEpLabel,
+                                icon = Icons.Rounded.SkipNext,
+                                onClick = { onNextEpisode() }
+                            )
+                        }
                         PlayerActionPill(
                             label = strings.back,
                             icon = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -1663,7 +1738,7 @@ fun PlayerScreen(
                                     onClick = {
                                         pokeControls()
                                         controller.pauseForBackground()
-                                        val launched = launchExternalVideoPlayer(context, request.streamUrl, request.title)
+                                        val launched = openInExternalPlayer(request.streamUrl, request.title)
                                         if (!launched) {
                                             externalPlayerNotFound = true
                                             Toast.makeText(context, strings.noExternalPlayerFound, Toast.LENGTH_LONG).show()
@@ -2501,26 +2576,13 @@ private fun EpisodesDrawerOverlay(
     }
 }
 
-private fun launchExternalVideoPlayer(context: Context, streamUrl: String, title: String): Boolean {
+private fun buildExternalVideoIntent(streamUrl: String, title: String): Intent {
     val uri = Uri.parse(streamUrl)
-    val videoIntent = Intent(Intent.ACTION_VIEW).apply {
+    return Intent(Intent.ACTION_VIEW).apply {
         setDataAndType(uri, "video/*")
         putExtra("title", title)
         putExtra(Intent.EXTRA_TITLE, title)
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    return try {
-        val chooser = Intent.createChooser(videoIntent, title).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(chooser)
-        true
-    } catch (_: Exception) {
-        try {
-            context.startActivity(videoIntent)
-            true
-        } catch (_: Exception) {
-            false
-        }
+        putExtra("return_result", true)
+        putExtra("from_start", false)
     }
 }
