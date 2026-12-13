@@ -30,6 +30,7 @@ import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
@@ -112,6 +113,8 @@ class TiendaPlayerController(
     // Forensic rolling throughput & stall tracking
     private var hasReachedReadyOnce = false
     private var hasRenderedFirstVideoFrame = false
+    @Volatile
+    private var forceSoftwareVideoForItem = preferSoftwareDecoder
     private var stallStartedAtMs = 0L
     private val recentLiveStallTimes = ArrayDeque<Long>()
     private var bytesWindowCount = 0L
@@ -412,7 +415,23 @@ class TiendaPlayerController(
 
         val renderersFactory = DefaultRenderersFactory(context)
             .setEnableDecoderFallback(true)
-            .forceEnableMediaCodecAsynchronousQueueing()
+            .setMediaCodecSelector(MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+                val decoders = MediaCodecSelector.DEFAULT.getDecoderInfos(
+                    mimeType,
+                    requiresSecureDecoder,
+                    requiresTunnelingDecoder
+                )
+                if (forceSoftwareVideoForItem && mimeType.startsWith("video/")) {
+                    decoders.sortedBy { info ->
+                        val isSw = info.softwareOnly ||
+                            info.name.startsWith("c2.android.", ignoreCase = true) ||
+                            info.name.startsWith("OMX.google.", ignoreCase = true)
+                        if (isSw) 0 else 1
+                    }
+                } else {
+                    decoders
+                }
+            })
             .setExtensionRendererMode(
                 if (preferSoftwareDecoder) {
                     DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
@@ -633,6 +652,7 @@ class TiendaPlayerController(
         appliedAutoAudioForCurrentItem = false
         hasReachedReadyOnce = false
         hasRenderedFirstVideoFrame = false
+        forceSoftwareVideoForItem = preferSoftwareDecoder
         stallStartedAtMs = 0L
         latestSpeedMbps = 0.0
         val initHost = runCatching { Uri.parse(request.streamUrl).host.orEmpty() }.getOrDefault("")
@@ -878,6 +898,7 @@ class TiendaPlayerController(
             }
         }
         if (hasAnyVideo && (hasLegacyCodec || !anySupported)) {
+            StreamDiagnostics.recordEngineSwitch(exoPlayer.currentPosition, "External Player (legacy codec)")
             _uiState.update { it.copy(hasUnsupportedVideoTrack = true, unsupportedVideoUid = currentRequest?.uid) }
         }
     }
@@ -986,15 +1007,27 @@ class TiendaPlayerController(
                 } else {
                     lastLivePosMs = -1L
                     silentFreezeSec = 0
-                    // VOD black-screen safety net: only trigger LibVLC if audio is genuinely advancing (pos >= 2.5s)
-                    // for 5 consecutive seconds with zero rendered video frames (prevents false-positive switch on normal H.264/EAC3 MKVs).
+                    // VOD black-screen safety net: if audio advances for 5s with 0 rendered video frames
+                    // (e.g. MediaTek OMX HW decoder choking on a specific H.264/HEVC profile), retry once
+                    // with Android's built-in software video decoder before offering External Player.
                     if (req != null && !req.isLive && !_uiState.value.hasUnsupportedVideoTrack &&
                         exoPlayer.playbackState == Player.STATE_READY && exoPlayer.isPlaying && pos >= 2_500L && !hasRenderedFirstVideoFrame
                     ) {
                         vodBlackScreenSec++
                         if (vodBlackScreenSec >= 5) {
                             vodBlackScreenSec = 0
-                            _uiState.update { it.copy(hasUnsupportedVideoTrack = true, unsupportedVideoUid = currentRequest?.uid) }
+                            if (!forceSoftwareVideoForItem) {
+                                forceSoftwareVideoForItem = true
+                                StreamDiagnostics.recordEngineSwitch(pos, "SW Video fallback")
+                                val resumeAt = pos.coerceAtLeast(0L)
+                                exoPlayer.stop()
+                                exoPlayer.setMediaItem(MediaItem.Builder().setUri(req.streamUrl).build(), resumeAt)
+                                exoPlayer.prepare()
+                                exoPlayer.playWhenReady = true
+                            } else {
+                                StreamDiagnostics.recordEngineSwitch(pos, "External Player (black screen)")
+                                _uiState.update { it.copy(hasUnsupportedVideoTrack = true, unsupportedVideoUid = currentRequest?.uid) }
+                            }
                         }
                     } else {
                         vodBlackScreenSec = 0
