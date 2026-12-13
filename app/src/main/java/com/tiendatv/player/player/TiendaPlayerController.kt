@@ -107,6 +107,7 @@ class TiendaPlayerController(
     private var hasReachedReadyOnce = false
     private var hasRenderedFirstVideoFrame = false
     private var stallStartedAtMs = 0L
+    private val recentLiveStallTimes = ArrayDeque<Long>()
     private var bytesWindowCount = 0L
     private var bytesWindowStartMs = 0L
     @Volatile
@@ -206,10 +207,22 @@ class TiendaPlayerController(
                 Player.STATE_BUFFERING -> {
                     _uiState.update { it.copy(isBuffering = true) }
                     if (hasReachedReadyOnce && stallStartedAtMs == 0L) {
-                        stallStartedAtMs = System.currentTimeMillis()
+                        val nowMs = System.currentTimeMillis()
+                        stallStartedAtMs = nowMs
                         val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
                         val bufSec = ((exoPlayer.bufferedPosition - pos).coerceAtLeast(0L) / 1000L).toInt()
                         StreamDiagnostics.recordStall(pos, bufSec, latestSpeedMbps)
+                        if (currentRequest?.isLive == true && exoPlayer.playWhenReady && retryJob?.isActive != true) {
+                            while (recentLiveStallTimes.isNotEmpty() && nowMs - recentLiveStallTimes.first() > 45_000L) {
+                                recentLiveStallTimes.removeFirst()
+                            }
+                            recentLiveStallTimes.addLast(nowMs)
+                            if (recentLiveStallTimes.size >= 3) {
+                                recentLiveStallTimes.clear()
+                                scheduleReconnect("Repeated stalls (3 in 45s)")
+                                return
+                            }
+                        }
                     }
                     if (currentRequest?.isLive == true && exoPlayer.playWhenReady) {
                         startLiveStallWatchdog()
@@ -221,6 +234,7 @@ class TiendaPlayerController(
                     if (stallStartedAtMs > 0L) {
                         val stallMs = System.currentTimeMillis() - stallStartedAtMs
                         stallStartedAtMs = 0L
+        recentLiveStallTimes.clear()
                         val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
                         val bufSec = ((exoPlayer.bufferedPosition - pos).coerceAtLeast(0L) / 1000L).toInt()
                         StreamDiagnostics.recordRecovered(pos, stallMs, bufSec, latestSpeedMbps)
@@ -706,6 +720,11 @@ class TiendaPlayerController(
             return
         }
         retryCount++
+        StreamDiagnostics.recordReconnect(
+            exoPlayer.currentPosition.coerceAtLeast(0L),
+            retryCount,
+            reason.take(48)
+        )
         val delayMs = when (retryCount) {
             1 -> 1_500L
             2 -> 3_000L

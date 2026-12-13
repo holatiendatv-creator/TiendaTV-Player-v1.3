@@ -998,7 +998,7 @@ fun SettingsScreen(
                                                 if (snap.title.isNotBlank()) {
                                                     append("Stream: ${snap.title} | Server: ${snap.serverHost.ifBlank { "-" }} | Buf: ${snap.bufferPreset}\n")
                                                     append("Video: ${snap.videoInfo} | Audio: ${snap.audioInfo} | Dec: ${snap.decoderName}\n")
-                                                    append("Speed: ${String.format(Locale.US, "%.1f", snap.lastSpeedMbps)} Mbps (peak ${String.format(Locale.US, "%.1f", snap.peakSpeedMbps)}) | Stalls: ${snap.stallCount} | Dropped: ${snap.droppedFrames}\n")
+                                                    append("Speed: ${String.format(Locale.US, "%.1f", snap.lastSpeedMbps)} Mbps (peak ${String.format(Locale.US, "%.1f", snap.peakSpeedMbps)}) | Stalls: ${snap.stallCount} | Reconnects: ${snap.reconnectCount} | Dropped: ${snap.droppedFrames}\n")
                                                     append(snap.events.take(5).joinToString("\n"))
                                                 }
                                             }
@@ -1894,7 +1894,7 @@ private fun NetworkDiagnosticsSubScreen(
                         fontSize = 12.5.sp
                     )
                     Text(
-                        text = "Speed: ${String.format(Locale.US, "%.1f", streamDiag.lastSpeedMbps)} Mbps (peak ${String.format(Locale.US, "%.1f", streamDiag.peakSpeedMbps)} Mbps) | Stalls: ${streamDiag.stallCount} | Net Errors: ${streamDiag.loadErrorCount} | Dropped: ${streamDiag.droppedFrames}",
+                        text = "Speed: ${String.format(Locale.US, "%.1f", streamDiag.lastSpeedMbps)} Mbps (peak ${String.format(Locale.US, "%.1f", streamDiag.peakSpeedMbps)} Mbps) | Stalls: ${streamDiag.stallCount} | Reconnects: ${streamDiag.reconnectCount} | Net Errors: ${streamDiag.loadErrorCount} | Dropped: ${streamDiag.droppedFrames}",
                         color = c.accent,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold

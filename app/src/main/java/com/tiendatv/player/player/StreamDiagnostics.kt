@@ -18,6 +18,7 @@ data class StreamDiagSnapshot(
     val peakSpeedMbps: Double = 0.0,
     val droppedFrames: Int = 0,
     val stallCount: Int = 0,
+    val reconnectCount: Int = 0,
     val loadErrorCount: Int = 0,
     val heapUsedMb: Int = 0,
     val heapMaxMb: Int = 0,
@@ -150,6 +151,13 @@ object StreamDiagnostics {
     }
 
     @Synchronized
+    fun recordReconnect(positionMs: Long, attempt: Int, reason: String) {
+        _snapshot.update { it.copy(reconnectCount = it.reconnectCount + 1) }
+        val cleanReason = reason.trim().ifBlank { "auto" }
+        addEvent(positionMs, "RECONNECT #$attempt ($cleanReason)")
+    }
+
+    @Synchronized
     fun recordLoadError(positionMs: Long, detail: String) {
         _snapshot.update { it.copy(loadErrorCount = it.loadErrorCount + 1) }
         addEvent(positionMs, "NET_ERR $detail")
@@ -166,7 +174,7 @@ object StreamDiagnostics {
         val ss = totalSec % 60
         val stamp = String.format(Locale.US, "[%02d:%02d] %s", mm, ss, msg)
         _snapshot.update { cur ->
-            val updated = (listOf(stamp) + cur.events).take(12)
+            val updated = (listOf(stamp) + cur.events).take(16)
             cur.copy(events = updated)
         }
     }
