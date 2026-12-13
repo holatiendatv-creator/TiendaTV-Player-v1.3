@@ -72,6 +72,11 @@ class TiendaPlayerController(
         private var activeController: TiendaPlayerController? = null
 
         @Synchronized
+        fun pauseAnyActive() {
+            activeController?.pauseForBackground()
+        }
+
+        @Synchronized
         fun releaseAnyActive() {
             activeController?.release()
             activeController = null
@@ -959,12 +964,13 @@ class TiendaPlayerController(
                 } else {
                     lastLivePosMs = -1L
                     silentFreezeSec = 0
-                    // VOD black-screen safety net: if READY + playing for 2s with zero rendered video frames, auto-switch to LibVLC
+                    // VOD black-screen safety net: only trigger LibVLC if audio is genuinely advancing (pos >= 2.5s)
+                    // for 5 consecutive seconds with zero rendered video frames (prevents false-positive switch on normal H.264/EAC3 MKVs).
                     if (req != null && !req.isLive && !_uiState.value.hasUnsupportedVideoTrack &&
-                        exoPlayer.playbackState == Player.STATE_READY && exoPlayer.playWhenReady && !hasRenderedFirstVideoFrame
+                        exoPlayer.playbackState == Player.STATE_READY && exoPlayer.isPlaying && pos >= 2_500L && !hasRenderedFirstVideoFrame
                     ) {
                         vodBlackScreenSec++
-                        if (vodBlackScreenSec >= 2) {
+                        if (vodBlackScreenSec >= 5) {
                             vodBlackScreenSec = 0
                             _uiState.update { it.copy(hasUnsupportedVideoTrack = true, unsupportedVideoUid = currentRequest?.uid) }
                         }

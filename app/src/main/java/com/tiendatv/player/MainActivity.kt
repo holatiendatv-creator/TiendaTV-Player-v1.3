@@ -96,6 +96,7 @@ import androidx.compose.ui.unit.sp
 import com.tiendatv.player.data.local.MediaType
 import com.tiendatv.player.player.PlayerScreen
 import com.tiendatv.player.player.TiendaPlayerController
+import com.tiendatv.player.player.VlcFallbackRegistry
 import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.geometry.Rect
@@ -147,7 +148,20 @@ class MainActivity : ComponentActivity() {
         viewModel.onAppForegrounded()
     }
 
+    override fun onPause() {
+        TiendaPlayerController.pauseAnyActive()
+        VlcFallbackRegistry.pauseAnyActive()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        TiendaPlayerController.pauseAnyActive()
+        VlcFallbackRegistry.pauseAnyActive()
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        VlcFallbackRegistry.releaseAnyActive()
         TiendaPlayerController.releaseAnyActive()
         super.onDestroy()
     }

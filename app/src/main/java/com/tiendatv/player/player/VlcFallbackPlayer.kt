@@ -1,9 +1,9 @@
 package com.tiendatv.player.player
 
 import android.net.Uri
-import android.view.ViewGroup
 import android.os.Handler
 import android.os.Looper
+import android.view.ViewGroup
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -12,6 +12,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.tiendatv.player.config.AppConfig
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
@@ -24,11 +27,57 @@ data class VlcFallbackState(
     val isEnded: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
+    val audioTracks: List<TrackOption> = emptyList(),
+    val subtitleTracks: List<TrackOption> = emptyList(),
     val errorMessage: String? = null
 )
 
+/**
+ * Global safety registry ensuring no LibVLC MediaPlayer can ever leak audio in the background
+ * when the user presses Home, switches to another app, or turns off the TV.
+ */
+object VlcFallbackRegistry {
+    @Volatile
+    private var activePlayer: MediaPlayer? = null
+
+    @Synchronized
+    fun register(player: MediaPlayer) {
+        if (activePlayer != null && activePlayer !== player) {
+            try { activePlayer?.pause() } catch (_: Exception) {}
+        }
+        activePlayer = player
+    }
+
+    @Synchronized
+    fun unregister(player: MediaPlayer) {
+        if (activePlayer === player) {
+            activePlayer = null
+        }
+    }
+
+    @Synchronized
+    fun pauseAnyActive() {
+        try {
+            if (activePlayer?.isPlaying == true) {
+                activePlayer?.pause()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    @Synchronized
+    fun releaseAnyActive() {
+        try {
+            activePlayer?.stop()
+        } catch (_: Exception) {
+        }
+        activePlayer = null
+    }
+}
+
 class VlcFallbackHandle(
-    private val mediaPlayer: MediaPlayer
+    private val mediaPlayer: MediaPlayer,
+    private val onTracksUpdated: () -> Unit
 ) {
     fun togglePlayPause() {
         try {
@@ -60,12 +109,69 @@ class VlcFallbackHandle(
         } catch (_: Exception) {
         }
     }
+
+    fun selectAudioTrack(trackId: Int) {
+        try {
+            mediaPlayer.audioTrack = trackId
+            onTracksUpdated()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun selectSubtitleTrack(trackId: Int) {
+        try {
+            mediaPlayer.spuTrack = trackId
+            onTracksUpdated()
+        } catch (_: Exception) {
+        }
+    }
+}
+
+private fun readVlcAudioTracks(mediaPlayer: MediaPlayer): List<TrackOption> {
+    return try {
+        val currentId = mediaPlayer.audioTrack
+        val tracks = mediaPlayer.audioTracks ?: return emptyList()
+        tracks.filter { it.id >= 0 }.mapIndexed { idx, desc ->
+            val rawName = desc.name?.trim().orEmpty().ifBlank { "Audio ${idx + 1}" }
+            TrackOption(
+                id = "vlc_a_${desc.id}",
+                label = rawName,
+                language = rawName,
+                isSelected = desc.id == currentId,
+                trackGroup = null,
+                trackIndex = desc.id
+            )
+        }
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
+private fun readVlcSubtitleTracks(mediaPlayer: MediaPlayer): List<TrackOption> {
+    return try {
+        val currentId = mediaPlayer.spuTrack
+        val tracks = mediaPlayer.spuTracks ?: return emptyList()
+        tracks.filter { it.id >= 0 }.mapIndexed { idx, desc ->
+            val rawName = desc.name?.trim().orEmpty().ifBlank { "Subtitle ${idx + 1}" }
+            TrackOption(
+                id = "vlc_s_${desc.id}",
+                label = rawName,
+                language = rawName,
+                isSelected = desc.id == currentId,
+                trackGroup = null,
+                trackIndex = desc.id
+            )
+        }
+    } catch (_: Exception) {
+        emptyList()
+    }
 }
 
 /**
  * Dormant VOD-only LibVLC video surface.
  * Never instantiated during app startup, Live TV, or normal ExoPlayer playback.
- * Uses key(streamUrl, retryNonce) so episode switches and retries always attach a fresh VLCVideoLayout.
+ * Uses TextureView inside Compose to avoid SurfaceView black-screen issues on Firestick/MediaTek,
+ * exposes full audio/subtitle track pickers, and pauses automatically on Activity backgrounding.
  */
 @Composable
 fun VlcFallbackVideoSurface(
@@ -78,6 +184,7 @@ fun VlcFallbackVideoSurface(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     key(streamUrl, retryNonce) {
@@ -92,12 +199,11 @@ fun VlcFallbackVideoSurface(
             )
             val libVlc = LibVLC(context.applicationContext, args)
             val mediaPlayer = MediaPlayer(libVlc)
-            val handle = VlcFallbackHandle(mediaPlayer)
-            Triple(libVlc, mediaPlayer, handle)
+            Pair(libVlc, mediaPlayer)
         }
 
-        DisposableEffect(streamUrl, retryNonce) {
-            val (libVlc, mediaPlayer, handle) = holder
+        DisposableEffect(streamUrl, retryNonce, lifecycleOwner) {
+            val (libVlc, mediaPlayer) = holder
             var currentState = VlcFallbackState(isBuffering = true)
             var initialSeekDone = startPositionMs <= 3_000L
             var lastPersistMs = 0L
@@ -106,6 +212,25 @@ fun VlcFallbackVideoSurface(
                 currentState = transform(currentState)
                 mainHandler.post { onStateChanged(currentState) }
             }
+
+            fun refreshVlcTracks() {
+                val aTracks = readVlcAudioTracks(mediaPlayer)
+                val sTracks = readVlcSubtitleTracks(mediaPlayer)
+                emit { it.copy(audioTracks = aTracks, subtitleTracks = sTracks) }
+            }
+
+            val handle = VlcFallbackHandle(mediaPlayer) { refreshVlcTracks() }
+            VlcFallbackRegistry.register(mediaPlayer)
+
+            val lifecycleObserver = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                    try {
+                        if (mediaPlayer.isPlaying) mediaPlayer.pause()
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
 
             emit { VlcFallbackState(isBuffering = true, isEnded = false, errorMessage = null) }
             StreamDiagnostics.recordEngineSwitch(startPositionMs, "LibVLC (VOD fallback)")
@@ -120,6 +245,10 @@ fun VlcFallbackVideoSurface(
                         val buffering = event.buffering < 99.5f
                         emit { it.copy(isBuffering = buffering) }
                     }
+                    MediaPlayer.Event.ESAdded,
+                    MediaPlayer.Event.ESSelected -> {
+                        refreshVlcTracks()
+                    }
                     MediaPlayer.Event.Playing -> {
                         if (!initialSeekDone) {
                             initialSeekDone = true
@@ -129,12 +258,16 @@ fun VlcFallbackVideoSurface(
                             }
                         }
                         val dur = mediaPlayer.length.coerceAtLeast(0L)
+                        val aTracks = readVlcAudioTracks(mediaPlayer)
+                        val sTracks = readVlcSubtitleTracks(mediaPlayer)
                         emit {
                             it.copy(
                                 isPlaying = true,
                                 isBuffering = false,
                                 isEnded = false,
                                 durationMs = dur,
+                                audioTracks = aTracks,
+                                subtitleTracks = sTracks,
                                 errorMessage = null
                             )
                         }
@@ -172,6 +305,8 @@ fun VlcFallbackVideoSurface(
             }
 
             onDispose {
+                lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
+                VlcFallbackRegistry.unregister(mediaPlayer)
                 val pos = try { mediaPlayer.time.coerceAtLeast(0L) } catch (_: Exception) { 0L }
                 val dur = try { mediaPlayer.length.coerceAtLeast(0L) } catch (_: Exception) { 0L }
                 if (pos > 0L && dur > 0L) {
@@ -198,8 +333,9 @@ fun VlcFallbackVideoSurface(
                     layout.isFocusable = false
                     layout.isFocusableInTouchMode = false
                     layout.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-                    val (libVlc, mediaPlayer, _) = holder
-                    mediaPlayer.attachViews(layout, null, true, false)
+                    val (libVlc, mediaPlayer) = holder
+                    // useTextureView = true avoids SurfaceView Z-order black-screen bug on Firestick/Compose
+                    mediaPlayer.attachViews(layout, null, true, true)
                     val media = Media(libVlc, Uri.parse(streamUrl)).apply {
                         setHWDecoderEnabled(true, false)
                         addOption(":network-caching=3000")

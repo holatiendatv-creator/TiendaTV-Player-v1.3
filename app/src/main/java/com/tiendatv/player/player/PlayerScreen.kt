@@ -78,6 +78,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -260,6 +261,8 @@ fun PlayerScreen(
             isReconnecting = false,
             currentPositionMs = vlcState.positionMs,
             durationMs = vlcState.durationMs,
+            audioTracks = vlcState.audioTracks,
+            subtitleTracks = vlcState.subtitleTracks,
             errorMessage = vlcState.errorMessage,
             videoInfoBadge = "VLC"
         )
@@ -297,13 +300,16 @@ fun PlayerScreen(
 
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    // Keep screen awake, pause on Home/background, and release owned controllers on dispose
+    val latestVlcHandle by rememberUpdatedState(vlcHandle)
+    // Keep screen awake, pause BOTH ExoPlayer and LibVLC on Home/background, and release owned controllers on dispose
     DisposableEffect(controller, lifecycleOwner, isSharedController) {
         val window = (context as? Activity)?.window
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
-                if (useVlcEngine && !request.isLive) vlcHandle?.pause() else controller.pauseForBackground()
+                latestVlcHandle?.pause()
+                VlcFallbackRegistry.pauseAnyActive()
+                controller.pauseForBackground()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -1721,7 +1727,13 @@ fun PlayerScreen(
                 offLabel = strings.off,
                 emptyLabel = strings.noTracksAvailable,
                 onSelect = { opt ->
-                    if (opt != null) controller.selectAudioTrack(opt)
+                    if (opt != null) {
+                        if (useVlcEngine && !request.isLive) {
+                            vlcHandle?.selectAudioTrack(opt.trackIndex)
+                        } else {
+                            controller.selectAudioTrack(opt)
+                        }
+                    }
                     showAudioDialog = false
                 },
                 onDismiss = { showAudioDialog = false }
@@ -1737,7 +1749,11 @@ fun PlayerScreen(
                 offLabel = strings.off,
                 emptyLabel = strings.noTracksAvailable,
                 onSelect = { opt ->
-                    controller.selectSubtitleTrack(opt)
+                    if (useVlcEngine && !request.isLive) {
+                        vlcHandle?.selectSubtitleTrack(opt?.trackIndex ?: -1)
+                    } else {
+                        controller.selectSubtitleTrack(opt)
+                    }
                     showSubtitleDialog = false
                 },
                 onDismiss = { showSubtitleDialog = false }
