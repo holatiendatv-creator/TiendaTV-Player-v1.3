@@ -13,8 +13,8 @@ android {
         applicationId = "com.tiendatv.player"
         minSdk = 21
         targetSdk = 35
-        versionCode = 146
-        versionName = "3.6.3"
+        versionCode = 147
+        versionName = "3.6.4"
 
         // Pre-configured default Xtream Codes server URL (editable here or in AppConfig.kt)
         buildConfigField("String", "DEFAULT_XTREAM_SERVER", "\"\"")

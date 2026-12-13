@@ -1376,7 +1376,7 @@ fun PlayerScreen(
 
         // Sleek tvOS-inspired Full HUD Overlay
         AnimatedVisibility(
-            visible = controlsVisible && !showChannelOverlay && !showAudioDialog && !showSubtitleDialog && !showEpisodesDrawer && state.errorMessage == null,
+            visible = controlsVisible && !showChannelOverlay && !showAudioDialog && !showSubtitleDialog && !showEpisodesDrawer && state.errorMessage == null && !showExternalPlayerPrompt,
             enter = fadeIn(tween(180)),
             exit = fadeOut(tween(180)),
             modifier = Modifier.fillMaxSize()
