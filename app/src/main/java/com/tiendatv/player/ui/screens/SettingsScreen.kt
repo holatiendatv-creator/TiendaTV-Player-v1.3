@@ -189,6 +189,7 @@ fun SettingsScreen(
     onToggleUseArrowPin: (Boolean) -> Unit = {},
     onUpdateArrowPinCode: (String) -> Unit = {},
     onSelectResumeBehavior: (ResumeBehavior) -> Unit,
+    onSelectDefaultAudioLang: (String) -> Unit = {},
     onSelectDefaultSubtitleLang: (String) -> Unit,
     onSelectSubtitleScale: (Float) -> Unit,
     onToggleEpgOnlyWithProgram: (Boolean) -> Unit,
@@ -824,6 +825,22 @@ fun SettingsScreen(
                                         GlassPillButton(text = strings.aspectZoom, primary = settings.defaultAspectMode == VideoAspectMode.ZOOM, horizontalPadding = 12.dp, verticalPadding = 8.dp, onClick = { onSelectAspectMode(VideoAspectMode.ZOOM) })
                                         GlassPillButton(text = strings.aspectFill, primary = settings.defaultAspectMode == VideoAspectMode.FILL, horizontalPadding = 12.dp, verticalPadding = 8.dp, onClick = { onSelectAspectMode(VideoAspectMode.FILL) })
                                         GlassPillButton(text = strings.aspectWidth, primary = settings.defaultAspectMode == VideoAspectMode.FIXED_WIDTH, horizontalPadding = 12.dp, verticalPadding = 8.dp, onClick = { onSelectAspectMode(VideoAspectMode.FIXED_WIDTH) })
+                                    }
+                                }
+
+                                // Default Audio Language (independent from App UI language)
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(strings.audioLangLabel, color = c.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        listOf("auto" to strings.autoLabel, "es" to "Español", "en" to "English", "pt" to "Português").forEach { (code, lbl) ->
+                                            GlassPillButton(
+                                                text = lbl,
+                                                primary = settings.defaultAudioLang.equals(code, ignoreCase = true),
+                                                horizontalPadding = 12.dp,
+                                                verticalPadding = 8.dp,
+                                                onClick = { onSelectDefaultAudioLang(code) }
+                                            )
+                                        }
                                     }
                                 }
 

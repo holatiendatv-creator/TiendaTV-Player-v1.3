@@ -1381,6 +1381,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
     fun setResumeBehavior(behavior: ResumeBehavior) = viewModelScope.launch { settingsStore.setResumeBehavior(behavior) }
+    fun setDefaultAudioLang(lang: String) = viewModelScope.launch { settingsStore.setDefaultAudioLang(lang) }
     fun setDefaultSubtitleLang(lang: String) = viewModelScope.launch { settingsStore.setDefaultSubtitleLang(lang) }
     fun setSubtitleScale(scale: Float) = viewModelScope.launch { settingsStore.setSubtitleScale(scale) }
     fun setEpgOnlyWithProgram(enabled: Boolean) = viewModelScope.launch { settingsStore.setEpgOnlyWithProgram(enabled) }

@@ -1,6 +1,9 @@
 package com.tiendatv.player.player
 
 import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.view.WindowManager
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -45,6 +48,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Folder
@@ -78,7 +82,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -174,6 +177,7 @@ fun PlayerScreen(
         settings.bufferPreset,
         settings.preferSoftwareDecoder,
         settings.language,
+        settings.defaultAudioLang,
         settings.defaultSubtitleLang,
         request.isLive
     ) {
@@ -183,6 +187,7 @@ fun PlayerScreen(
             bufferPreset = settings.bufferPreset,
             preferSoftwareDecoder = settings.preferSoftwareDecoder,
             preferredLanguage = settings.language,
+            defaultAudioLang = settings.defaultAudioLang,
             defaultSubtitleLang = settings.defaultSubtitleLang,
             initialAspectMode = settings.defaultAspectMode,
             isLiveMode = request.isLive,
@@ -237,48 +242,27 @@ fun PlayerScreen(
         }
     }
 
-    val exoState by controller.uiState.collectAsState()
-    var useVlcEngine by remember(request.uid) { mutableStateOf(false) }
-    var vlcRetryNonce by remember(request.uid) { mutableIntStateOf(0) }
-    var vlcState by remember(request.uid) { mutableStateOf(VlcFallbackState()) }
-    var vlcHandle by remember(request.uid) { mutableStateOf<VlcFallbackHandle?>(null) }
+    val state by controller.uiState.collectAsState()
+    val showExternalPlayerPrompt = !request.isLive &&
+        state.hasUnsupportedVideoTrack &&
+        state.unsupportedVideoUid == request.uid
+    var externalPlayerNotFound by remember(request.uid) { mutableStateOf(false) }
+    val externalPlayerBtnFocus = remember { FocusRequester() }
 
-    // Auto-switch ONLY for VOD when ExoPlayer flags THIS exact episode/movie UID (never stale from prior episode)
-    LaunchedEffect(request.uid, exoState.hasUnsupportedVideoTrack, exoState.unsupportedVideoUid) {
-        if (!request.isLive && !useVlcEngine &&
-            exoState.hasUnsupportedVideoTrack && exoState.unsupportedVideoUid == request.uid
-        ) {
+    LaunchedEffect(showExternalPlayerPrompt) {
+        if (showExternalPlayerPrompt) {
             controller.stopPreview()
-            useVlcEngine = true
+            delay(80L)
+            try {
+                externalPlayerBtnFocus.requestFocus()
+            } catch (_: Exception) {
+            }
         }
     }
 
-    val state = if (useVlcEngine && !request.isLive) {
-        exoState.copy(
-            isPlaying = vlcState.isPlaying,
-            isBuffering = vlcState.isBuffering,
-            isEnded = vlcState.isEnded,
-            isReconnecting = false,
-            currentPositionMs = vlcState.positionMs,
-            durationMs = vlcState.durationMs,
-            audioTracks = vlcState.audioTracks,
-            subtitleTracks = vlcState.subtitleTracks,
-            errorMessage = vlcState.errorMessage,
-            videoInfoBadge = "VLC"
-        )
-    } else {
-        exoState
-    }
-
-    fun doTogglePlayPause() {
-        if (useVlcEngine && !request.isLive) vlcHandle?.togglePlayPause() else controller.togglePlayPause()
-    }
-    fun doSeekBy(deltaMs: Long) {
-        if (useVlcEngine && !request.isLive) vlcHandle?.seekBy(deltaMs) else controller.seekBy(deltaMs)
-    }
-    fun doSeekTo(targetMs: Long) {
-        if (useVlcEngine && !request.isLive) vlcHandle?.seekTo(targetMs) else controller.seekTo(targetMs)
-    }
+    fun doTogglePlayPause() = controller.togglePlayPause()
+    fun doSeekBy(deltaMs: Long) = controller.seekBy(deltaMs)
+    fun doSeekTo(targetMs: Long) = controller.seekTo(targetMs)
     var controlsVisible by remember { mutableStateOf(false) }
     var showChannelOverlay by remember { mutableStateOf(false) }
     var showZapBanner by remember { mutableStateOf(false) }
@@ -300,15 +284,12 @@ fun PlayerScreen(
 
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    val latestVlcHandle by rememberUpdatedState(vlcHandle)
-    // Keep screen awake, pause BOTH ExoPlayer and LibVLC on Home/background, and release owned controllers on dispose
+    // Keep screen awake, pause ExoPlayer on Home/background, and release owned controllers on dispose
     DisposableEffect(controller, lifecycleOwner, isSharedController) {
         val window = (context as? Activity)?.window
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
-                latestVlcHandle?.pause()
-                VlcFallbackRegistry.pauseAnyActive()
                 controller.pauseForBackground()
             }
         }
@@ -590,16 +571,6 @@ fun PlayerScreen(
     ) {
         // Media3 Video Surface (skipped when MainActivity owns the single live surface)
         if (!useExternalVideoSurface) {
-            if (useVlcEngine && !request.isLive) {
-                VlcFallbackVideoSurface(
-                    streamUrl = request.streamUrl,
-                    startPositionMs = exoState.currentPositionMs.coerceAtLeast(request.resumePositionMs),
-                    retryNonce = vlcRetryNonce,
-                    onHandleReady = { vlcHandle = it },
-                    onStateChanged = { vlcState = it },
-                    onProgressPersist = onSaveProgress
-                )
-            } else {
             AndroidView(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
@@ -625,7 +596,6 @@ fun PlayerScreen(
                 },
                 modifier = Modifier.fillMaxSize()
             )
-            }
         }
 
         // Debounced Buffering / Reconnecting indicator (avoids flicker on brief <450ms micro-refills)
@@ -842,34 +812,23 @@ fun PlayerScreen(
                         label = strings.retry,
                         icon = Icons.Rounded.Refresh,
                         modifier = Modifier.focusRequester(errorRetryFocus),
-                        onClick = {
-                            if (useVlcEngine && !request.isLive) {
-                                vlcState = VlcFallbackState(isBuffering = true)
-                                vlcRetryNonce++
-                            } else {
-                                controller.retryManual(request)
-                            }
-                        }
+                        onClick = { controller.retryManual(request) }
                     )
                     if (!request.isLive && hasNextEpisode) {
                         PlayerActionPill(
                             label = nextEpLabel,
                             icon = Icons.Rounded.SkipNext,
-                            onClick = {
-                                useVlcEngine = false
-                                vlcState = VlcFallbackState()
-                                onNextEpisode()
-                            }
+                            onClick = { onNextEpisode() }
                         )
                     }
-                    if (useVlcEngine && !request.isLive && errKind != PlaybackErrorKind.NOT_FOUND) {
+                    if (!request.isLive && errKind != PlaybackErrorKind.NOT_FOUND) {
                         PlayerActionPill(
-                            label = "Engine: Exo",
-                            icon = Icons.Rounded.Refresh,
+                            label = strings.openExternalPlayer,
+                            icon = Icons.AutoMirrored.Rounded.OpenInNew,
                             onClick = {
-                                useVlcEngine = false
-                                vlcState = VlcFallbackState()
-                                controller.retryManual(request, forceExo = true)
+                                if (!launchExternalVideoPlayer(context, request.streamUrl, request.title)) {
+                                    externalPlayerNotFound = true
+                                }
                             }
                         )
                     }
@@ -878,6 +837,75 @@ fun PlayerScreen(
                         icon = Icons.AutoMirrored.Rounded.ArrowBack,
                         onClick = onClose
                     )
+                }
+            }
+        }
+
+        // Legacy Video Format -> External Player Prompt Card (replaces heavy bundled LibVLC)
+        if (showExternalPlayerPrompt && state.errorMessage == null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xD9060912)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 520.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(Color(0xF2101626))
+                        .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(22.dp))
+                        .padding(horizontal = 28.dp, vertical = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = null,
+                        tint = Color(0xFFFF6A3D),
+                        modifier = Modifier.size(34.dp)
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = strings.legacyFormatTitle,
+                        color = Color.White,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = strings.legacyFormatBody,
+                        color = Color(0xFFD0D8E8),
+                        fontSize = 14.sp,
+                        textAlign = TextAlign.Center
+                    )
+                    if (externalPlayerNotFound) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = strings.noExternalPlayerFound,
+                            color = Color(0xFFF5B841),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(20.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        PlayerActionPill(
+                            label = strings.openExternalPlayer,
+                            icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                            modifier = Modifier.focusRequester(externalPlayerBtnFocus),
+                            onClick = {
+                                val launched = launchExternalVideoPlayer(context, request.streamUrl, request.title)
+                                externalPlayerNotFound = !launched
+                            }
+                        )
+                        PlayerActionPill(
+                            label = strings.back,
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            onClick = onClose
+                        )
+                    }
                 }
             }
         }
@@ -1629,20 +1657,14 @@ fun PlayerScreen(
                             )
                             if (!request.isLive) {
                                 PlayerActionPill(
-                                    label = if (useVlcEngine) "Engine: VLC" else "Engine: Exo",
-                                    icon = Icons.Rounded.Refresh,
+                                    label = strings.openExternalPlayer,
+                                    icon = Icons.AutoMirrored.Rounded.OpenInNew,
                                     onClick = {
                                         pokeControls()
-                                        if (useVlcEngine) {
-                                            useVlcEngine = false
-                                            vlcState = VlcFallbackState()
-                                            controller.play(
-                                                request.copy(resumePositionMs = vlcState.positionMs),
-                                                skipLegacyExtAutoVlc = true
-                                            )
-                                        } else {
-                                            controller.stopPreview()
-                                            useVlcEngine = true
+                                        controller.pauseForBackground()
+                                        val launched = launchExternalVideoPlayer(context, request.streamUrl, request.title)
+                                        if (!launched) {
+                                            externalPlayerNotFound = true
                                         }
                                     }
                                 )
@@ -1727,13 +1749,7 @@ fun PlayerScreen(
                 offLabel = strings.off,
                 emptyLabel = strings.noTracksAvailable,
                 onSelect = { opt ->
-                    if (opt != null) {
-                        if (useVlcEngine && !request.isLive) {
-                            vlcHandle?.selectAudioTrack(opt.trackIndex)
-                        } else {
-                            controller.selectAudioTrack(opt)
-                        }
-                    }
+                    if (opt != null) controller.selectAudioTrack(opt)
                     showAudioDialog = false
                 },
                 onDismiss = { showAudioDialog = false }
@@ -1749,11 +1765,7 @@ fun PlayerScreen(
                 offLabel = strings.off,
                 emptyLabel = strings.noTracksAvailable,
                 onSelect = { opt ->
-                    if (useVlcEngine && !request.isLive) {
-                        vlcHandle?.selectSubtitleTrack(opt?.trackIndex ?: -1)
-                    } else {
-                        controller.selectSubtitleTrack(opt)
-                    }
+                    controller.selectSubtitleTrack(opt)
                     showSubtitleDialog = false
                 },
                 onDismiss = { showSubtitleDialog = false }
@@ -2484,5 +2496,26 @@ private fun EpisodesDrawerOverlay(
                 }
             }
         }
+    }
+}
+
+private fun launchExternalVideoPlayer(context: Context, streamUrl: String, title: String): Boolean {
+    return try {
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(Uri.parse(streamUrl), "video/*")
+            putExtra("title", title)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val chooser = Intent.createChooser(intent, title).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (intent.resolveActivity(context.packageManager) != null) {
+            context.startActivity(chooser)
+            true
+        } else {
+            false
+        }
+    } catch (_: Exception) {
+        false
     }
 }

@@ -85,6 +85,7 @@ data class UserSettings(
     val autoPlayNextEpisode: Boolean = true,
     val sleepTimerMinutes: Int = 0,
     val resumeBehavior: ResumeBehavior = ResumeBehavior.ALWAYS_RESUME,
+    val defaultAudioLang: String = "auto",
     val defaultSubtitleLang: String = "off",
     val subtitleScale: Float = 1.0f,
     val epgOnlyWithProgram: Boolean = false,
@@ -145,6 +146,7 @@ class SettingsDataStore(private val context: Context) {
         val AUTO_PLAY_NEXT = booleanPreferencesKey("auto_play_next_episode")
         val SLEEP_TIMER_MIN = intPreferencesKey("sleep_timer_min")
         val RESUME_BEHAVIOR = stringPreferencesKey("resume_behavior")
+        val DEFAULT_AUDIO_LANG = stringPreferencesKey("default_audio_lang")
         val DEFAULT_SUB_LANG = stringPreferencesKey("default_sub_lang")
         val SUBTITLE_SCALE = floatPreferencesKey("subtitle_scale")
         val EPG_ONLY_WITH_PROG = booleanPreferencesKey("epg_only_with_prog")
@@ -196,6 +198,7 @@ class SettingsDataStore(private val context: Context) {
             autoPlayNextEpisode = prefs[Keys.AUTO_PLAY_NEXT] ?: true,
             sleepTimerMinutes = prefs[Keys.SLEEP_TIMER_MIN] ?: 0,
             resumeBehavior = ResumeBehavior.fromName(prefs[Keys.RESUME_BEHAVIOR]),
+            defaultAudioLang = prefs[Keys.DEFAULT_AUDIO_LANG] ?: "auto",
             defaultSubtitleLang = prefs[Keys.DEFAULT_SUB_LANG] ?: "off",
             subtitleScale = prefs[Keys.SUBTITLE_SCALE] ?: 1.0f,
             epgOnlyWithProgram = prefs[Keys.EPG_ONLY_WITH_PROG] ?: false,
@@ -301,6 +304,10 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setResumeBehavior(behavior: ResumeBehavior) {
         context.tiendaDataStore.edit { it[Keys.RESUME_BEHAVIOR] = behavior.name }
+    }
+
+    suspend fun setDefaultAudioLang(lang: String) {
+        context.tiendaDataStore.edit { it[Keys.DEFAULT_AUDIO_LANG] = lang }
     }
 
     suspend fun setDefaultSubtitleLang(lang: String) {

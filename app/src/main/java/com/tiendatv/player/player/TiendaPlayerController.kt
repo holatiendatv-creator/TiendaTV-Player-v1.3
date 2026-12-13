@@ -62,6 +62,7 @@ class TiendaPlayerController(
     private val bufferPreset: BufferPreset,
     private val preferSoftwareDecoder: Boolean,
     private val preferredLanguage: AppLanguage,
+    private val defaultAudioLang: String = "auto",
     private val defaultSubtitleLang: String = "off",
     initialAspectMode: VideoAspectMode,
     private val isLiveMode: Boolean = false,
@@ -379,7 +380,13 @@ class TiendaPlayerController(
             activeController = this
         }
 
-        val preferredAudioCodes = when (preferredLanguage) {
+        val effectiveAudioLang = when (defaultAudioLang.lowercase(Locale.ROOT)) {
+            "en" -> AppLanguage.EN
+            "es" -> AppLanguage.ES
+            "pt" -> AppLanguage.PT
+            else -> preferredLanguage
+        }
+        val preferredAudioCodes = when (effectiveAudioLang) {
             AppLanguage.EN -> arrayOf("en", "eng", "en-US", "en-GB")
             AppLanguage.ES -> arrayOf("es", "spa", "es-419", "es-MX", "es-ES")
             AppLanguage.PT -> arrayOf("pt", "por", "pt-BR", "pt-PT")
@@ -574,8 +581,8 @@ class TiendaPlayerController(
             )
         }
         // Trigger dormant LibVLC VOD fallback ONLY when VOD has video track(s) that ExoPlayer/device cannot decode
-        val needsVlcFallback = !(currentRequest?.isLive ?: true) && hasAnyVideoTrack && !anyVideoSupported
-        if (needsVlcFallback) {
+        val needsExternalPlayer = !(currentRequest?.isLive ?: true) && hasAnyVideoTrack && !anyVideoSupported
+        if (needsExternalPlayer) {
             _uiState.update { it.copy(hasUnsupportedVideoTrack = true, unsupportedVideoUid = currentRequest?.uid) }
         }
 
@@ -751,7 +758,22 @@ class TiendaPlayerController(
             delay(delayMs)
             if (isReleased) return@launch
             val resumeAt = if (req.isLive) 0L else exoPlayer.currentPosition.coerceAtLeast(req.resumePositionMs)
-            val mediaItem = MediaItem.Builder().setUri(req.streamUrl).build()
+            val reconnectUrl = if (req.isLive && retryCount % 2 == 0) {
+                when {
+                    req.streamUrl.endsWith(".ts", ignoreCase = true) ->
+                        req.streamUrl.dropLast(3) + ".m3u8"
+                    req.streamUrl.endsWith(".m3u8", ignoreCase = true) ->
+                        req.streamUrl.dropLast(5) + ".ts"
+                    else -> req.streamUrl
+                }
+            } else {
+                req.streamUrl
+            }
+            if (reconnectUrl != req.streamUrl) {
+                val proto = if (reconnectUrl.endsWith(".m3u8", ignoreCase = true)) "HLS .m3u8" else "MPEG-TS .ts"
+                StreamDiagnostics.recordEngineSwitch(0L, "Live failover -> $proto")
+            }
+            val mediaItem = MediaItem.Builder().setUri(reconnectUrl).build()
             val startPos = if (!req.isLive && resumeAt > 5_000L) resumeAt else C.TIME_UNSET
             if (req.isLive) {
                 stallStartedAtMs = 0L

@@ -96,7 +96,6 @@ import androidx.compose.ui.unit.sp
 import com.tiendatv.player.data.local.MediaType
 import com.tiendatv.player.player.PlayerScreen
 import com.tiendatv.player.player.TiendaPlayerController
-import com.tiendatv.player.player.VlcFallbackRegistry
 import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.geometry.Rect
@@ -150,18 +149,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         TiendaPlayerController.pauseAnyActive()
-        VlcFallbackRegistry.pauseAnyActive()
         super.onPause()
     }
 
     override fun onStop() {
         TiendaPlayerController.pauseAnyActive()
-        VlcFallbackRegistry.pauseAnyActive()
         super.onStop()
     }
 
     override fun onDestroy() {
-        VlcFallbackRegistry.releaseAnyActive()
         TiendaPlayerController.releaseAnyActive()
         super.onDestroy()
     }
@@ -194,6 +190,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                     state.settings.bufferPreset,
                     state.settings.preferSoftwareDecoder,
                     state.settings.language,
+                    state.settings.defaultAudioLang,
                     state.settings.defaultSubtitleLang
                 ) {
                     TiendaPlayerController(
@@ -202,6 +199,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                         bufferPreset = state.settings.bufferPreset,
                         preferSoftwareDecoder = state.settings.preferSoftwareDecoder,
                         preferredLanguage = state.settings.language,
+                        defaultAudioLang = state.settings.defaultAudioLang,
                         defaultSubtitleLang = state.settings.defaultSubtitleLang,
                         initialAspectMode = state.settings.defaultAspectMode,
                         isLiveMode = true,
@@ -623,6 +621,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         onToggleUseArrowPin = { viewModel.setUseArrowPin(it) },
                                                         onUpdateArrowPinCode = { viewModel.setArrowPinCode(it) },
                                                         onSelectResumeBehavior = { viewModel.setResumeBehavior(it) },
+                                                        onSelectDefaultAudioLang = { viewModel.setDefaultAudioLang(it) },
                                                         onSelectDefaultSubtitleLang = { viewModel.setDefaultSubtitleLang(it) },
                                                         onSelectSubtitleScale = { viewModel.setSubtitleScale(it) },
                                                         onToggleEpgOnlyWithProgram = { viewModel.setEpgOnlyWithProgram(it) },

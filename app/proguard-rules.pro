@@ -26,7 +26,3 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
-
-# Keep LibVLC native JNI bindings (dormant VOD fallback)
--keep class org.videolan.libvlc.** { *; }
--dontwarn org.videolan.libvlc.**
