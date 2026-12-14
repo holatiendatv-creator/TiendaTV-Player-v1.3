@@ -260,6 +260,8 @@ class XtreamApiClient(
                     var rating = 0.0
                     var year = ""
                     var plot = ""
+                    var cast = ""
+                    var director = ""
                     var added = 0L
                     var num = index + 1
                     var explicitAdult = false
@@ -288,7 +290,12 @@ class XtreamApiClient(
                                 val y = reader.nextFlexibleString()
                                 if (y.length >= 4 && year.isBlank()) year = y.take(4)
                             }
-                            "plot" -> plot = reader.nextFlexibleString()
+                            "plot", "description" -> {
+                                val p = reader.nextFlexibleString()
+                                if (plot.isBlank() && p.isNotBlank()) plot = p
+                            }
+                            "cast" -> cast = reader.nextFlexibleString()
+                            "director" -> director = reader.nextFlexibleString()
                             "added", "last_modified" -> added = reader.nextFlexibleLong()
                             "num" -> num = reader.nextFlexibleLong().toInt().takeIf { it > 0 } ?: (index + 1)
                             "is_adult" -> explicitAdult = reader.nextFlexibleString() == "1"
@@ -321,7 +328,17 @@ class XtreamApiClient(
                                 epgChannelId = epgId,
                                 rating = rating,
                                 year = year,
-                                plot = plot,
+                                plot = buildString {
+                                    if (plot.isNotBlank()) append(plot.trim())
+                                    if (cast.isNotBlank() && !plot.contains(cast.trim(), ignoreCase = true)) {
+                                        if (isNotEmpty()) append("\n")
+                                        append("Cast: ").append(cast.trim())
+                                    }
+                                    if (director.isNotBlank() && !plot.contains(director.trim(), ignoreCase = true)) {
+                                        if (isNotEmpty()) append("\n")
+                                        append("Director: ").append(director.trim())
+                                    }
+                                },
                                 addedTimestamp = added,
                                 channelNumber = num,
                                 isAdult = isAdult

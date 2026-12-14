@@ -622,7 +622,7 @@ class CatalogRepository(
                 CAT_RECOMMENDED -> getRecommendedItems(profileId, userProfileId, type, includeAdult, hiddenCategoryIds, isKidsMode, childAge, 48)
                 else -> mediaDao.getFeatured(profileId, type, includeAdult, 30)
             }
-            val filtered = if (q.isBlank()) base else base.filter { it.name.contains(q, ignoreCase = true) }
+            val filtered = if (q.isBlank()) base else base.filter { it.name.contains(q, ignoreCase = true) || it.plot.contains(q, ignoreCase = true) }
             val page = if (offset >= filtered.size) emptyList() else filtered.subList(offset, minOf(offset + limit, filtered.size))
             return@withContext filtered.size to page
         }

@@ -856,6 +856,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (resetOffset && combined.isNotEmpty() && _state.value.focusedLiveChannel == null) {
                     focusLiveChannel(combined.first())
                 }
+            } else if (resetOffset && slice.searchQuery.trim().length >= 3) {
+                val trimmedQuery = slice.searchQuery.trim()
+                val actorTitles = ActorSearchClient.findTitlesByActor(trimmedQuery)
+                val targetTitles = if (type == MediaType.MOVIE) actorTitles.movieTitles else actorTitles.seriesTitles
+                if (targetTitles.isNotEmpty() && getSliceState(type).searchQuery.trim() == trimmedQuery) {
+                    val extra = repo.getTrendingCatalogMatches(
+                        profileId = profile.id,
+                        type = type,
+                        trendingTitles = targetTitles,
+                        includeAdult = incAdult,
+                        hiddenCategoryIds = hiddenIds,
+                        limit = 24
+                    )
+                    if (extra.isNotEmpty() && getSliceState(type).searchQuery.trim() == trimmedQuery) {
+                        val seen = combined.mapTo(HashSet()) { it.uid }
+                        val merged = combined + extra.filter { seen.add(it.uid) }
+                        updateSliceState(type) {
+                            it.copy(
+                                totalCount = maxOf(it.totalCount, merged.size),
+                                items = merged
+                            )
+                        }
+                    }
+                }
             }
         }
     }

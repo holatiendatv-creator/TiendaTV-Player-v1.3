@@ -155,7 +155,14 @@ fun CatalogTopBar(
 
             // Rounded pill Search Bar with clean focus handback (never drops D-pad focus after searching!)
             var showSearchDialog by remember { mutableStateOf(false) }
+            var restoreSearchFocusTick by remember { mutableIntStateOf(0) }
             val searchPillFocus = remember { FocusRequester() }
+            LaunchedEffect(restoreSearchFocusTick) {
+                if (restoreSearchFocusTick > 0) {
+                    delay(85L)
+                    runCatching { searchPillFocus.requestFocus() }
+                }
+            }
             Row(
                 modifier = Modifier
                     .weight(1f)
@@ -222,7 +229,7 @@ fun CatalogTopBar(
                     onQueryChange = onSearchQueryChange,
                     onDismiss = {
                         showSearchDialog = false
-                        runCatching { searchPillFocus.requestFocus() }
+                        restoreSearchFocusTick++
                     }
                 )
             }

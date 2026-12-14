@@ -85,7 +85,7 @@ interface MediaItemDao {
         WHERE profileId = :profileId
           AND type = :type
           AND (:categoryId = '' OR categoryId = :categoryId)
-          AND (:query = '' OR name LIKE '%' || :query || '%')
+          AND (:query = '' OR name LIKE '%' || :query || '%' OR plot LIKE '%' || :query || '%')
           AND (:includeAdult = 1 OR isAdult = 0)
         """
     )
@@ -103,7 +103,7 @@ interface MediaItemDao {
         WHERE profileId = :profileId
           AND type = :type
           AND (:categoryId = '' OR categoryId = :categoryId)
-          AND (:query = '' OR name LIKE '%' || :query || '%')
+          AND (:query = '' OR name LIKE '%' || :query || '%' OR plot LIKE '%' || :query || '%')
           AND (:includeAdult = 1 OR isAdult = 0)
         ORDER BY
           CASE WHEN :sortMode = 'RECENT' THEN addedTimestamp END DESC,
@@ -131,9 +131,11 @@ interface MediaItemDao {
         SELECT * FROM media_items
         WHERE profileId = :profileId
           AND (:type = '' OR type = :type)
-          AND name LIKE '%' || :query || '%'
+          AND (name LIKE '%' || :query || '%' OR plot LIKE '%' || :query || '%')
           AND (:includeAdult = 1 OR isAdult = 0)
-        ORDER BY rating DESC, addedTimestamp DESC, name ASC
+        ORDER BY
+          CASE WHEN name LIKE '%' || :query || '%' THEN 0 ELSE 1 END,
+          rating DESC, addedTimestamp DESC, name ASC
         LIMIT :limit
         """
     )

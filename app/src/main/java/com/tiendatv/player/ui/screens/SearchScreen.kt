@@ -1,6 +1,5 @@
 package com.tiendatv.player.ui.screens
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -17,9 +16,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
@@ -28,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,21 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
-import android.content.Context
-import android.view.inputmethod.InputMethodManager
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,6 +43,7 @@ import com.tiendatv.player.data.local.MediaItemEntity
 import com.tiendatv.player.data.local.MediaType
 import com.tiendatv.player.ui.components.GlassPillButton
 import com.tiendatv.player.ui.components.PosterMediaCard
+import com.tiendatv.player.ui.components.TvSearchInputDialog
 import com.tiendatv.player.ui.components.tvFocusable
 import com.tiendatv.player.ui.i18n.AppStrings
 import com.tiendatv.player.ui.theme.LocalTiendaColors
@@ -82,66 +66,17 @@ fun SearchScreen(
     val c = LocalTiendaColors.current
     val gridState = rememberLazyGridState()
 
-    var isEditingSearch by remember { mutableStateOf(false) }
-    var editRequestTick by remember { mutableIntStateOf(0) }
-    var hadEditFocus by remember { mutableStateOf(false) }
-    var pendingFocusTarget by remember { mutableStateOf<String?>(null) } // "pill" | "filters"
+    var showSearchDialog by remember { mutableStateOf(false) }
+    var restoreFocusTick by remember { mutableIntStateOf(0) }
     val searchPillFocus = remember { FocusRequester() }
-    val searchFieldFocus = remember { FocusRequester() }
     val filterAllFocus = remember { FocusRequester() }
-    val keyboardController = LocalSoftwareKeyboardController.current
-    val view = LocalView.current
 
-    fun forceShowKeyboard() {
-        keyboardController?.show()
-        val imm = view.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-        imm?.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
-    }
-
-    fun enterEditMode() {
-        pendingFocusTarget = null
-        isEditingSearch = true
-        editRequestTick++
-    }
-
-    fun exitEditMode(target: String = "pill") {
-        keyboardController?.hide()
-        pendingFocusTarget = target
-        isEditingSearch = false
-    }
-
-    // Intercept Back while typing so it cleanly closes the keyboard & returns focus to the search bar
-    // instead of letting MainActivity jump focus away.
-    BackHandler(enabled = isEditingSearch) {
-        exitEditMode("pill")
-    }
-
-    LaunchedEffect(isEditingSearch, editRequestTick, pendingFocusTarget) {
-        if (isEditingSearch) {
-            hadEditFocus = false
-            repeat(4) {
-                delay(40L)
-                if (runCatching { searchFieldFocus.requestFocus() }.isSuccess) {
-                    delay(90L)
-                    forceShowKeyboard()
-                    return@LaunchedEffect
-                }
-            }
-            forceShowKeyboard()
-        } else {
-            keyboardController?.hide()
-            val target = pendingFocusTarget
-            if (target != null) {
-                val requester = if (target == "filters") filterAllFocus else searchPillFocus
-                repeat(5) {
-                    delay(45L)
-                    if (runCatching { requester.requestFocus() }.isSuccess) {
-                        pendingFocusTarget = null
-                        return@LaunchedEffect
-                    }
-                }
-                pendingFocusTarget = null
-            }
+    // Deterministically restore focus back to the search pill AFTER the dialog window finishes closing
+    // so D-pad focus never jumps away and you can search again immediately (2nd, 3rd, 10th search).
+    LaunchedEffect(restoreFocusTick) {
+        if (restoreFocusTick > 0) {
+            delay(85L)
+            runCatching { searchPillFocus.requestFocus() }
         }
     }
 
@@ -179,118 +114,48 @@ fun SearchScreen(
             }
         }
 
-        // Click-to-edit Search bar with deterministic D-pad focus handback (never traps or drops focus)
+        // Stable TV Search Bar pill backed by TvSearchInputDialog (zero focus-jumping, unlimited searches)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (!isEditingSearch) {
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .focusRequester(searchPillFocus)
-                        .then(if (entryFocusRequester != null) Modifier.focusRequester(entryFocusRequester) else Modifier)
-                        .focusProperties { down = filterAllFocus }
-                        .tvFocusable(
-                            shape = RoundedCornerShape(16.dp),
-                            focusScale = 1.01f,
-                            onClick = { enterEditMode() }
-                        )
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(c.glassSurfaceElevated)
-                        .border(1.dp, c.glassBorder, RoundedCornerShape(16.dp))
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = c.accent,
-                        modifier = Modifier.size(22.dp)
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .focusRequester(searchPillFocus)
+                    .then(if (entryFocusRequester != null) Modifier.focusRequester(entryFocusRequester) else Modifier)
+                    .focusProperties { down = filterAllFocus }
+                    .tvFocusable(
+                        shape = RoundedCornerShape(16.dp),
+                        focusScale = 1.01f,
+                        onClick = { showSearchDialog = true }
                     )
-                    Text(
-                        text = query.ifEmpty { strings.searchMinChars },
-                        color = if (query.isEmpty()) c.textSecondary else c.textPrimary,
-                        fontSize = 15.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(c.glassSurfaceElevated)
+                    .border(
+                        1.dp,
+                        if (query.isNotEmpty()) c.accent else c.glassBorder,
+                        RoundedCornerShape(16.dp)
                     )
-                }
-            } else {
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(c.glassSurfaceElevated)
-                        .border(2.dp, c.accent, RoundedCornerShape(16.dp))
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = c.accent,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Box(modifier = Modifier.weight(1f)) {
-                        if (query.isEmpty()) {
-                            Text(
-                                text = strings.searchMinChars,
-                                color = c.textSecondary,
-                                fontSize = 15.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        BasicTextField(
-                            value = query,
-                            onValueChange = onQueryChange,
-                            singleLine = true,
-                            textStyle = TextStyle(color = c.textPrimary, fontSize = 15.sp),
-                            cursorBrush = SolidColor(c.accent),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(
-                                onSearch = { exitEditMode("filters") },
-                                onDone = { exitEditMode("filters") },
-                                onGo = { exitEditMode("filters") },
-                                onNext = { exitEditMode("filters") }
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusRequester(searchFieldFocus)
-                                .onFocusChanged { state ->
-                                    if (state.isFocused) {
-                                        hadEditFocus = true
-                                    } else if (hadEditFocus && isEditingSearch) {
-                                        exitEditMode("pill")
-                                    }
-                                }
-                                .onPreviewKeyEvent { ev ->
-                                    if (ev.type == KeyEventType.KeyDown) {
-                                        when (ev.key) {
-                                            Key.DirectionCenter, Key.Enter -> {
-                                                forceShowKeyboard()
-                                                false
-                                            }
-                                            Key.DirectionDown -> {
-                                                exitEditMode("filters")
-                                                true
-                                            }
-                                            Key.Back, Key.Escape, Key.DirectionUp -> {
-                                                exitEditMode("pill")
-                                                true
-                                            }
-                                            else -> false
-                                        }
-                                    } else false
-                                }
-                        )
-                    }
-                }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = c.accent,
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    text = query.ifEmpty { strings.searchMinChars },
+                    color = if (query.isEmpty()) c.textSecondary else c.textPrimary,
+                    fontSize = 15.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
             }
 
             if (query.isNotEmpty()) {
@@ -301,7 +166,7 @@ fun SearchScreen(
                             shape = RoundedCornerShape(12.dp),
                             onClick = {
                                 onQueryChange("")
-                                enterEditMode()
+                                restoreFocusTick++
                             }
                         )
                         .clip(RoundedCornerShape(12.dp))
@@ -317,6 +182,19 @@ fun SearchScreen(
                     )
                 }
             }
+        }
+
+        if (showSearchDialog) {
+            TvSearchInputDialog(
+                initialQuery = query,
+                placeholder = strings.searchMinChars,
+                strings = strings,
+                onQueryChange = onQueryChange,
+                onDismiss = {
+                    showSearchDialog = false
+                    restoreFocusTick++
+                }
+            )
         }
 
         // Type filter pills

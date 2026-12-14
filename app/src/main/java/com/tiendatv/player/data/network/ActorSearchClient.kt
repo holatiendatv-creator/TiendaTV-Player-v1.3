@@ -2,6 +2,7 @@ package com.tiendatv.player.data.network
 
 import android.net.Uri
 import com.google.gson.JsonParser
+import com.tiendatv.player.BuildConfig
 import com.tiendatv.player.config.AppConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -106,6 +107,63 @@ object ActorSearchClient {
         }
     }.getOrDefault(emptyList())
 
+    private fun fetchTmdbCreditsByActor(query: String): Pair<List<String>, List<String>> = runCatching {
+        val apiKey = BuildConfig.TMDB_API_KEY
+        if (apiKey.isBlank()) return@runCatching emptyList<String>() to emptyList()
+        val encoded = Uri.encode(query)
+        val searchReq = Request.Builder()
+            .url("https://api.themoviedb.org/3/search/person?api_key=$apiKey&query=$encoded&include_adult=false")
+            .header("User-Agent", AppConfig.USER_AGENT)
+            .get()
+            .build()
+        val personId: Int = NetworkModule.apiClient.newCall(searchReq).execute().use { resp ->
+            if (!resp.isSuccessful) return@runCatching emptyList<String>() to emptyList()
+            val body = resp.body?.string().orEmpty()
+            if (body.isBlank()) return@runCatching emptyList<String>() to emptyList()
+            val results = JsonParser.parseString(body).asJsonObject.getAsJsonArray("results")
+                ?: return@runCatching emptyList<String>() to emptyList()
+            if (results.size() == 0) return@runCatching emptyList<String>() to emptyList()
+            val normQuery = TrendingClient.normalizeTitle(query)
+            val best = results.firstOrNull { el ->
+                val name = el.asJsonObject.get("name")?.asString.orEmpty()
+                val normName = TrendingClient.normalizeTitle(name)
+                normName.contains(normQuery) || normQuery.contains(normName)
+            } ?: results[0]
+            best.asJsonObject.get("id")?.asInt ?: return@runCatching emptyList<String>() to emptyList()
+        }
+
+        val movies = ArrayList<String>()
+        val series = ArrayList<String>()
+        for (lang in listOf("en-US", "es-MX")) {
+            val creditsReq = Request.Builder()
+                .url("https://api.themoviedb.org/3/person/$personId/combined_credits?api_key=$apiKey&language=$lang")
+                .header("User-Agent", AppConfig.USER_AGENT)
+                .get()
+                .build()
+            runCatching {
+                NetworkModule.apiClient.newCall(creditsReq).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use
+                    val body = resp.body?.string().orEmpty()
+                    if (body.isBlank()) return@use
+                    val castArr = JsonParser.parseString(body).asJsonObject.getAsJsonArray("cast") ?: return@use
+                    val sorted = castArr.map { it.asJsonObject }
+                        .sortedByDescending { it.get("popularity")?.asDouble ?: 0.0 }
+                    for (obj in sorted.take(40)) {
+                        val mediaType = obj.get("media_type")?.asString.orEmpty()
+                        if (mediaType == "movie") {
+                            obj.get("title")?.asString?.trim()?.takeIf { it.length >= 2 }?.let { movies.add(it) }
+                            obj.get("original_title")?.asString?.trim()?.takeIf { it.length >= 2 }?.let { movies.add(it) }
+                        } else if (mediaType == "tv") {
+                            obj.get("name")?.asString?.trim()?.takeIf { it.length >= 2 }?.let { series.add(it) }
+                            obj.get("original_name")?.asString?.trim()?.takeIf { it.length >= 2 }?.let { series.add(it) }
+                        }
+                    }
+                }
+            }
+        }
+        movies to series
+    }.getOrDefault(emptyList<String>() to emptyList())
+
     private fun dedupeTitles(lists: List<List<String>>, maxItems: Int): List<String> {
         val out = ArrayList<String>(maxItems)
         val seen = HashSet<String>()
@@ -130,13 +188,15 @@ object ActorSearchClient {
             if ((now - hit.fetchedAtMs) < CACHE_TTL_MS) return@withContext hit
         }
 
+        val tmdbJob = async { fetchTmdbCreditsByActor(clean) }
         val usMoviesJob = async { fetchItunesByActor(clean, "movie", "movie", "us", 30) }
         val mxMoviesJob = async { fetchItunesByActor(clean, "movie", "movie", "mx", 25) }
         val usTvJob = async { fetchItunesByActor(clean, "tvShow", "tvSeason", "us", 20) }
         val tvMazeJob = async { fetchTvMazeShowsByActor(clean) }
 
-        val movieTitles = dedupeTitles(listOf(usMoviesJob.await(), mxMoviesJob.await()), maxItems = 35)
-        val seriesTitles = dedupeTitles(listOf(tvMazeJob.await(), usTvJob.await()), maxItems = 30)
+        val (tmdbMovies, tmdbSeries) = tmdbJob.await()
+        val movieTitles = dedupeTitles(listOf(tmdbMovies, usMoviesJob.await(), mxMoviesJob.await()), maxItems = 45)
+        val seriesTitles = dedupeTitles(listOf(tmdbSeries, tvMazeJob.await(), usTvJob.await()), maxItems = 35)
 
         val result = ActorTitleMatches(
             movieTitles = movieTitles,

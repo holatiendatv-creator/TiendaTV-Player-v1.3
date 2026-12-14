@@ -449,7 +449,14 @@ fun CatalogGridScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         var showSearchDialog by remember { mutableStateOf(false) }
+                        var restoreSearchFocusTick by remember { mutableIntStateOf(0) }
                         val searchPillFocus = remember { FocusRequester() }
+                        LaunchedEffect(restoreSearchFocusTick) {
+                            if (restoreSearchFocusTick > 0) {
+                                delay(85L)
+                                runCatching { searchPillFocus.requestFocus() }
+                            }
+                        }
                         Row(
                             modifier = Modifier
                                 .width(200.dp)
@@ -517,7 +524,7 @@ fun CatalogGridScreen(
                                 onQueryChange = onSearchQueryChange,
                                 onDismiss = {
                                     showSearchDialog = false
-                                    runCatching { searchPillFocus.requestFocus() }
+                                    restoreSearchFocusTick++
                                 }
                             )
                         }
