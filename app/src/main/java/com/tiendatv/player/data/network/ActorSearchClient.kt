@@ -107,62 +107,79 @@ object ActorSearchClient {
         }
     }.getOrDefault(emptyList())
 
-    private fun fetchTmdbCreditsByActor(query: String): Pair<List<String>, List<String>> = runCatching {
-        val apiKey = BuildConfig.TMDB_API_KEY
-        if (apiKey.isBlank()) return@runCatching emptyList<String>() to emptyList()
-        val encoded = Uri.encode(query)
-        val searchReq = Request.Builder()
-            .url("https://api.themoviedb.org/3/search/person?api_key=$apiKey&query=$encoded&include_adult=false")
-            .header("User-Agent", AppConfig.USER_AGENT)
-            .get()
-            .build()
-        val personId: Int = NetworkModule.apiClient.newCall(searchReq).execute().use { resp ->
-            if (!resp.isSuccessful) return@runCatching emptyList<String>() to emptyList()
-            val body = resp.body?.string().orEmpty()
-            if (body.isBlank()) return@runCatching emptyList<String>() to emptyList()
-            val results = JsonParser.parseString(body).asJsonObject.getAsJsonArray("results")
-                ?: return@runCatching emptyList<String>() to emptyList()
-            if (results.size() == 0) return@runCatching emptyList<String>() to emptyList()
-            val normQuery = TrendingClient.normalizeTitle(query)
-            val best = results.firstOrNull { el ->
-                val name = el.asJsonObject.get("name")?.asString.orEmpty()
-                val normName = TrendingClient.normalizeTitle(name)
-                normName.contains(normQuery) || normQuery.contains(normName)
-            } ?: results[0]
-            best.asJsonObject.get("id")?.asInt ?: return@runCatching emptyList<String>() to emptyList()
-        }
-
-        val movies = ArrayList<String>()
-        val series = ArrayList<String>()
-        for (lang in listOf("en-US", "es-MX")) {
-            val creditsReq = Request.Builder()
-                .url("https://api.themoviedb.org/3/person/$personId/combined_credits?api_key=$apiKey&language=$lang")
+    private fun fetchTmdbCreditsByActor(query: String): Pair<List<String>, List<String>> {
+        val emptyResult: Pair<List<String>, List<String>> = emptyList<String>() to emptyList<String>()
+        return try {
+            val apiKey = BuildConfig.TMDB_API_KEY
+            if (apiKey.isBlank()) return emptyResult
+            val encoded = Uri.encode(query)
+            val searchReq = Request.Builder()
+                .url("https://api.themoviedb.org/3/search/person?api_key=$apiKey&query=$encoded&include_adult=false")
                 .header("User-Agent", AppConfig.USER_AGENT)
                 .get()
                 .build()
-            runCatching {
-                NetworkModule.apiClient.newCall(creditsReq).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use
-                    val body = resp.body?.string().orEmpty()
-                    if (body.isBlank()) return@use
-                    val castArr = JsonParser.parseString(body).asJsonObject.getAsJsonArray("cast") ?: return@use
-                    val sorted = castArr.map { it.asJsonObject }
-                        .sortedByDescending { it.get("popularity")?.asDouble ?: 0.0 }
-                    for (obj in sorted.take(40)) {
-                        val mediaType = obj.get("media_type")?.asString.orEmpty()
-                        if (mediaType == "movie") {
-                            obj.get("title")?.asString?.trim()?.takeIf { it.length >= 2 }?.let { movies.add(it) }
-                            obj.get("original_title")?.asString?.trim()?.takeIf { it.length >= 2 }?.let { movies.add(it) }
-                        } else if (mediaType == "tv") {
-                            obj.get("name")?.asString?.trim()?.takeIf { it.length >= 2 }?.let { series.add(it) }
-                            obj.get("original_name")?.asString?.trim()?.takeIf { it.length >= 2 }?.let { series.add(it) }
+            val personId: Int? = NetworkModule.apiClient.newCall(searchReq).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank()) return@use null
+                val results = JsonParser.parseString(body).asJsonObject.getAsJsonArray("results")
+                    ?: return@use null
+                if (results.size() == 0) return@use null
+                val normQuery = TrendingClient.normalizeTitle(query)
+                val best = results.firstOrNull { el ->
+                    val nameEl = el.asJsonObject.get("name")
+                    val name = if (nameEl != null && !nameEl.isJsonNull) nameEl.asString else ""
+                    val normName = TrendingClient.normalizeTitle(name)
+                    normName.isNotEmpty() && (normName.contains(normQuery) || normQuery.contains(normName))
+                } ?: results[0]
+                val idEl = best.asJsonObject.get("id")
+                if (idEl != null && !idEl.isJsonNull) idEl.asInt else null
+            }
+            if (personId == null) return emptyResult
+
+            val movies = ArrayList<String>()
+            val series = ArrayList<String>()
+            for (lang in listOf("en-US", "es-MX")) {
+                val creditsReq = Request.Builder()
+                    .url("https://api.themoviedb.org/3/person/$personId/combined_credits?api_key=$apiKey&language=$lang")
+                    .header("User-Agent", AppConfig.USER_AGENT)
+                    .get()
+                    .build()
+                try {
+                    NetworkModule.apiClient.newCall(creditsReq).execute().use { resp ->
+                        if (!resp.isSuccessful) return@use
+                        val body = resp.body?.string().orEmpty()
+                        if (body.isBlank()) return@use
+                        val castArr = JsonParser.parseString(body).asJsonObject.getAsJsonArray("cast") ?: return@use
+                        val sorted = castArr.map { it.asJsonObject }
+                            .sortedByDescending { obj ->
+                                val popEl = obj.get("popularity")
+                                if (popEl != null && !popEl.isJsonNull) popEl.asDouble else 0.0
+                            }
+                        for (obj in sorted.take(40)) {
+                            val mtEl = obj.get("media_type")
+                            val mediaType = if (mtEl != null && !mtEl.isJsonNull) mtEl.asString else ""
+                            if (mediaType == "movie") {
+                                val t1 = obj.get("title")?.takeIf { !it.isJsonNull }?.asString?.trim()
+                                val t2 = obj.get("original_title")?.takeIf { !it.isJsonNull }?.asString?.trim()
+                                if (!t1.isNullOrBlank() && t1.length >= 2) movies.add(t1)
+                                if (!t2.isNullOrBlank() && t2.length >= 2) movies.add(t2)
+                            } else if (mediaType == "tv") {
+                                val s1 = obj.get("name")?.takeIf { !it.isJsonNull }?.asString?.trim()
+                                val s2 = obj.get("original_name")?.takeIf { !it.isJsonNull }?.asString?.trim()
+                                if (!s1.isNullOrBlank() && s1.length >= 2) series.add(s1)
+                                if (!s2.isNullOrBlank() && s2.length >= 2) series.add(s2)
+                            }
                         }
                     }
+                } catch (_: Throwable) {
                 }
             }
+            Pair<List<String>, List<String>>(movies, series)
+        } catch (_: Throwable) {
+            emptyResult
         }
-        movies to series
-    }.getOrDefault(emptyList<String>() to emptyList())
+    }
 
     private fun dedupeTitles(lists: List<List<String>>, maxItems: Int): List<String> {
         val out = ArrayList<String>(maxItems)
