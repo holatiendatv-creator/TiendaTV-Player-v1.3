@@ -189,20 +189,22 @@ fun HomeScreen(
         base.shuffled()
     }
 
-    // Weave active MAC Panel promo flyers into the Home Screen showcase (every 2–3 movie slides)
+    // Always lead with one of the active MAC Panel promo flyers FIRST, then movies (weaving next flyer every 3 movies)
     val homeSlides: List<HomeSlide> = remember(showcaseItems, activePromos) {
         if (activePromos.isEmpty()) {
             showcaseItems.map { HomeSlide.MediaSlide(it) }
         } else if (showcaseItems.isEmpty()) {
-            activePromos.map { HomeSlide.PromoSlide(it) }
+            activePromos.shuffled().map { HomeSlide.PromoSlide(it) }
         } else {
+            val orderedPromos = activePromos.shuffled()
             buildList<HomeSlide> {
-                var promoIdx = 0
+                // Start immediately with one of the active promo flyers
+                add(HomeSlide.PromoSlide(orderedPromos[0]))
+                var promoIdx = 1
                 showcaseItems.forEachIndexed { idx, media ->
                     add(HomeSlide.MediaSlide(media))
-                    // Insert first promo right after slide #1, then every 3 slides
-                    if (idx == 0 || (idx > 0 && idx % 3 == 0)) {
-                        add(HomeSlide.PromoSlide(activePromos[promoIdx % activePromos.size]))
+                    if ((idx + 1) % 3 == 0) {
+                        add(HomeSlide.PromoSlide(orderedPromos[promoIdx % orderedPromos.size]))
                         promoIdx++
                     }
                 }
@@ -275,13 +277,25 @@ fun HomeScreen(
 
     // Bounded decode: sharp 1280x720 (960x540 on Firestick) for real backdrops & promo flyers,
     // or zero-GPU-cost 160x90 soft ambient downsample for poster-only fallbacks
-    fun buildBackdropRequest(url: String, isLandscape: Boolean): ImageRequest {
-        val w = if (!isLandscape) 160 else if (isHighRamDevice) 1280 else 960
-        val h = if (!isLandscape) 90 else if (isHighRamDevice) 720 else 540
+    fun buildBackdropRequest(url: String, isLandscape: Boolean, isPromo: Boolean = false): ImageRequest {
+        val w = when {
+            isPromo && isHighRamDevice -> 1920
+            isPromo -> 1280
+            !isLandscape -> 160
+            isHighRamDevice -> 1280
+            else -> 960
+        }
+        val h = when {
+            isPromo && isHighRamDevice -> 1080
+            isPromo -> 720
+            !isLandscape -> 90
+            isHighRamDevice -> 720
+            else -> 540
+        }
         return ImageRequest.Builder(context)
             .data(url)
             .size(w, h)
-            .precision(Precision.INEXACT)
+            .precision(if (isPromo) Precision.EXACT else Precision.INEXACT)
             .crossfade(false)
             .build()
     }
@@ -350,7 +364,7 @@ fun HomeScreen(
                 val upcoming = homeSlides.getOrNull((currentIdx + 1) % homeSlides.size)
                 val (upcomingUrl, upcomingIsLandscape) = resolveSlideBackdrop(upcoming)
                 if (upcomingUrl.isNotBlank()) {
-                    context.imageLoader.enqueue(buildBackdropRequest(upcomingUrl, upcomingIsLandscape))
+                    context.imageLoader.enqueue(buildBackdropRequest(upcomingUrl, upcomingIsLandscape, isPromo = upcoming is HomeSlide.PromoSlide))
                 }
                 delay(1_000L)
                 posterVisible = false
@@ -406,7 +420,8 @@ fun HomeScreen(
                 }
                 val outAlpha = if (prevIsLandscape) baseOutAlpha else baseOutAlpha * 0.42f
                 val outShiftX = if (transitionStyle == 2) -90f * p else 0f
-                val prevReq = remember(prevUrl, prevIsLandscape) { buildBackdropRequest(prevUrl, prevIsLandscape) }
+                val prevIsPromo = previousSlide is HomeSlide.PromoSlide
+                val prevReq = remember(prevUrl, prevIsLandscape, prevIsPromo) { buildBackdropRequest(prevUrl, prevIsLandscape, isPromo = prevIsPromo) }
                 AsyncImage(
                     model = prevReq,
                     contentDescription = null,
@@ -472,7 +487,8 @@ fun HomeScreen(
                 } else {
                     incomingModifier.graphicsLayer { alpha = 0.42f }
                 }
-                val currReq = remember(currUrl, currIsLandscape) { buildBackdropRequest(currUrl, currIsLandscape) }
+                val currIsPromo = currentPromo != null
+                val currReq = remember(currUrl, currIsLandscape, currIsPromo) { buildBackdropRequest(currUrl, currIsLandscape, isPromo = currIsPromo) }
                 AsyncImage(
                     model = currReq,
                     contentDescription = currentItem?.name ?: currentPromo?.title.orEmpty(),
