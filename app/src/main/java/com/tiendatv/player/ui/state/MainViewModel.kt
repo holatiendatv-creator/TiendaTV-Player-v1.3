@@ -23,6 +23,7 @@ import com.tiendatv.player.data.network.DeviceSyncClient
 import com.tiendatv.player.data.network.SyncPayload
 import com.tiendatv.player.data.network.ActorSearchClient
 import com.tiendatv.player.data.network.MacActivationClient
+import com.tiendatv.player.data.network.PromoFlyer
 import com.tiendatv.player.data.network.TrendingClient
 import com.tiendatv.player.data.network.NetworkDiagResult
 import com.tiendatv.player.data.network.SeriesEpisode
@@ -87,6 +88,7 @@ data class MainUiState(
     val featuredSeries: List<MediaItemEntity> = emptyList(),
     val trendingUids: Set<String> = emptySet(),
     val favoriteUids: Set<String> = emptySet(),
+    val activePromos: List<PromoFlyer> = emptyList(),
 
     // Per-section catalog slices
     val liveSlice: CatalogSliceState = CatalogSliceState(),
@@ -169,6 +171,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { repo.recoverOriginalProfileIfDuplicated() }
             delay(900L)
             checkMacActivation(silent = true)
+            refreshPromoFlyers()
         }
         var checkedStartupPrompt = false
         viewModelScope.launch {
@@ -635,8 +638,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun refreshPromoFlyers() {
+        viewModelScope.launch {
+            val promos = MacActivationClient.fetchActivePromos()
+            _state.update { it.copy(activePromos = promos) }
+        }
+    }
+
     fun syncActiveProfile() {
         val profile = _state.value.activeProfile ?: return
+        refreshPromoFlyers()
         syncProfile(profile)
     }
 

@@ -392,6 +392,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                         featuredMovies = state.featuredMovies,
                                         featuredSeries = state.featuredSeries,
                                         favoriteUids = state.favoriteUids,
+                                        activePromos = state.activePromos,
                                         strings = strings,
                                         onNavigateTab = { tab ->
                                             collapseCatalogSidebars = false
@@ -465,6 +466,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         featuredMovies = state.featuredMovies,
                                                         featuredSeries = state.featuredSeries,
                                                         favoriteUids = state.favoriteUids,
+                                                        activePromos = state.activePromos,
                                                         strings = strings,
                                                         onNavigateTab = { viewModel.selectTab(it) },
                                                         onOpenMedia = { viewModel.openMedia(it) },

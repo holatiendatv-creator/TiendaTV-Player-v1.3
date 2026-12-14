@@ -15,6 +15,16 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.security.MessageDigest
 import java.util.Locale
 
+data class PromoFlyer(
+    val id: String = "",
+    val title: String = "",
+    val imageEn: String = "",
+    val imageEs: String = "",
+    val qrUrl: String = "",
+    val qrLabel: String = "",
+    val durationSec: Int = 9
+)
+
 data class MacActivationResponse(
     val status: String = "pending", // active | pending | paused | expired | error
     val mac: String = "",
@@ -92,5 +102,48 @@ object MacActivationClient {
                 )
             }
         }
+    }
+
+    suspend fun fetchActivePromos(): List<PromoFlyer> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = gson.toJson(
+                mapOf(
+                    "action" to "promos",
+                    "app_key" to AppConfig.MAC_API_SECRET
+                )
+            )
+            val req = Request.Builder()
+                .url(AppConfig.MAC_API_URL)
+                .header("User-Agent", AppConfig.USER_AGENT)
+                .post(payload.toRequestBody(jsonMediaType))
+                .build()
+            NetworkModule.apiClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful || raw.isBlank()) return@use emptyList()
+                val obj = JsonParser.parseString(raw).asJsonObject
+                val arr = obj.getAsJsonArray("promos") ?: return@use emptyList()
+                buildList {
+                    for (el in arr) {
+                        if (!el.isJsonObject) continue
+                        val p = el.asJsonObject
+                        val imgEn = p.get("imageEn")?.takeIf { !it.isJsonNull }?.asString.orEmpty().trim()
+                        val imgEs = p.get("imageEs")?.takeIf { !it.isJsonNull }?.asString.orEmpty().trim()
+                        if (imgEn.isBlank() && imgEs.isBlank()) continue
+                        val dur = (p.get("durationSec")?.takeIf { !it.isJsonNull }?.asInt ?: 9).coerceIn(5, 20)
+                        add(
+                            PromoFlyer(
+                                id = p.get("id")?.takeIf { !it.isJsonNull }?.asString.orEmpty(),
+                                title = p.get("title")?.takeIf { !it.isJsonNull }?.asString.orEmpty(),
+                                imageEn = imgEn,
+                                imageEs = imgEs,
+                                qrUrl = p.get("qrUrl")?.takeIf { !it.isJsonNull }?.asString.orEmpty().trim(),
+                                qrLabel = p.get("qrLabel")?.takeIf { !it.isJsonNull }?.asString.orEmpty().trim(),
+                                durationSec = dur
+                            )
+                        )
+                    }
+                }
+            }
+        }.getOrDefault(emptyList())
     }
 }

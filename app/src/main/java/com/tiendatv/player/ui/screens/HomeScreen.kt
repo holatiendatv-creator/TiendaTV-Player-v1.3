@@ -78,7 +78,9 @@ import com.tiendatv.player.data.local.MediaItemEntity
 import com.tiendatv.player.data.local.MediaType
 import com.tiendatv.player.data.local.WatchHistoryEntity
 import com.tiendatv.player.data.network.TmdbBackdropClient
+import com.tiendatv.player.data.network.PromoFlyer
 import com.tiendatv.player.data.network.TmdbShowcaseMeta
+import com.tiendatv.player.ui.components.generateQrBitmap
 import java.util.Locale
 import com.tiendatv.player.data.repository.CatalogCounts
 import com.tiendatv.player.ui.components.NavTab
@@ -97,6 +99,11 @@ private val TMDB_SIZE_REGEX = Regex("/t/p/(w\\d+|original)/", RegexOption.IGNORE
  * - Choreographed 3-beat reveal: Backdrop -> Mini Poster -> Title & Description
  * - Fixed, zero-trap left vertical menu with circular TIENDA TV emblem
  */
+private sealed interface HomeSlide {
+    data class MediaSlide(val item: MediaItemEntity) : HomeSlide
+    data class PromoSlide(val promo: PromoFlyer) : HomeSlide
+}
+
 @Composable
 fun HomeScreen(
     counts: CatalogCounts,
@@ -107,6 +114,7 @@ fun HomeScreen(
     featuredMovies: List<MediaItemEntity>,
     featuredSeries: List<MediaItemEntity>,
     favoriteUids: Set<String>,
+    activePromos: List<PromoFlyer> = emptyList(),
     strings: AppStrings,
     onNavigateTab: (NavTab) -> Unit,
     onOpenMedia: (MediaItemEntity) -> Unit,
@@ -181,16 +189,39 @@ fun HomeScreen(
         base.shuffled()
     }
 
-    var currentIdx by remember(showcaseItems) { mutableIntStateOf(0) }
-    var previousIdx by remember(showcaseItems) { mutableIntStateOf(0) }
+    // Weave active MAC Panel promo flyers into the Home Screen showcase (every 2–3 movie slides)
+    val homeSlides = remember(showcaseItems, activePromos) {
+        if (activePromos.isEmpty()) {
+            showcaseItems.map { HomeSlide.MediaSlide(it) }
+        } else if (showcaseItems.isEmpty()) {
+            activePromos.map { HomeSlide.PromoSlide(it) }
+        } else {
+            buildList {
+                var promoIdx = 0
+                showcaseItems.forEachIndexed { idx, media ->
+                    add(HomeSlide.MediaSlide(media))
+                    // Insert first promo right after slide #1, then every 3 slides
+                    if (idx == 0 || (idx > 0 && idx % 3 == 0)) {
+                        add(HomeSlide.PromoSlide(activePromos[promoIdx % activePromos.size]))
+                        promoIdx++
+                    }
+                }
+            }
+        }
+    }
+
+    var currentIdx by remember(homeSlides) { mutableIntStateOf(0) }
+    var previousIdx by remember(homeSlides) { mutableIntStateOf(0) }
     val transitionAnim = remember { Animatable(1f) }
 
     // Choreographed 3-beat reveal state: Backdrop -> Mini Poster -> Title & Description
     var posterVisible by remember { mutableStateOf(true) }
     var descVisible by remember { mutableStateOf(true) }
 
-    val currentItem = showcaseItems.getOrNull(currentIdx) ?: heroItem
-    val previousItem = showcaseItems.getOrNull(previousIdx)
+    val currentSlide = homeSlides.getOrNull(currentIdx) ?: heroItem?.let { HomeSlide.MediaSlide(it) }
+    val previousSlide = homeSlides.getOrNull(previousIdx)
+    val currentItem = (currentSlide as? HomeSlide.MediaSlide)?.item
+    val currentPromo = (currentSlide as? HomeSlide.PromoSlide)?.promo
     val transitionStyle = currentIdx % 4
 
     val tmdbLang = when (strings.playNow) {
@@ -219,17 +250,30 @@ fun HomeScreen(
         return tmdbMetaMap[item.uid] ?: TmdbBackdropClient.getCachedMeta(item.uid, tmdbLang)
     }
 
-    fun resolveBackdrop(item: MediaItemEntity?): Pair<String, Boolean> {
-        if (item == null) return "" to false
-        val tmdbUrl = resolveMeta(item)?.backdropUrl.orEmpty()
-        if (tmdbUrl.isNotBlank()) return tmdbUrl to true
-        if (hasDistinctPanelBackdrop(item)) {
-            return upgradeArtworkUrl(item.backdropUrl, forBackdrop = true) to true
+    fun resolveSlideBackdrop(slide: HomeSlide?): Pair<String, Boolean> {
+        return when (slide) {
+            null -> "" to false
+            is HomeSlide.PromoSlide -> {
+                val url = if (tmdbLang == "es-MX") {
+                    slide.promo.imageEs.ifBlank { slide.promo.imageEn }
+                } else {
+                    slide.promo.imageEn.ifBlank { slide.promo.imageEs }
+                }
+                url to true
+            }
+            is HomeSlide.MediaSlide -> {
+                val item = slide.item
+                val tmdbUrl = resolveMeta(item)?.backdropUrl.orEmpty()
+                if (tmdbUrl.isNotBlank()) return tmdbUrl to true
+                if (hasDistinctPanelBackdrop(item)) {
+                    return upgradeArtworkUrl(item.backdropUrl, forBackdrop = true) to true
+                }
+                upgradeArtworkUrl(item.backdropUrl.ifBlank { item.logoUrl }, forBackdrop = true) to false
+            }
         }
-        return upgradeArtworkUrl(item.backdropUrl.ifBlank { item.logoUrl }, forBackdrop = true) to false
     }
 
-    // Bounded decode: sharp 1280x720 (960x540 on Firestick) for real backdrops,
+    // Bounded decode: sharp 1280x720 (960x540 on Firestick) for real backdrops & promo flyers,
     // or zero-GPU-cost 160x90 soft ambient downsample for poster-only fallbacks
     fun buildBackdropRequest(url: String, isLandscape: Boolean): ImageRequest {
         val w = if (!isLandscape) 160 else if (isHighRamDevice) 1280 else 960
@@ -242,11 +286,12 @@ fun HomeScreen(
             .build()
     }
 
-    // Lazily resolve TMDB backdrop + synopsis/year/rating for current + upcoming slide only (zero playback impact)
-    LaunchedEffect(currentIdx, showcaseItems, tmdbLang) {
+    // Lazily resolve TMDB backdrop + synopsis/year/rating for current + upcoming media slide only
+    LaunchedEffect(currentIdx, homeSlides, tmdbLang) {
+        val upcomingSlide = homeSlides.takeIf { it.size > 1 }?.getOrNull((currentIdx + 1) % homeSlides.size)
         val candidates = listOfNotNull(
-            currentItem,
-            showcaseItems.takeIf { it.size > 1 }?.getOrNull((currentIdx + 1) % showcaseItems.size)
+            (currentSlide as? HomeSlide.MediaSlide)?.item,
+            (upcomingSlide as? HomeSlide.MediaSlide)?.item
         )
         for (item in candidates) {
             if (item.type == MediaType.LIVE) continue
@@ -276,42 +321,55 @@ fun HomeScreen(
         }
     }
 
-    // Auto-rotate showcase every 7 seconds with 2-second choreographed poster + description reveal
-    LaunchedEffect(showcaseItems) {
-        if (showcaseItems.isNotEmpty()) {
-            // Initial slide: show backdrop first, then poster & description at ~2s
-            posterVisible = false
-            descVisible = false
-            delay(2_000L)
-            posterVisible = true
-            delay(350L)
-            descVisible = true
+    // Auto-rotate showcase (7s for media slides, custom durationSec for promo flyers)
+    LaunchedEffect(homeSlides) {
+        if (homeSlides.isNotEmpty()) {
+            val firstIsPromo = homeSlides.firstOrNull() is HomeSlide.PromoSlide
+            if (firstIsPromo) {
+                posterVisible = false
+                descVisible = false
+            } else {
+                posterVisible = false
+                descVisible = false
+                delay(2_000L)
+                posterVisible = true
+                delay(350L)
+                descVisible = true
+            }
         }
-        if (showcaseItems.size > 1) {
+        if (homeSlides.size > 1) {
             while (true) {
-                delay(3_650L)
-                // Pre-warm upcoming backdrop 1s early so transitions never briefly flash dark
-                val upcoming = showcaseItems.getOrNull((currentIdx + 1) % showcaseItems.size)
-                val (upcomingUrl, upcomingIsLandscape) = resolveBackdrop(upcoming)
+                val activeSlide = homeSlides.getOrNull(currentIdx)
+                val dwellBeforePrewarmMs = if (activeSlide is HomeSlide.PromoSlide) {
+                    (activeSlide.promo.durationSec.coerceIn(5, 20) * 1_000L - 1_200L).coerceAtLeast(3_500L)
+                } else {
+                    3_650L
+                }
+                delay(dwellBeforePrewarmMs)
+                // Pre-warm upcoming backdrop/flyer 1s early so transitions never briefly flash dark
+                val upcoming = homeSlides.getOrNull((currentIdx + 1) % homeSlides.size)
+                val (upcomingUrl, upcomingIsLandscape) = resolveSlideBackdrop(upcoming)
                 if (upcomingUrl.isNotBlank()) {
                     context.imageLoader.enqueue(buildBackdropRequest(upcomingUrl, upcomingIsLandscape))
                 }
-                delay(1_000L) // Total 7s per slide (2s reveal + 4.65s dwell + ~0.35s fade-out)
+                delay(1_000L)
                 posterVisible = false
                 descVisible = false
                 delay(180L)
                 previousIdx = currentIdx
-                currentIdx = (currentIdx + 1) % showcaseItems.size
+                currentIdx = (currentIdx + 1) % homeSlides.size
                 transitionAnim.snapTo(0f)
                 transitionAnim.animateTo(
                     targetValue = 1f,
                     animationSpec = tween(durationMillis = 1150, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
                 )
-                // Wait to reach ~2s from transition start, then reveal poster followed by description card
-                delay(850L)
-                posterVisible = true
-                delay(350L)
-                descVisible = true
+                val landedSlide = homeSlides.getOrNull(currentIdx)
+                if (landedSlide is HomeSlide.MediaSlide) {
+                    delay(850L)
+                    posterVisible = true
+                    delay(350L)
+                    descVisible = true
+                }
             }
         }
     }
@@ -333,10 +391,10 @@ fun HomeScreen(
             .background(Color.Black)
             .clipToBounds()
     ) {
-        // LAYER 1: Full-Bleed Rotating Showcase Backdrop with 5 Cycling Transitions
-        if (currentItem != null) {
-            val (prevUrl, prevIsLandscape) = resolveBackdrop(previousItem)
-            val (currUrl, currIsLandscape) = resolveBackdrop(currentItem)
+        // LAYER 1: Full-Bleed Rotating Showcase Backdrop & Promo Flyers with Cycling Transitions
+        if (currentSlide != null) {
+            val (prevUrl, prevIsLandscape) = resolveSlideBackdrop(previousSlide)
+            val (currUrl, currIsLandscape) = resolveSlideBackdrop(currentSlide)
             val p = transitionAnim.value
 
             // Outgoing backdrop underneath during transition
@@ -417,9 +475,9 @@ fun HomeScreen(
                 val currReq = remember(currUrl, currIsLandscape) { buildBackdropRequest(currUrl, currIsLandscape) }
                 AsyncImage(
                     model = currReq,
-                    contentDescription = currentItem.name,
+                    contentDescription = currentItem?.name ?: currentPromo?.title.orEmpty(),
                     contentScale = ContentScale.Crop,
-                    alignment = Alignment.TopCenter,
+                    alignment = if (currentPromo != null) Alignment.Center else Alignment.TopCenter,
                     modifier = styledIncomingModifier
                 )
             }
@@ -533,13 +591,54 @@ fun HomeScreen(
                 )
             }
 
-            // Right Showcase Area: Open top 65%, Choreographed Lower-Third Bar + Mini Poster
+            // Right Showcase Area: Open top 65%, Choreographed Lower-Third Bar + Mini Poster (or Promo QR badge)
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
             ) {
-                if (currentItem != null) {
+                if (currentPromo != null && currentPromo.qrUrl.isNotBlank()) {
+                    val promoQrBitmap = remember(currentPromo.qrUrl) {
+                        generateQrBitmap(currentPromo.qrUrl, sizePx = 240)
+                    }
+                    if (promoQrBitmap != null) {
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(bottom = 14.dp, end = 6.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color(0xE60B1020))
+                                .border(1.2.dp, c.accent.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
+                                .padding(10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(104.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.White)
+                                    .padding(5.dp)
+                            ) {
+                                Image(
+                                    bitmap = promoQrBitmap,
+                                    contentDescription = currentPromo.title,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            if (currentPromo.qrLabel.isNotBlank()) {
+                                Text(
+                                    text = currentPromo.qrLabel,
+                                    color = Color.White,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                } else if (currentItem != null) {
                     Row(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
