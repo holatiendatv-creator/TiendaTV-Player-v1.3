@@ -190,13 +190,13 @@ fun HomeScreen(
     }
 
     // Weave active MAC Panel promo flyers into the Home Screen showcase (every 2–3 movie slides)
-    val homeSlides = remember(showcaseItems, activePromos) {
+    val homeSlides: List<HomeSlide> = remember(showcaseItems, activePromos) {
         if (activePromos.isEmpty()) {
             showcaseItems.map { HomeSlide.MediaSlide(it) }
         } else if (showcaseItems.isEmpty()) {
             activePromos.map { HomeSlide.PromoSlide(it) }
         } else {
-            buildList {
+            buildList<HomeSlide> {
                 var promoIdx = 0
                 showcaseItems.forEachIndexed { idx, media ->
                     add(HomeSlide.MediaSlide(media))
@@ -788,7 +788,7 @@ fun HomeScreen(
                         }
 
                         // Beat 2: Crisp Poster on bottom-right (larger & uncropped when using ambient blur fallback)
-                        val currHasLandscape = resolveBackdrop(currentItem).second
+                        val currHasLandscape = resolveSlideBackdrop(currentSlide).second
                         val posterUrl = upgradeArtworkUrl(currentItem.logoUrl.ifBlank { currentItem.backdropUrl }, forBackdrop = false)
                         AnimatedVisibility(
                             visible = posterVisible && posterUrl.isNotBlank(),

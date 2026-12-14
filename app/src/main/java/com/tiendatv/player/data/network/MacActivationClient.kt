@@ -119,10 +119,10 @@ object MacActivationClient {
                 .build()
             NetworkModule.apiClient.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful || raw.isBlank()) return@use emptyList()
+                if (!resp.isSuccessful || raw.isBlank()) return@use emptyList<PromoFlyer>()
                 val obj = JsonParser.parseString(raw).asJsonObject
-                val arr = obj.getAsJsonArray("promos") ?: return@use emptyList()
-                buildList {
+                val arr = obj.getAsJsonArray("promos") ?: return@use emptyList<PromoFlyer>()
+                buildList<PromoFlyer> {
                     for (el in arr) {
                         if (!el.isJsonObject) continue
                         val p = el.asJsonObject
