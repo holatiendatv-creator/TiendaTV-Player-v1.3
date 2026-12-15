@@ -185,6 +185,7 @@ class CatalogRepository(
                 )
             )
             mediaDao.deleteByProfile(active.id)
+            titleIndexCache.clear()
             categoryDao.deleteByProfile(active.id)
             favoriteDao.deleteByProfile(active.id)
             historyDao.clearProfileHistory(active.id)
@@ -197,6 +198,7 @@ class CatalogRepository(
     suspend fun deleteProfile(profileId: Long) = withContext(Dispatchers.IO) {
         db.withTransaction {
             mediaDao.deleteByProfile(profileId)
+            titleIndexCache.clear()
             categoryDao.deleteByProfile(profileId)
             favoriteDao.deleteByProfile(profileId)
             historyDao.clearProfileHistory(profileId)
@@ -219,6 +221,7 @@ class CatalogRepository(
                 if (!isBackgroundRefresh) {
                     categoryDao.deleteByProfile(profile.id)
                     mediaDao.deleteByProfile(profile.id)
+                    titleIndexCache.clear()
                 }
                 val summary = m3uParser.parseUrl(
                     profileId = profile.id,
@@ -275,6 +278,7 @@ class CatalogRepository(
             }
             if (!isBackgroundRefresh) {
                 mediaDao.deleteByProfile(profile.id)
+                    titleIndexCache.clear()
             }
         }
 
@@ -427,6 +431,58 @@ class CatalogRepository(
         return true
     }
 
+    private data class NormalizedTitleIndex(
+        val exactMap: HashMap<String, ArrayList<com.tiendatv.player.data.local.MediaTitleRef>>,
+        val wordMap: HashMap<String, ArrayList<Pair<String, com.tiendatv.player.data.local.MediaTitleRef>>>
+    )
+
+    private val titleIndexCache = ConcurrentHashMap<String, NormalizedTitleIndex>()
+
+    private fun extractAnchorWord(normTitle: String): String {
+        val parts = normTitle.split(' ')
+        var best = ""
+        for (w in parts) {
+            if (w.length < 3) continue
+            if (w == "the" || w == "and" || w == "for" || w == "las" || w == "los" || w == "una" || w == "del" || w == "con") continue
+            if (w.length > best.length) best = w
+        }
+        return best.ifEmpty { parts.firstOrNull().orEmpty() }
+    }
+
+    private suspend fun getOrBuildTitleIndex(
+        profileId: Long,
+        type: String,
+        includeAdult: Boolean
+    ): NormalizedTitleIndex {
+        val cacheKey = "$profileId|$type|$includeAdult"
+        titleIndexCache[cacheKey]?.let { return it }
+
+        val allRefs = mediaDao.getTitleRefs(profileId, type, includeAdult)
+        val exactMap = HashMap<String, ArrayList<com.tiendatv.player.data.local.MediaTitleRef>>(allRefs.size)
+        val wordMap = HashMap<String, ArrayList<Pair<String, com.tiendatv.player.data.local.MediaTitleRef>>>(allRefs.size / 2 + 16)
+
+        for (ref in allRefs) {
+            val normCand = TrendingClient.normalizeTitle(ref.name)
+            if (normCand.length < 3) continue
+            val exactBucket = exactMap.getOrPut(normCand) { ArrayList(2) }
+            if (exactBucket.size < 4) exactBucket.add(ref)
+
+            // Index by every significant word (>= 4 chars) so word-boundary partial lookups check ~15 items instead of 40,000!
+            val seenWords = HashSet<String>(4)
+            for (w in normCand.split(' ')) {
+                if (w.length >= 4 && w != "with" && w != "from" && w != "that" && w != "this" && w != "para" && seenWords.add(w)) {
+                    val wb = wordMap.getOrPut(w) { ArrayList(4) }
+                    if (wb.size < 250) wb.add(normCand to ref)
+                }
+            }
+        }
+
+        val built = NormalizedTitleIndex(exactMap, wordMap)
+        if (titleIndexCache.size >= 6) titleIndexCache.clear()
+        titleIndexCache[cacheKey] = built
+        return built
+    }
+
     suspend fun getTrendingCatalogMatches(
         profileId: Long,
         type: String,
@@ -437,67 +493,60 @@ class CatalogRepository(
     ): List<MediaItemEntity> = withContext(Dispatchers.IO) {
         if (trendingTitles.isEmpty()) return@withContext emptyList()
 
-        // Preserve target priority order (e.g. TMDB vote_count ranking) in an O(1) lookup map
-        val targetRank = LinkedHashMap<String, Int>(trendingTitles.size)
+        val index = getOrBuildTitleIndex(profileId, type, includeAdult)
+        if (index.exactMap.isEmpty()) return@withContext emptyList()
+
+        val seenTargets = HashSet<String>(trendingTitles.size)
+        val rankToUids = LinkedHashMap<Int, List<String>>()
+        val candidateUids = ArrayList<String>(minOf(limit * 3, 240))
+        var rankCounter = 0
+
         for (rawTitle in trendingTitles) {
-            val norm = TrendingClient.normalizeTitle(rawTitle)
-            if (norm.length >= 3 && !targetRank.containsKey(norm)) {
-                targetRank[norm] = targetRank.size
-            }
-        }
-        if (targetRank.isEmpty()) return@withContext emptyList()
+            if (rankToUids.size >= limit) break
+            val normTarget = TrendingClient.normalizeTitle(rawTitle)
+            if (normTarget.length < 3 || !seenTargets.add(normTarget)) continue
 
-        // Single lightweight SQL scan (uid, name, categoryId) instead of 150+ sequential LIKE full-table scans!
-        val allRefs = mediaDao.getTitleRefs(profileId, type, includeAdult)
-        if (allRefs.isEmpty()) return@withContext emptyList()
-
-        // Group matching UIDs by target rank (exact normalized title match first, then clean word-boundary contains for >= 6-char titles)
-        val longTargets = targetRank.entries.filter { it.key.length >= 6 }
-        val exactHits = HashMap<Int, ArrayList<String>>()
-        val partialHits = HashMap<Int, ArrayList<String>>()
-
-        for (ref in allRefs) {
-            if (ref.categoryId in hiddenCategoryIds) continue
-            val normCand = TrendingClient.normalizeTitle(ref.name)
-            if (normCand.length < 3) continue
-            val exactRank = targetRank[normCand]
-            if (exactRank != null) {
-                val bucket = exactHits.getOrPut(exactRank) { ArrayList(3) }
-                if (bucket.size < 4) bucket.add(ref.uid)
+            // 1. O(1) exact normalized title match
+            val exactRefs = index.exactMap[normTarget]?.filter { it.categoryId !in hiddenCategoryIds }
+            if (!exactRefs.isNullOrEmpty()) {
+                val uids = exactRefs.map { it.uid }
+                rankToUids[rankCounter++] = uids
+                candidateUids.addAll(uids)
                 continue
             }
-            // Also catch titles with extra words/subtitles (e.g. "man on fire extended cut" or "the equalizer 2014")
-            for ((normTarget, rank) in longTargets) {
-                if (exactHits.containsKey(rank)) continue
-                val idx = normCand.indexOf(normTarget)
-                if (idx >= 0) {
-                    val leftOk = idx == 0 || normCand[idx - 1] == ' '
-                    val endIdx = idx + normTarget.length
-                    val rightOk = endIdx == normCand.length || normCand[endIdx] == ' '
-                    if (leftOk && rightOk) {
-                        val bucket = partialHits.getOrPut(rank) { ArrayList(2) }
-                        if (bucket.size < 3) bucket.add(ref.uid)
-                        break
+
+            // 2. Fast word-indexed partial match (checks ~15 candidates instead of scanning 40,000 titles!)
+            if (normTarget.length >= 6) {
+                val anchor = extractAnchorWord(normTarget)
+                if (anchor.length >= 4) {
+                    val bucket = index.wordMap[anchor]
+                    if (!bucket.isNullOrEmpty()) {
+                        val partialUids = ArrayList<String>(3)
+                        for ((normCand, ref) in bucket) {
+                            if (ref.categoryId in hiddenCategoryIds) continue
+                            val idx = normCand.indexOf(normTarget)
+                            if (idx >= 0) {
+                                val leftOk = idx == 0 || normCand[idx - 1] == ' '
+                                val endIdx = idx + normTarget.length
+                                val rightOk = endIdx == normCand.length || normCand[endIdx] == ' '
+                                if (leftOk && rightOk) {
+                                    partialUids.add(ref.uid)
+                                    if (partialUids.size >= 3) break
+                                }
+                            }
+                        }
+                        if (partialUids.isNotEmpty()) {
+                            rankToUids[rankCounter++] = partialUids
+                            candidateUids.addAll(partialUids)
+                        }
                     }
                 }
             }
         }
 
-        // Collect candidate UIDs in ranked order (up to limit * 2 so we can pick the highest-quality copy per movie)
-        val orderedTargetRanks = (exactHits.keys + partialHits.keys).distinct().sorted()
-        if (orderedTargetRanks.isEmpty()) return@withContext emptyList()
-
-        val candidateUids = ArrayList<String>(minOf(limit * 3, 240))
-        val rankToUids = LinkedHashMap<Int, List<String>>()
-        for (rank in orderedTargetRanks) {
-            if (rankToUids.size >= limit) break
-            val uids = exactHits[rank] ?: partialHits[rank] ?: continue
-            rankToUids[rank] = uids
-            candidateUids.addAll(uids)
-        }
         if (candidateUids.isEmpty()) return@withContext emptyList()
 
-        // Fetch full MediaItemEntity rows in a single IN(...) query (chunked safely for SQLite bind limits)
+        // Fetch full MediaItemEntity rows in a single IN(...) query
         val byUid = HashMap<String, MediaItemEntity>(candidateUids.size)
         for (chunk in candidateUids.chunked(200)) {
             for (item in mediaDao.getByUids(chunk)) {

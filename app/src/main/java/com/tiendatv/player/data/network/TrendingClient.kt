@@ -40,8 +40,19 @@ object TrendingClient {
     private val TRAILING_YEAR_REGEX = Regex("\\s+(19|20)\\d{2}$")
 
     fun normalizeTitle(raw: String): String {
-        var s = Normalizer.normalize(raw.trim(), Normalizer.Form.NFD)
-        s = DIACRITICS_REGEX.replace(s, "").lowercase()
+        val trimmed = raw.trim()
+        var hasNonAscii = false
+        for (idx in 0 until trimmed.length) {
+            if (trimmed[idx].code > 127) {
+                hasNonAscii = true
+                break
+            }
+        }
+        var s = if (hasNonAscii) {
+            DIACRITICS_REGEX.replace(Normalizer.normalize(trimmed, Normalizer.Form.NFD), "").lowercase()
+        } else {
+            trimmed.lowercase()
+        }
         s = BRACKET_TAG_REGEX.replace(s, " ")
         s = PAREN_TAG_REGEX.replace(s, " ")
         s = LEADING_IPTV_PREFIX_REGEX.replace(s, "")

@@ -9,6 +9,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 data class ActorTitleMatches(
     val movieTitles: List<String> = emptyList(),
@@ -28,6 +29,13 @@ object ActorSearchClient {
     private val SEASON_SUFFIX_REGEX = Regex("[,:\\-]?\\s*(season|temporada|series|part)\\s*\\d+.*$", RegexOption.IGNORE_CASE)
 
     private val cache = ConcurrentHashMap<String, ActorTitleMatches>()
+    private val fastClient by lazy {
+        NetworkModule.apiClient.newBuilder()
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .callTimeout(7, TimeUnit.SECONDS)
+            .build()
+    }
 
     private fun fetchItunesByActor(query: String, media: String, entity: String, country: String, limit: Int): List<String> = runCatching {
         val encoded = Uri.encode(query)
@@ -37,7 +45,7 @@ object ActorSearchClient {
             .header("User-Agent", AppConfig.USER_AGENT)
             .get()
             .build()
-        NetworkModule.apiClient.newCall(req).execute().use { resp ->
+        fastClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return@runCatching emptyList()
             val body = resp.body?.string().orEmpty()
             if (body.isBlank()) return@runCatching emptyList()
@@ -66,7 +74,7 @@ object ActorSearchClient {
             .header("User-Agent", AppConfig.USER_AGENT)
             .get()
             .build()
-        val personId: Int = NetworkModule.apiClient.newCall(peopleReq).execute().use { resp ->
+        val personId: Int = fastClient.newCall(peopleReq).execute().use { resp ->
             if (!resp.isSuccessful) return@runCatching emptyList()
             val body = resp.body?.string().orEmpty()
             if (body.isBlank()) return@runCatching emptyList()
@@ -87,7 +95,7 @@ object ActorSearchClient {
             .header("User-Agent", AppConfig.USER_AGENT)
             .get()
             .build()
-        NetworkModule.apiClient.newCall(creditsReq).execute().use { resp ->
+        fastClient.newCall(creditsReq).execute().use { resp ->
             if (!resp.isSuccessful) return@runCatching emptyList()
             val body = resp.body?.string().orEmpty()
             if (body.isBlank()) return@runCatching emptyList()
@@ -107,11 +115,11 @@ object ActorSearchClient {
         }
     }.getOrDefault(emptyList())
 
-    private fun fetchTmdbCreditsByActor(query: String): Pair<List<String>, List<String>> {
+    private suspend fun fetchTmdbCreditsByActor(query: String): Pair<List<String>, List<String>> = kotlinx.coroutines.coroutineScope {
         val emptyResult: Pair<List<String>, List<String>> = emptyList<String>() to emptyList<String>()
-        return try {
+        try {
             val apiKey = BuildConfig.TMDB_API_KEY
-            if (apiKey.isBlank()) return emptyResult
+            if (apiKey.isBlank()) return@coroutineScope emptyResult
             fun lookupPersonId(searchTerm: String): Int? {
                 val encoded = Uri.encode(searchTerm)
                 val searchReq = Request.Builder()
@@ -119,7 +127,7 @@ object ActorSearchClient {
                     .header("User-Agent", AppConfig.USER_AGENT)
                     .get()
                     .build()
-                return NetworkModule.apiClient.newCall(searchReq).execute().use { resp ->
+                return fastClient.newCall(searchReq).execute().use { resp ->
                     if (!resp.isSuccessful) return@use null
                     val body = resp.body?.string().orEmpty()
                     if (body.isBlank()) return@use null
@@ -145,18 +153,18 @@ object ActorSearchClient {
                     personId = lookupPersonId(deduped)
                 }
             }
-            if (personId == null) return emptyResult
+            if (personId == null) return@coroutineScope emptyResult
 
-            val movies = ArrayList<String>()
-            val series = ArrayList<String>()
-            for (lang in listOf("en-US", "es-MX")) {
+            fun fetchLangCredits(lang: String): Pair<List<String>, List<String>> {
+                val mOut = ArrayList<String>()
+                val sOut = ArrayList<String>()
                 val creditsReq = Request.Builder()
                     .url("https://api.themoviedb.org/3/person/$personId/combined_credits?api_key=$apiKey&language=$lang")
                     .header("User-Agent", AppConfig.USER_AGENT)
                     .get()
                     .build()
                 try {
-                    NetworkModule.apiClient.newCall(creditsReq).execute().use { resp ->
+                    fastClient.newCall(creditsReq).execute().use { resp ->
                         if (!resp.isSuccessful) return@use
                         val body = resp.body?.string().orEmpty()
                         if (body.isBlank()) return@use
@@ -172,7 +180,6 @@ object ActorSearchClient {
                             else if (mediaType == "tv") tvObjs.add(obj)
                         }
 
-                        // Rank by vote_count + popularity so iconic feature films (e.g. Man on Fire, Training Day) always come first
                         fun rankScore(obj: com.google.gson.JsonObject): Double {
                             val votes = obj.get("vote_count")?.takeIf { !it.isJsonNull }?.asDouble ?: 0.0
                             val pop = obj.get("popularity")?.takeIf { !it.isJsonNull }?.asDouble ?: 0.0
@@ -182,20 +189,25 @@ object ActorSearchClient {
                         for (obj in movieObjs.sortedByDescending { rankScore(it) }.take(120)) {
                             val t1 = obj.get("title")?.takeIf { !it.isJsonNull }?.asString?.trim()
                             val t2 = obj.get("original_title")?.takeIf { !it.isJsonNull }?.asString?.trim()
-                            if (!t1.isNullOrBlank() && t1.length >= 2) movies.add(t1)
-                            if (!t2.isNullOrBlank() && t2.length >= 2) movies.add(t2)
+                            if (!t1.isNullOrBlank() && t1.length >= 2) mOut.add(t1)
+                            if (!t2.isNullOrBlank() && t2.length >= 2) mOut.add(t2)
                         }
                         for (obj in tvObjs.sortedByDescending { rankScore(it) }.take(60)) {
                             val s1 = obj.get("name")?.takeIf { !it.isJsonNull }?.asString?.trim()
                             val s2 = obj.get("original_name")?.takeIf { !it.isJsonNull }?.asString?.trim()
-                            if (!s1.isNullOrBlank() && s1.length >= 2) series.add(s1)
-                            if (!s2.isNullOrBlank() && s2.length >= 2) series.add(s2)
+                            if (!s1.isNullOrBlank() && s1.length >= 2) sOut.add(s1)
+                            if (!s2.isNullOrBlank() && s2.length >= 2) sOut.add(s2)
                         }
                     }
                 } catch (_: Throwable) {
                 }
+                return Pair<List<String>, List<String>>(mOut, sOut)
             }
-            Pair<List<String>, List<String>>(movies, series)
+            val enJob = async { fetchLangCredits("en-US") }
+            val esJob = async { fetchLangCredits("es-MX") }
+            val (enMovies, enSeries) = enJob.await()
+            val (esMovies, esSeries) = esJob.await()
+            Pair<List<String>, List<String>>(enMovies + esMovies, enSeries + esSeries)
         } catch (_: Throwable) {
             emptyResult
         }
@@ -225,15 +237,20 @@ object ActorSearchClient {
             if ((now - hit.fetchedAtMs) < CACHE_TTL_MS) return@withContext hit
         }
 
-        val tmdbJob = async { fetchTmdbCreditsByActor(clean) }
-        val usMoviesJob = async { fetchItunesByActor(clean, "movie", "movie", "us", 30) }
-        val mxMoviesJob = async { fetchItunesByActor(clean, "movie", "movie", "mx", 25) }
-        val usTvJob = async { fetchItunesByActor(clean, "tvShow", "tvSeason", "us", 20) }
-        val tvMazeJob = async { fetchTvMazeShowsByActor(clean) }
-
-        val (tmdbMovies, tmdbSeries) = tmdbJob.await()
-        val movieTitles = dedupeTitles(listOf(tmdbMovies, usMoviesJob.await(), mxMoviesJob.await()), maxItems = 150)
-        val seriesTitles = dedupeTitles(listOf(tmdbSeries, tvMazeJob.await(), usTvJob.await()), maxItems = 80)
+        val (tmdbMovies, tmdbSeries) = fetchTmdbCreditsByActor(clean)
+        val movieTitles: List<String>
+        val seriesTitles: List<String>
+        if (tmdbMovies.isNotEmpty() || tmdbSeries.isNotEmpty()) {
+            movieTitles = dedupeTitles(listOf(tmdbMovies), maxItems = 150)
+            seriesTitles = dedupeTitles(listOf(tmdbSeries), maxItems = 80)
+        } else {
+            val usMoviesJob = async { fetchItunesByActor(clean, "movie", "movie", "us", 30) }
+            val mxMoviesJob = async { fetchItunesByActor(clean, "movie", "movie", "mx", 25) }
+            val usTvJob = async { fetchItunesByActor(clean, "tvShow", "tvSeason", "us", 20) }
+            val tvMazeJob = async { fetchTvMazeShowsByActor(clean) }
+            movieTitles = dedupeTitles(listOf(usMoviesJob.await(), mxMoviesJob.await()), maxItems = 80)
+            seriesTitles = dedupeTitles(listOf(tvMazeJob.await(), usTvJob.await()), maxItems = 50)
+        }
 
         val result = ActorTitleMatches(
             movieTitles = movieTitles,
