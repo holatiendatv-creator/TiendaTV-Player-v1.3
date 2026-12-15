@@ -112,28 +112,38 @@ object ActorSearchClient {
         return try {
             val apiKey = BuildConfig.TMDB_API_KEY
             if (apiKey.isBlank()) return emptyResult
-            val encoded = Uri.encode(query)
-            val searchReq = Request.Builder()
-                .url("https://api.themoviedb.org/3/search/person?api_key=$apiKey&query=$encoded&include_adult=false")
-                .header("User-Agent", AppConfig.USER_AGENT)
-                .get()
-                .build()
-            val personId: Int? = NetworkModule.apiClient.newCall(searchReq).execute().use { resp ->
-                if (!resp.isSuccessful) return@use null
-                val body = resp.body?.string().orEmpty()
-                if (body.isBlank()) return@use null
-                val results = JsonParser.parseString(body).asJsonObject.getAsJsonArray("results")
-                    ?: return@use null
-                if (results.size() == 0) return@use null
-                val normQuery = TrendingClient.normalizeTitle(query)
-                val best = results.firstOrNull { el ->
-                    val nameEl = el.asJsonObject.get("name")
-                    val name = if (nameEl != null && !nameEl.isJsonNull) nameEl.asString else ""
-                    val normName = TrendingClient.normalizeTitle(name)
-                    normName.isNotEmpty() && (normName.contains(normQuery) || normQuery.contains(normName))
-                } ?: results[0]
-                val idEl = best.asJsonObject.get("id")
-                if (idEl != null && !idEl.isJsonNull) idEl.asInt else null
+            fun lookupPersonId(searchTerm: String): Int? {
+                val encoded = Uri.encode(searchTerm)
+                val searchReq = Request.Builder()
+                    .url("https://api.themoviedb.org/3/search/person?api_key=$apiKey&query=$encoded&include_adult=false")
+                    .header("User-Agent", AppConfig.USER_AGENT)
+                    .get()
+                    .build()
+                return NetworkModule.apiClient.newCall(searchReq).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    val body = resp.body?.string().orEmpty()
+                    if (body.isBlank()) return@use null
+                    val results = JsonParser.parseString(body).asJsonObject.getAsJsonArray("results")
+                        ?: return@use null
+                    if (results.size() == 0) return@use null
+                    val normQuery = TrendingClient.normalizeTitle(searchTerm)
+                    val best = results.firstOrNull { el ->
+                        val nameEl = el.asJsonObject.get("name")
+                        val name = if (nameEl != null && !nameEl.isJsonNull) nameEl.asString else ""
+                        val normName = TrendingClient.normalizeTitle(name)
+                        normName.isNotEmpty() && (normName.contains(normQuery) || normQuery.contains(normName))
+                    } ?: results[0]
+                    val idEl = best.asJsonObject.get("id")
+                    if (idEl != null && !idEl.isJsonNull) idEl.asInt else null
+                }
+            }
+            var personId: Int? = lookupPersonId(query)
+            if (personId == null) {
+                // Handle minor double-letter typos (e.g. "denzell washington" -> "denzel washington")
+                val deduped = query.replace(Regex("([a-zA-Z])\\1+"), "$1")
+                if (!deduped.equals(query, ignoreCase = true) && deduped.length >= 3) {
+                    personId = lookupPersonId(deduped)
+                }
             }
             if (personId == null) return emptyResult
 

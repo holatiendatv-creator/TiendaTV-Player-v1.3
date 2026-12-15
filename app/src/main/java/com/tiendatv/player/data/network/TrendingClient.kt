@@ -33,20 +33,24 @@ object TrendingClient {
 
     private val DIACRITICS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
 
+    private val BRACKET_TAG_REGEX = Regex("\\[[^\\]]*]")
+    private val PAREN_TAG_REGEX = Regex("\\([^)]*\\)")
+    private val LEADING_IPTV_PREFIX_REGEX = Regex("^([a-z0-9]{1,5}\\s*[:|\\-]\\s*)+")
+    private val TRAILING_NOISE_REGEX = Regex("\\b(4k|uhd|fhd|hd|sd|1080p|720p|2160p|lat|latino|esp|eng|sub|subtitulada|dual|multi|hevc|h265|h264|cam|ts)\\b")
+    private val TRAILING_YEAR_REGEX = Regex("\\s+(19|20)\\d{2}$")
+
     fun normalizeTitle(raw: String): String {
         var s = Normalizer.normalize(raw.trim(), Normalizer.Form.NFD)
         s = DIACRITICS_REGEX.replace(s, "").lowercase()
-        // Strip common IPTV prefixes like "ES - ", "EN | ", "US: ", "4K - "
-        val sepIdx = s.indexOf(" - ")
-        if (sepIdx in 1..6) s = s.substring(sepIdx + 3)
-        val pipeIdx = s.indexOf("|")
-        if (pipeIdx in 1..8) s = s.substring(pipeIdx + 1)
+        s = BRACKET_TAG_REGEX.replace(s, " ")
+        s = PAREN_TAG_REGEX.replace(s, " ")
+        s = LEADING_IPTV_PREFIX_REGEX.replace(s, "")
         s = SEASON_SUFFIX_REGEX.replace(s, "")
         s = PAREN_YEAR_REGEX.replace(s, "")
-        s = s.replace(Regex("\\[[^\\]]*]"), " ")
-        s = s.replace(Regex("\\([^)]*\\)"), " ")
         s = NON_ALNUM_REGEX.replace(s, " ")
+        s = TRAILING_NOISE_REGEX.replace(s, " ")
         s = MULTI_SPACE_REGEX.replace(s, " ").trim()
+        s = TRAILING_YEAR_REGEX.replace(s, "").trim()
         return s
     }
 

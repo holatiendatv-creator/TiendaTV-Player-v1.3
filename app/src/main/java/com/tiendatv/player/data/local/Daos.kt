@@ -65,6 +65,12 @@ interface CategoryDao {
     suspend fun deleteByProfile(profileId: Long)
 }
 
+data class MediaTitleRef(
+    val uid: String,
+    val name: String,
+    val categoryId: String
+)
+
 @Dao
 interface MediaItemDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -180,6 +186,12 @@ interface MediaItemDao {
 
     @Query("SELECT * FROM media_items WHERE uid = :uid LIMIT 1")
     suspend fun getByUid(uid: String): MediaItemEntity?
+
+    @Query("SELECT uid, name, categoryId FROM media_items WHERE profileId = :profileId AND type = :type AND (:includeAdult = 1 OR isAdult = 0)")
+    suspend fun getTitleRefs(profileId: Long, type: String, includeAdult: Boolean): List<MediaTitleRef>
+
+    @Query("SELECT * FROM media_items WHERE uid IN (:uids)")
+    suspend fun getByUids(uids: List<String>): List<MediaItemEntity>
 
     @Query(
         """
