@@ -419,6 +419,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         heroItem = blendedMovies.firstOrNull() ?: blendedSeries.firstOrNull() ?: it.heroItem
                     )
                 }
+                // Pre-warm normalized title index in background so Actor Search responds in ~1s
+                repo.prewarmTitleIndex(profile.id, incAdult)
             }
             val favorites = repo.getFavorites(userPid, incAdult)
             val hero = featuredMovies.firstOrNull() ?: featuredSeries.firstOrNull()
@@ -903,40 +905,53 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val profile = _state.value.activeProfile ?: return
         searchDebounceJob?.cancel()
         searchDebounceJob = viewModelScope.launch {
-            delay(220L)
+            delay(180L)
             val includeAdult = includeAdultContent()
-            val rawResults = repo.searchGlobal(profile.id, typeFilter, query, includeAdult)
-            val titleResults = rawResults.filterNot { item ->
-                item.categoryId in hiddenCategoryIdsFor(profile.id, item.type)
+            val trimmed = query.trim()
+            val runActor = trimmed.length >= 3 && typeFilter != MediaType.LIVE
+
+            // Fire local SQL search AND TMDB actor filmography lookup IN PARALLEL so actor results don't wait on SQLite!
+            val localJob = async {
+                val rawResults = repo.searchGlobal(profile.id, typeFilter, query, includeAdult)
+                rawResults.filterNot { item ->
+                    item.categoryId in hiddenCategoryIdsFor(profile.id, item.type)
+                }
             }
+            val actorJob = if (runActor) async { ActorSearchClient.findTitlesByActor(trimmed) } else null
+
+            val titleResults = localJob.await()
             _state.update { it.copy(globalSearchResults = titleResults) }
 
-            // Enrich with actor/actress filmography matches (Movies & Series) without blocking title results
-            val trimmed = query.trim()
-            if (trimmed.length >= 3 && typeFilter != MediaType.LIVE) {
-                delay(220L)
-                val actorTitles = ActorSearchClient.findTitlesByActor(trimmed)
+            if (actorJob != null) {
+                val actorTitles = actorJob.await()
+                val movieJob = if ((typeFilter.isBlank() || typeFilter == MediaType.MOVIE) && actorTitles.movieTitles.isNotEmpty()) {
+                    async {
+                        repo.getTrendingCatalogMatches(
+                            profileId = profile.id,
+                            type = MediaType.MOVIE,
+                            trendingTitles = actorTitles.movieTitles,
+                            includeAdult = includeAdult,
+                            hiddenCategoryIds = hiddenCategoryIdsFor(profile.id, MediaType.MOVIE),
+                            limit = 80
+                        )
+                    }
+                } else null
+                val seriesJob = if ((typeFilter.isBlank() || typeFilter == MediaType.SERIES) && actorTitles.seriesTitles.isNotEmpty()) {
+                    async {
+                        repo.getTrendingCatalogMatches(
+                            profileId = profile.id,
+                            type = MediaType.SERIES,
+                            trendingTitles = actorTitles.seriesTitles,
+                            includeAdult = includeAdult,
+                            hiddenCategoryIds = hiddenCategoryIdsFor(profile.id, MediaType.SERIES),
+                            limit = 50
+                        )
+                    }
+                } else null
+
                 val extra = ArrayList<MediaItemEntity>()
-                if ((typeFilter.isBlank() || typeFilter == MediaType.MOVIE) && actorTitles.movieTitles.isNotEmpty()) {
-                    extra += repo.getTrendingCatalogMatches(
-                        profileId = profile.id,
-                        type = MediaType.MOVIE,
-                        trendingTitles = actorTitles.movieTitles,
-                        includeAdult = includeAdult,
-                        hiddenCategoryIds = hiddenCategoryIdsFor(profile.id, MediaType.MOVIE),
-                        limit = 80
-                    )
-                }
-                if ((typeFilter.isBlank() || typeFilter == MediaType.SERIES) && actorTitles.seriesTitles.isNotEmpty()) {
-                    extra += repo.getTrendingCatalogMatches(
-                        profileId = profile.id,
-                        type = MediaType.SERIES,
-                        trendingTitles = actorTitles.seriesTitles,
-                        includeAdult = includeAdult,
-                        hiddenCategoryIds = hiddenCategoryIdsFor(profile.id, MediaType.SERIES),
-                        limit = 50
-                    )
-                }
+                movieJob?.await()?.let { extra.addAll(it) }
+                seriesJob?.await()?.let { extra.addAll(it) }
                 if (extra.isNotEmpty()) {
                     val seen = titleResults.mapTo(HashSet()) { it.uid }
                     val merged = titleResults + extra.filter { seen.add(it.uid) }

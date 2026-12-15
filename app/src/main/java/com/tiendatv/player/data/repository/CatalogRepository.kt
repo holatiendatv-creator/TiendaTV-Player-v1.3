@@ -449,6 +449,11 @@ class CatalogRepository(
         return best.ifEmpty { parts.firstOrNull().orEmpty() }
     }
 
+    suspend fun prewarmTitleIndex(profileId: Long, includeAdult: Boolean) = withContext(Dispatchers.IO) {
+        runCatching { getOrBuildTitleIndex(profileId, MediaType.MOVIE, includeAdult) }
+        runCatching { getOrBuildTitleIndex(profileId, MediaType.SERIES, includeAdult) }
+    }
+
     private suspend fun getOrBuildTitleIndex(
         profileId: Long,
         type: String,
