@@ -31,7 +31,7 @@ object TrendingClient {
     @Volatile
     private var cached: TrendingTitles? = null
 
-    private val DIACRITICS_REGEX = Regex("\p{InCombiningDiacriticalMarks}+")
+    private val DIACRITICS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
 
     fun normalizeTitle(raw: String): String {
         var s = Normalizer.normalize(raw.trim(), Normalizer.Form.NFD)
