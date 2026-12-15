@@ -447,13 +447,13 @@ class CatalogRepository(
             // Search local Room catalog with the core clean title
             val queryTerm = rawTitle.replace(Regex("""\([^)]*\)"""), "").trim().take(28)
             if (queryTerm.length < 3) continue
-            val candidates = mediaDao.searchGlobal(profileId, type, queryTerm, includeAdult, 12)
+            val candidates = mediaDao.searchByTitleOnly(profileId, type, queryTerm, includeAdult, 30)
                 .filter { it.categoryId !in hiddenCategoryIds }
             val best = candidates
                 .filter { cand ->
                     val normCand = TrendingClient.normalizeTitle(cand.name)
                     normCand == normTarget ||
-                        (normTarget.length >= 5 && normCand.contains(normTarget))
+                        (normTarget.length >= 4 && normCand.contains(normTarget))
                 }
                 .maxByOrNull { cand ->
                     var score = 0

@@ -151,25 +151,35 @@ object ActorSearchClient {
                         val body = resp.body?.string().orEmpty()
                         if (body.isBlank()) return@use
                         val castArr = JsonParser.parseString(body).asJsonObject.getAsJsonArray("cast") ?: return@use
-                        val sorted = castArr.map { it.asJsonObject }
-                            .sortedByDescending { obj ->
-                                val popEl = obj.get("popularity")
-                                if (popEl != null && !popEl.isJsonNull) popEl.asDouble else 0.0
-                            }
-                        for (obj in sorted.take(40)) {
+
+                        val movieObjs = ArrayList<com.google.gson.JsonObject>()
+                        val tvObjs = ArrayList<com.google.gson.JsonObject>()
+                        for (el in castArr) {
+                            val obj = el.asJsonObject
                             val mtEl = obj.get("media_type")
                             val mediaType = if (mtEl != null && !mtEl.isJsonNull) mtEl.asString else ""
-                            if (mediaType == "movie") {
-                                val t1 = obj.get("title")?.takeIf { !it.isJsonNull }?.asString?.trim()
-                                val t2 = obj.get("original_title")?.takeIf { !it.isJsonNull }?.asString?.trim()
-                                if (!t1.isNullOrBlank() && t1.length >= 2) movies.add(t1)
-                                if (!t2.isNullOrBlank() && t2.length >= 2) movies.add(t2)
-                            } else if (mediaType == "tv") {
-                                val s1 = obj.get("name")?.takeIf { !it.isJsonNull }?.asString?.trim()
-                                val s2 = obj.get("original_name")?.takeIf { !it.isJsonNull }?.asString?.trim()
-                                if (!s1.isNullOrBlank() && s1.length >= 2) series.add(s1)
-                                if (!s2.isNullOrBlank() && s2.length >= 2) series.add(s2)
-                            }
+                            if (mediaType == "movie") movieObjs.add(obj)
+                            else if (mediaType == "tv") tvObjs.add(obj)
+                        }
+
+                        // Rank by vote_count + popularity so iconic feature films (e.g. Man on Fire, Training Day) always come first
+                        fun rankScore(obj: com.google.gson.JsonObject): Double {
+                            val votes = obj.get("vote_count")?.takeIf { !it.isJsonNull }?.asDouble ?: 0.0
+                            val pop = obj.get("popularity")?.takeIf { !it.isJsonNull }?.asDouble ?: 0.0
+                            return votes + (pop * 2.0)
+                        }
+
+                        for (obj in movieObjs.sortedByDescending { rankScore(it) }.take(120)) {
+                            val t1 = obj.get("title")?.takeIf { !it.isJsonNull }?.asString?.trim()
+                            val t2 = obj.get("original_title")?.takeIf { !it.isJsonNull }?.asString?.trim()
+                            if (!t1.isNullOrBlank() && t1.length >= 2) movies.add(t1)
+                            if (!t2.isNullOrBlank() && t2.length >= 2) movies.add(t2)
+                        }
+                        for (obj in tvObjs.sortedByDescending { rankScore(it) }.take(60)) {
+                            val s1 = obj.get("name")?.takeIf { !it.isJsonNull }?.asString?.trim()
+                            val s2 = obj.get("original_name")?.takeIf { !it.isJsonNull }?.asString?.trim()
+                            if (!s1.isNullOrBlank() && s1.length >= 2) series.add(s1)
+                            if (!s2.isNullOrBlank() && s2.length >= 2) series.add(s2)
                         }
                     }
                 } catch (_: Throwable) {
@@ -212,8 +222,8 @@ object ActorSearchClient {
         val tvMazeJob = async { fetchTvMazeShowsByActor(clean) }
 
         val (tmdbMovies, tmdbSeries) = tmdbJob.await()
-        val movieTitles = dedupeTitles(listOf(tmdbMovies, usMoviesJob.await(), mxMoviesJob.await()), maxItems = 45)
-        val seriesTitles = dedupeTitles(listOf(tmdbSeries, tvMazeJob.await(), usTvJob.await()), maxItems = 35)
+        val movieTitles = dedupeTitles(listOf(tmdbMovies, usMoviesJob.await(), mxMoviesJob.await()), maxItems = 150)
+        val seriesTitles = dedupeTitles(listOf(tmdbSeries, tvMazeJob.await(), usTvJob.await()), maxItems = 80)
 
         val result = ActorTitleMatches(
             movieTitles = movieTitles,

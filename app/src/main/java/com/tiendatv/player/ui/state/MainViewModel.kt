@@ -867,7 +867,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         trendingTitles = targetTitles,
                         includeAdult = incAdult,
                         hiddenCategoryIds = hiddenIds,
-                        limit = 24
+                        limit = 80
                     )
                     if (extra.isNotEmpty() && getSliceState(type).searchQuery.trim() == trimmedQuery) {
                         val seen = combined.mapTo(HashSet()) { it.uid }
@@ -910,7 +910,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         trendingTitles = actorTitles.movieTitles,
                         includeAdult = includeAdult,
                         hiddenCategoryIds = hiddenCategoryIdsFor(profile.id, MediaType.MOVIE),
-                        limit = 24
+                        limit = 80
                     )
                 }
                 if ((typeFilter.isBlank() || typeFilter == MediaType.SERIES) && actorTitles.seriesTitles.isNotEmpty()) {
@@ -920,7 +920,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         trendingTitles = actorTitles.seriesTitles,
                         includeAdult = includeAdult,
                         hiddenCategoryIds = hiddenCategoryIdsFor(profile.id, MediaType.SERIES),
-                        limit = 20
+                        limit = 50
                     )
                 }
                 if (extra.isNotEmpty()) {

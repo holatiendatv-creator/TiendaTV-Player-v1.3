@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import okhttp3.Request
+import java.text.Normalizer
 
 data class TrendingTitles(
     val movieTitles: List<String> = emptyList(),
@@ -30,8 +31,11 @@ object TrendingClient {
     @Volatile
     private var cached: TrendingTitles? = null
 
+    private val DIACRITICS_REGEX = Regex("\p{InCombiningDiacriticalMarks}+")
+
     fun normalizeTitle(raw: String): String {
-        var s = raw.trim().lowercase()
+        var s = Normalizer.normalize(raw.trim(), Normalizer.Form.NFD)
+        s = DIACRITICS_REGEX.replace(s, "").lowercase()
         // Strip common IPTV prefixes like "ES - ", "EN | ", "US: ", "4K - "
         val sepIdx = s.indexOf(" - ")
         if (sepIdx in 1..6) s = s.substring(sepIdx + 3)

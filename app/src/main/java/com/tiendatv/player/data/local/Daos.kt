@@ -151,6 +151,25 @@ interface MediaItemDao {
         """
         SELECT * FROM media_items
         WHERE profileId = :profileId
+          AND (:type = '' OR type = :type)
+          AND name LIKE '%' || :query || '%'
+          AND (:includeAdult = 1 OR isAdult = 0)
+        ORDER BY rating DESC, addedTimestamp DESC, name ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun searchByTitleOnly(
+        profileId: Long,
+        type: String,
+        query: String,
+        includeAdult: Boolean,
+        limit: Int = 30
+    ): List<MediaItemEntity>
+
+    @Query(
+        """
+        SELECT * FROM media_items
+        WHERE profileId = :profileId
           AND type = :type
           AND (:includeAdult = 1 OR isAdult = 0)
         ORDER BY addedTimestamp DESC, rating DESC
