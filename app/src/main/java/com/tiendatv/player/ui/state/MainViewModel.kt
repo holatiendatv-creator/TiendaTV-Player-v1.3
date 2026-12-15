@@ -337,12 +337,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             val counts = repo.getCounts(profile.id, incAdult)
             val isKids = _state.value.settings.isKidsModeActive
-            val freshMovies = repo.getFeatured(profile.id, MediaType.MOVIE, incAdult, 24)
+            val freshMovies = repo.getFeatured(profile.id, MediaType.MOVIE, incAdult, 40)
                 .filterNot { it.categoryId in hiddenMovies }
-            val freshSeries = repo.getFeatured(profile.id, MediaType.SERIES, incAdult, 24)
+            val freshSeries = repo.getFeatured(profile.id, MediaType.SERIES, incAdult, 40)
                 .filterNot { it.categoryId in hiddenSeries }
-            val featuredMovies = freshMovies.take(18)
-            val featuredSeries = freshSeries.take(18)
+            val featuredMovies = freshMovies.distinctBy { TrendingClient.normalizeTitle(it.name).ifEmpty { it.uid } }.take(30)
+            val featuredSeries = freshSeries.distinctBy { TrendingClient.normalizeTitle(it.name).ifEmpty { it.uid } }.take(30)
 
             // Personalize Home showcase slides asynchronously so startup & navigation stay instant
             homeRecsJob?.cancel()
@@ -377,7 +377,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         trendingTitles = liveTrending.movieTitles,
                         includeAdult = incAdult,
                         hiddenCategoryIds = hiddenMovies,
-                        limit = 10
+                        limit = 20
                     )
                     trendingSeries = repo.getTrendingCatalogMatches(
                         profileId = profile.id,
@@ -385,27 +385,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         trendingTitles = liveTrending.seriesTitles,
                         includeAdult = incAdult,
                         hiddenCategoryIds = hiddenSeries,
-                        limit = 10
+                        limit = 20
                     )
                 } else {
                     trendingMovies = emptyList()
                     trendingSeries = emptyList()
                 }
+                val randomMovies = if (isKids) emptyList() else repo.getRandomShowcase(profile.id, MediaType.MOVIE, incAdult, 30)
+                    .filterNot { it.categoryId in hiddenMovies }
+                val randomSeries = if (isKids) emptyList() else repo.getRandomShowcase(profile.id, MediaType.SERIES, incAdult, 30)
+                    .filterNot { it.categoryId in hiddenSeries }
                 val trendUidSet = (trendingMovies + trendingSeries).map { it.uid }.toSet()
 
                 val blendedMovies = if (isKids && recMovies.isNotEmpty()) {
-                    recMovies.take(18)
+                    recMovies.distinctBy { TrendingClient.normalizeTitle(it.name).ifEmpty { it.uid } }.take(30)
                 } else {
-                    (trendingMovies.take(8) + recMovies.take(6) + freshMovies.take(10))
-                        .distinctBy { it.uid }
-                        .take(18)
+                    (trendingMovies.take(14) + recMovies.take(12) + freshMovies.take(14) + randomMovies.take(20))
+                        .distinctBy { TrendingClient.normalizeTitle(it.name).ifEmpty { it.uid } }
+                        .take(36)
                 }
                 val blendedSeries = if (isKids && recSeries.isNotEmpty()) {
-                    recSeries.take(18)
+                    recSeries.distinctBy { TrendingClient.normalizeTitle(it.name).ifEmpty { it.uid } }.take(30)
                 } else {
-                    (trendingSeries.take(8) + recSeries.take(6) + freshSeries.take(10))
-                        .distinctBy { it.uid }
-                        .take(18)
+                    (trendingSeries.take(14) + recSeries.take(12) + freshSeries.take(14) + randomSeries.take(20))
+                        .distinctBy { TrendingClient.normalizeTitle(it.name).ifEmpty { it.uid } }
+                        .take(36)
                 }
                 _state.update {
                     it.copy(
@@ -466,7 +470,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectTab(tab: NavTab) {
         _state.update { it.copy(selectedTab = tab, activeSeries = null, activeMovie = null, activeMovieDetails = null) }
-        if (tab == NavTab.SETTINGS) {
+        if (tab == NavTab.HOME) {
+            refreshPromoFlyers(force = false)
+        } else if (tab == NavTab.SETTINGS) {
             refreshCacheSize()
         }
         val mediaType = when (tab) {
@@ -638,16 +644,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun refreshPromoFlyers() {
+    @Volatile
+    private var lastPromoFetchMs: Long = 0L
+
+    fun refreshPromoFlyers(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && (now - lastPromoFetchMs) < 25_000L) return
+        lastPromoFetchMs = now
         viewModelScope.launch {
             val promos = MacActivationClient.fetchActivePromos()
-            _state.update { it.copy(activePromos = promos) }
+            if (promos != _state.value.activePromos) {
+                _state.update { it.copy(activePromos = promos) }
+            }
         }
     }
 
     fun syncActiveProfile() {
         val profile = _state.value.activeProfile ?: return
-        refreshPromoFlyers()
+        refreshPromoFlyers(force = true)
         syncProfile(profile)
     }
 

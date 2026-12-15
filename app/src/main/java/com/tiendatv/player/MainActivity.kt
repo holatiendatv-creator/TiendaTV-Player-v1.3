@@ -407,6 +407,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                         onClearHistory = { viewModel.clearHistory() },
                                         onToggleFavorite = { viewModel.toggleFavorite(it) },
                                         onReloadCatalog = { viewModel.syncActiveProfile() },
+                                        onRefreshPromos = { viewModel.refreshPromoFlyers() },
                                         onExitApp = { showExitDialog = true },
                                         activeProfileName = state.settings.activeViewerProfile.name,
                                         activeProfileSlot = state.settings.activeViewerProfile.slotIndex,
@@ -475,6 +476,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         onClearHistory = { viewModel.clearHistory() },
                                                         onToggleFavorite = { viewModel.toggleFavorite(it) },
                                                         onReloadCatalog = { viewModel.syncActiveProfile() },
+                                        onRefreshPromos = { viewModel.refreshPromoFlyers() },
                                                         onExitApp = { activity?.finish() }
                                                     )
 

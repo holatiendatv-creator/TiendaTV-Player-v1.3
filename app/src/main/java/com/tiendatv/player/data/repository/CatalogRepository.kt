@@ -758,6 +758,11 @@ class CatalogRepository(
             mediaDao.getFeatured(profileId, type, includeAdult, limit)
         }
 
+    suspend fun getRandomShowcase(profileId: Long, type: String, includeAdult: Boolean, limit: Int = 30): List<MediaItemEntity> =
+        withContext(Dispatchers.IO) {
+            mediaDao.getRandomShowcase(profileId, type, includeAdult, limit)
+        }
+
     suspend fun getFavorites(profileId: Long, includeAdult: Boolean): List<MediaItemEntity> =
         withContext(Dispatchers.IO) {
             mediaDao.getFavoriteItems(profileId, "", includeAdult)

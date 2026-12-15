@@ -80,6 +80,7 @@ import com.tiendatv.player.data.local.WatchHistoryEntity
 import com.tiendatv.player.data.network.TmdbBackdropClient
 import com.tiendatv.player.data.network.PromoFlyer
 import com.tiendatv.player.data.network.TmdbShowcaseMeta
+import com.tiendatv.player.data.network.TrendingClient
 import com.tiendatv.player.ui.components.generateQrBitmap
 import java.util.Locale
 import com.tiendatv.player.data.repository.CatalogCounts
@@ -123,6 +124,7 @@ fun HomeScreen(
     onClearHistory: () -> Unit,
     onToggleFavorite: (MediaItemEntity) -> Unit,
     onReloadCatalog: () -> Unit,
+    onRefreshPromos: () -> Unit = {},
     onExitApp: () -> Unit,
     activeProfileName: String = "",
     activeProfileSlot: Int = 0,
@@ -176,15 +178,15 @@ fun HomeScreen(
     val showcaseItems = remember(featuredMovies, featuredSeries, heroItem) {
         val mixed = buildList {
             val max = maxOf(featuredMovies.size, featuredSeries.size)
-            for (i in 0 until minOf(max, 20)) {
+            for (i in 0 until minOf(max, 36)) {
                 featuredMovies.getOrNull(i)?.let { add(it) }
                 featuredSeries.getOrNull(i)?.let { add(it) }
             }
-        }.distinctBy { it.uid }
+        }.distinctBy { TrendingClient.normalizeTitle(it.name).ifEmpty { it.uid } }
         val hdCandidates = mixed
             .filter { it.backdropUrl.startsWith("http", ignoreCase = true) || it.logoUrl.startsWith("http", ignoreCase = true) }
             .sortedByDescending { artworkQualityScore(it) }
-        val topPool = hdCandidates.take(16).ifEmpty { mixed.take(16) }
+        val topPool = hdCandidates.take(50).ifEmpty { mixed.take(50) }
         val base = if (topPool.isNotEmpty()) topPool else listOfNotNull(heroItem)
         base.shuffled()
     }
@@ -332,6 +334,14 @@ fun HomeScreen(
             if (fetched.backdropUrl.isNotBlank()) {
                 context.imageLoader.enqueue(buildBackdropRequest(fetched.backdropUrl, isLandscape = true))
             }
+        }
+    }
+
+    // Silently check MAC Panel for new/paused promo flyers every 90s while on Home (no Reload needed)
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(90_000L)
+            onRefreshPromos()
         }
     }
 

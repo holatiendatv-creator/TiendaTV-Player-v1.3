@@ -184,6 +184,19 @@ interface MediaItemDao {
     )
     suspend fun getFeatured(profileId: Long, type: String, includeAdult: Boolean, limit: Int = 20): List<MediaItemEntity>
 
+    @Query(
+        """
+        SELECT * FROM media_items
+        WHERE profileId = :profileId
+          AND type = :type
+          AND (:includeAdult = 1 OR isAdult = 0)
+          AND (backdropUrl != '' OR logoUrl != '')
+        ORDER BY RANDOM()
+        LIMIT :limit
+        """
+    )
+    suspend fun getRandomShowcase(profileId: Long, type: String, includeAdult: Boolean, limit: Int = 30): List<MediaItemEntity>
+
     @Query("SELECT * FROM media_items WHERE uid = :uid LIMIT 1")
     suspend fun getByUid(uid: String): MediaItemEntity?
 
