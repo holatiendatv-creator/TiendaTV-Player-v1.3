@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -72,6 +73,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -228,6 +230,7 @@ fun SettingsScreen(
     var subScreen by remember { mutableStateOf(SettingsSubScreen.MAIN) }
     var selectedCategoryTab by remember { mutableStateOf(SettingsCategoryTab.TOOLS) }
     var lastExitedSubScreen by remember { mutableStateOf<SettingsSubScreen?>(null) }
+    val mainListState = rememberLazyListState()
     val profilesRowFocus = remember { FocusRequester() }
     val playlistsRowFocus = remember { FocusRequester() }
     val accountRowFocus = remember { FocusRequester() }
@@ -269,8 +272,9 @@ fun SettingsScreen(
     }
 
     LaunchedEffect(subScreen, lastExitedSubScreen) {
-        if (subScreen == SettingsSubScreen.MAIN && lastExitedSubScreen != null) {
-            val targetFocus = when (lastExitedSubScreen) {
+        val exited = lastExitedSubScreen
+        if (subScreen == SettingsSubScreen.MAIN && exited != null) {
+            val targetFocus = when (exited) {
                 SettingsSubScreen.PROFILES -> profilesRowFocus
                 SettingsSubScreen.MY_PLAYLISTS -> playlistsRowFocus
                 SettingsSubScreen.MY_ACCOUNT -> accountRowFocus
@@ -279,16 +283,21 @@ fun SettingsScreen(
                 SettingsSubScreen.DIAGNOSTICS -> diagnosticsRowFocus
                 else -> null
             }
-            if (targetFocus != null) {
-                repeat(4) {
-                    delay(45L)
+            try {
+                if (targetFocus != null) {
                     if (runCatching { targetFocus.requestFocus() }.isSuccess) {
-                        lastExitedSubScreen = null
                         return@LaunchedEffect
                     }
+                    repeat(8) {
+                        withFrameNanos { }
+                        if (runCatching { targetFocus.requestFocus() }.isSuccess) {
+                            return@LaunchedEffect
+                        }
+                    }
                 }
+            } finally {
+                lastExitedSubScreen = null
             }
-            lastExitedSubScreen = null
         }
     }
 
@@ -396,7 +405,10 @@ fun SettingsScreen(
             val toolsTabFocus = remember { FocusRequester() }
             val updateBtnFocusMod = Modifier
                 .then(if (entryFocusRequester != null) Modifier.focusRequester(entryFocusRequester) else Modifier)
-                .focusProperties { down = profilesRowFocus }
+                .focusProperties {
+                    canFocus = (lastExitedSubScreen == null)
+                    down = profilesRowFocus
+                }
                 .onPreviewKeyEvent { ev ->
                     if (onExitLeft != null && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
                         onExitLeft()
@@ -405,6 +417,7 @@ fun SettingsScreen(
                 }
 
             LazyColumn(
+                state = mainListState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = 18.dp, bottom = 40.dp, start = 14.dp, end = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -542,7 +555,10 @@ fun SettingsScreen(
                             title = strings.manageProfiles,
                             modifier = Modifier
                                 .focusRequester(profilesRowFocus)
-                                .focusProperties { down = toolsTabFocus }
+                                .focusProperties {
+                                    canFocus = (lastExitedSubScreen == null || lastExitedSubScreen == SettingsSubScreen.PROFILES)
+                                    down = toolsTabFocus
+                                }
                                 .onPreviewKeyEvent { ev ->
                                     if (onExitLeft != null && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
                                         onExitLeft()
@@ -579,7 +595,7 @@ fun SettingsScreen(
                                 primary = selectedCategoryTab == tab,
                                 horizontalPadding = 16.dp,
                                 verticalPadding = 10.dp,
-                                modifier = if (tab == SettingsCategoryTab.TOOLS) {
+                                modifier = (if (tab == SettingsCategoryTab.TOOLS) {
                                     Modifier
                                         .focusRequester(toolsTabFocus)
                                         .then(
@@ -592,7 +608,7 @@ fun SettingsScreen(
                                                 }
                                             } else Modifier
                                         )
-                                } else Modifier,
+                                } else Modifier).focusProperties { canFocus = (lastExitedSubScreen == null) },
                                 onClick = { selectedCategoryTab = tab }
                             )
                         }
@@ -607,32 +623,42 @@ fun SettingsScreen(
                                 SettingsChevronRow(
                                     icon = Icons.Rounded.ListAlt,
                                     title = strings.myPlaylists,
-                                    modifier = Modifier.focusRequester(playlistsRowFocus),
+                                    modifier = Modifier
+                                        .focusRequester(playlistsRowFocus)
+                                        .focusProperties { canFocus = (lastExitedSubScreen == null || lastExitedSubScreen == SettingsSubScreen.MY_PLAYLISTS) },
                                     onClick = { subScreen = SettingsSubScreen.MY_PLAYLISTS }
                                 )
                                 SettingsChevronRow(
                                     icon = Icons.Rounded.AccountCircle,
                                     title = strings.myAccount,
-                                    modifier = Modifier.focusRequester(accountRowFocus),
+                                    modifier = Modifier
+                                        .focusRequester(accountRowFocus)
+                                        .focusProperties { canFocus = (lastExitedSubScreen == null || lastExitedSubScreen == SettingsSubScreen.MY_ACCOUNT) },
                                     onClick = { subScreen = SettingsSubScreen.MY_ACCOUNT }
                                 )
                                 SettingsChevronRow(
                                     icon = Icons.Rounded.Link,
                                     title = strings.linkDevices,
                                     subtitle = settings.syncCode.takeIf { it.isNotBlank() },
-                                    modifier = Modifier.focusRequester(linkRowFocus),
+                                    modifier = Modifier
+                                        .focusRequester(linkRowFocus)
+                                        .focusProperties { canFocus = (lastExitedSubScreen == null || lastExitedSubScreen == SettingsSubScreen.LINK_DEVICES) },
                                     onClick = { subScreen = SettingsSubScreen.LINK_DEVICES }
                                 )
                                 SettingsChevronRow(
                                     icon = Icons.Rounded.Tune,
                                     title = strings.manageCategories,
-                                    modifier = Modifier.focusRequester(categoriesRowFocus),
+                                    modifier = Modifier
+                                        .focusRequester(categoriesRowFocus)
+                                        .focusProperties { canFocus = (lastExitedSubScreen == null || lastExitedSubScreen == SettingsSubScreen.MANAGE_CATEGORIES) },
                                     onClick = { subScreen = SettingsSubScreen.MANAGE_CATEGORIES }
                                 )
                                 SettingsChevronRow(
                                     icon = Icons.Rounded.MonitorHeart,
                                     title = strings.diagnosticsMenu,
-                                    modifier = Modifier.focusRequester(diagnosticsRowFocus),
+                                    modifier = Modifier
+                                        .focusRequester(diagnosticsRowFocus)
+                                        .focusProperties { canFocus = (lastExitedSubScreen == null || lastExitedSubScreen == SettingsSubScreen.DIAGNOSTICS) },
                                     onClick = { subScreen = SettingsSubScreen.DIAGNOSTICS }
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
@@ -1595,8 +1621,9 @@ private fun MyPlaylistsSubScreen(
     val c = LocalTiendaColors.current
     val firstFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
-        repeat(4) {
-            delay(40L)
+        if (runCatching { firstFocus.requestFocus() }.isSuccess) return@LaunchedEffect
+        repeat(6) {
+            withFrameNanos { }
             if (runCatching { firstFocus.requestFocus() }.isSuccess) return@LaunchedEffect
         }
     }
@@ -1825,12 +1852,18 @@ private fun NetworkDiagnosticsSubScreen(
     onTestAgain: () -> Unit
 ) {
     val c = LocalTiendaColors.current
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 18.dp, bottom = 36.dp, start = 14.dp, end = 24.dp),
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(top = 18.dp, start = 14.dp, end = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item { SubScreenHeader(title = strings.diagnosticsMenu, subtitle = strings.diagSubtitle, onBack = onBack) }
+        SubScreenHeader(title = strings.diagnosticsMenu, subtitle = strings.diagSubtitle, onBack = onBack)
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(bottom = 36.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1937,6 +1970,7 @@ private fun NetworkDiagnosticsSubScreen(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -2082,8 +2116,9 @@ private fun SubScreenHeader(
     val backFocus = remember { FocusRequester() }
     LaunchedEffect(autoFocusBack) {
         if (autoFocusBack) {
-            repeat(4) {
-                delay(40L)
+            if (runCatching { backFocus.requestFocus() }.isSuccess) return@LaunchedEffect
+            repeat(6) {
+                withFrameNanos { }
                 if (runCatching { backFocus.requestFocus() }.isSuccess) return@LaunchedEffect
             }
         }
