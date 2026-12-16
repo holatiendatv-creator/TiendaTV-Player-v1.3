@@ -89,6 +89,7 @@ data class AppStrings(
     val resumeEpisode: String,
     val prevEpisode: String,
     val nextEpisode: String,
+    val skipIntro: String,
 
     // Search screen
     val searchTitle: String,
@@ -352,6 +353,7 @@ val StringsEs = AppStrings(
     resumeEpisode = "Continuar",
     prevEpisode = "Episodio anterior",
     nextEpisode = "Siguiente episodio",
+    skipIntro = "Saltar intro",
 
     searchTitle = "Buscar en todo el catálogo",
     searchMinChars = "Escribe al menos 2 letras para buscar películas, series, actores o canales.",
@@ -610,6 +612,7 @@ val StringsEn = AppStrings(
     resumeEpisode = "Resume",
     prevEpisode = "Previous Episode",
     nextEpisode = "Next Episode",
+    skipIntro = "Skip Intro",
 
     searchTitle = "Search Entire Catalog",
     searchMinChars = "Type at least 2 characters to search movies, series, actors, or channels.",
@@ -859,6 +862,7 @@ val StringsPt = StringsEs.copy(
     resumeEpisode = "Continuar",
     prevEpisode = "Episódio anterior",
     nextEpisode = "Próximo episódio",
+    skipIntro = "Pular abertura",
     searchTitle = "Buscar em todo o catálogo",
     searchMinChars = "Digite pelo menos 2 letras para buscar filmes, séries, atores ou canais.",
     searchNoResults = "Nenhum resultado encontrado.",

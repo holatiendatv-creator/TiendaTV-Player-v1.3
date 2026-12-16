@@ -170,6 +170,7 @@ fun PlayerScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val c = LocalTiendaColors.current
 
     // Free in-memory poster/backdrop cache while watching fullscreen video (disk cache stays intact)
     LaunchedEffect(Unit) {
@@ -324,8 +325,52 @@ fun PlayerScreen(
         }
     }
 
+    val introPrefs = remember(context) { context.getSharedPreferences("tiendatv_intro_prefs", Context.MODE_PRIVATE) }
+    val introSeriesKey = remember(seriesUid, request.uid) {
+        if (seriesUid.isNotBlank()) "intro_ms_$seriesUid" else ""
+    }
+    var learnedIntroMs by remember(introSeriesKey) {
+        mutableLongStateOf(
+            if (introSeriesKey.isNotBlank()) introPrefs.getLong(introSeriesKey, 85_000L).coerceIn(25_000L, 180_000L)
+            else 85_000L
+        )
+    }
+    var skipIntroDismissed by remember(request.uid) { mutableStateOf(false) }
+    var creditsNextDismissed by remember(request.uid) { mutableStateOf(false) }
+    var skipIntroOriginMs by remember(request.uid) { mutableLongStateOf(-1L) }
+    var skipIntroLearnUntilMs by remember(request.uid) { mutableLongStateOf(0L) }
+    var skipIntroFeedback by remember(request.uid) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(skipIntroFeedback) {
+        if (skipIntroFeedback != null) {
+            delay(2_200L)
+            skipIntroFeedback = null
+        }
+    }
+
+    fun triggerSkipIntro() {
+        val origin = state.positionMs.coerceAtLeast(0L)
+        val jumpMs = learnedIntroMs.coerceIn(25_000L, 180_000L)
+        val maxTarget = (state.durationMs - 15_000L).coerceAtLeast(origin)
+        val target = (origin + jumpMs).coerceAtMost(maxTarget)
+        controller.seekTo(target)
+        skipIntroDismissed = true
+        skipIntroOriginMs = origin
+        skipIntroLearnUntilMs = System.currentTimeMillis() + 12_000L
+        skipIntroFeedback = "${strings.skipIntro} (+${jumpMs / 1000L}s)"
+    }
+
     fun doTogglePlayPause() = controller.togglePlayPause()
-    fun doSeekBy(deltaMs: Long) = controller.seekBy(deltaMs)
+    fun doSeekBy(deltaMs: Long) {
+        controller.seekBy(deltaMs)
+        // Auto-learn exact intro duration per series if user fine-tunes right after skipping intro
+        if (introSeriesKey.isNotBlank() && skipIntroOriginMs >= 0L && System.currentTimeMillis() <= skipIntroLearnUntilMs) {
+            val newPos = (state.positionMs + deltaMs).coerceAtLeast(0L)
+            val refined = (newPos - skipIntroOriginMs).coerceIn(25_000L, 180_000L)
+            learnedIntroMs = refined
+            introPrefs.edit().putLong(introSeriesKey, refined).apply()
+        }
+    }
     fun doSeekTo(targetMs: Long) = controller.seekTo(targetMs)
     var controlsVisible by remember { mutableStateOf(false) }
     var showChannelOverlay by remember { mutableStateOf(false) }
@@ -472,6 +517,23 @@ fun PlayerScreen(
     // TiviMate-style Back behavior:
     // 1st Back on Live TV opens the translucent channel browser overlay while video keeps playing!
     // 2nd Back (or Back on VOD) exits the player.
+    val isSeriesEpisode = !request.isLive && (seriesUid.isNotBlank() || hasEpisodesList || hasNextEpisode || hasPrevEpisode)
+    val showSkipIntro = isSeriesEpisode &&
+        !skipIntroDismissed &&
+        !state.isEnded &&
+        state.errorMessage == null &&
+        state.durationMs > 300_000L &&
+        state.positionMs in 4_000L..180_000L &&
+        !showEpisodesDrawer && !showAudioDialog && !showSubtitleDialog && !showStillWatchingDialog
+    val showCreditsNextEpisode = !request.isLive &&
+        hasNextEpisode &&
+        !creditsNextDismissed &&
+        !state.isEnded &&
+        state.errorMessage == null &&
+        state.durationMs > 300_000L &&
+        (state.durationMs - state.positionMs) in 2_000L..45_000L &&
+        !showEpisodesDrawer && !showAudioDialog && !showSubtitleDialog && !showStillWatchingDialog
+
     BackHandler {
         when {
             showStillWatchingDialog -> {
@@ -483,6 +545,8 @@ fun PlayerScreen(
             showEpisodesDrawer -> showEpisodesDrawer = false
             showChannelOverlay -> showChannelOverlay = false
             controlsVisible -> controlsVisible = false
+            showSkipIntro -> skipIntroDismissed = true
+            showCreditsNextEpisode -> creditsNextDismissed = true
             else -> onClose()
         }
     }
@@ -598,7 +662,13 @@ fun PlayerScreen(
                                 }
                             }
                             Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-                                if (!controlsVisible) {
+                                if (!controlsVisible && showSkipIntro) {
+                                    triggerSkipIntro()
+                                    true
+                                } else if (!controlsVisible && showCreditsNextEpisode) {
+                                    onNextEpisode()
+                                    true
+                                } else if (!controlsVisible) {
                                     pokeControls()
                                     true
                                 } else {
@@ -1758,6 +1828,124 @@ fun PlayerScreen(
                     }
                 }
             }
+        }
+
+        // Floating "Skip Intro" Pill for Series Episodes (1-press OK on remote, auto-learns per series)
+        AnimatedVisibility(
+            visible = showSkipIntro,
+            enter = fadeIn(tween(220)),
+            exit = fadeOut(tween(180)),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 36.dp, bottom = if (controlsVisible) 154.dp else 44.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .tvFocusable(
+                        shape = RoundedCornerShape(14.dp),
+                        focusScale = 1.05f,
+                        onClick = { triggerSkipIntro() }
+                    )
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xE80A0D16))
+                    .border(1.5.dp, c.accent, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SkipNext,
+                    contentDescription = null,
+                    tint = c.accent,
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    text = "${strings.skipIntro} (+${learnedIntroMs / 1000L}s)",
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "OK",
+                    color = c.accent,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(c.accent.copy(alpha = 0.18f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+        }
+
+        // Floating "Next Episode" Pill during End Credits (last 45s before end)
+        AnimatedVisibility(
+            visible = showCreditsNextEpisode,
+            enter = fadeIn(tween(220)),
+            exit = fadeOut(tween(180)),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 36.dp, bottom = if (controlsVisible) 154.dp else 44.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .tvFocusable(
+                        shape = RoundedCornerShape(14.dp),
+                        focusScale = 1.05f,
+                        onClick = { onNextEpisode() }
+                    )
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xE80A0D16))
+                    .border(1.5.dp, c.accent, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SkipNext,
+                    contentDescription = null,
+                    tint = c.accent,
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    text = strings.nextEpisode,
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "OK",
+                    color = c.accent,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(c.accent.copy(alpha = 0.18f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+        }
+
+        // Brief Skip Intro confirmation pill
+        AnimatedVisibility(
+            visible = skipIntroFeedback != null,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(250)),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 34.dp, end = 36.dp)
+        ) {
+            Text(
+                text = skipIntroFeedback.orEmpty(),
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xDD0A0D16))
+                    .border(1.dp, c.accent.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            )
         }
 
         // Auto-Play Next Episode 5-Second Countdown Card
