@@ -349,7 +349,7 @@ fun PlayerScreen(
     }
 
     fun triggerSkipIntro() {
-        val origin = state.positionMs.coerceAtLeast(0L)
+        val origin = state.currentPositionMs.coerceAtLeast(0L)
         val jumpMs = learnedIntroMs.coerceIn(25_000L, 180_000L)
         val maxTarget = (state.durationMs - 15_000L).coerceAtLeast(origin)
         val target = (origin + jumpMs).coerceAtMost(maxTarget)
@@ -365,7 +365,7 @@ fun PlayerScreen(
         controller.seekBy(deltaMs)
         // Auto-learn exact intro duration per series if user fine-tunes right after skipping intro
         if (introSeriesKey.isNotBlank() && skipIntroOriginMs >= 0L && System.currentTimeMillis() <= skipIntroLearnUntilMs) {
-            val newPos = (state.positionMs + deltaMs).coerceAtLeast(0L)
+            val newPos = (state.currentPositionMs + deltaMs).coerceAtLeast(0L)
             val refined = (newPos - skipIntroOriginMs).coerceIn(25_000L, 180_000L)
             learnedIntroMs = refined
             introPrefs.edit().putLong(introSeriesKey, refined).apply()
@@ -523,7 +523,7 @@ fun PlayerScreen(
         !state.isEnded &&
         state.errorMessage == null &&
         state.durationMs > 300_000L &&
-        state.positionMs in 4_000L..180_000L &&
+        state.currentPositionMs in 4_000L..180_000L &&
         !showEpisodesDrawer && !showAudioDialog && !showSubtitleDialog && !showStillWatchingDialog
     val showCreditsNextEpisode = !request.isLive &&
         hasNextEpisode &&
@@ -531,7 +531,7 @@ fun PlayerScreen(
         !state.isEnded &&
         state.errorMessage == null &&
         state.durationMs > 300_000L &&
-        (state.durationMs - state.positionMs) in 2_000L..45_000L &&
+        (state.durationMs - state.currentPositionMs) in 2_000L..45_000L &&
         !showEpisodesDrawer && !showAudioDialog && !showSubtitleDialog && !showStillWatchingDialog
 
     BackHandler {
