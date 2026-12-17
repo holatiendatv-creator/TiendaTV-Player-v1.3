@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -103,7 +104,8 @@ fun CategorySidebar(
             if (selectedListIndex >= 0 && visible.none { it.index == selectedListIndex }) {
                 listState.scrollToItem((selectedListIndex - 2).coerceAtLeast(0))
             }
-            delay(16L)
+            withFrameNanos {}
+            withFrameNanos {}
             if (composedSelectedKey == normalizedSelectedKey) {
                 runCatching { selectedCatFocus.requestFocus() }
             } else {
@@ -333,7 +335,7 @@ private fun CategorySidebarRow(
         modifier = modifier
             .fillMaxWidth()
             .height(42.dp)
-            .onFocusChanged { rowFocused = it.isFocused }
+            .onFocusChanged { rowFocused = it.hasFocus }
             .tvFocusable(
                 shape = shape,
                 focusScale = 1.0f,

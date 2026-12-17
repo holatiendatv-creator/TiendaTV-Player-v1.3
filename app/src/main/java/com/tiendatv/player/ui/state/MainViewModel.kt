@@ -37,6 +37,7 @@ import com.tiendatv.player.player.PlaybackRequest
 import com.tiendatv.player.player.TiendaPlayerController
 import com.tiendatv.player.player.VideoAspectMode
 import com.tiendatv.player.ui.components.NavTab
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,6 +56,7 @@ import java.util.concurrent.ConcurrentHashMap
 data class CatalogSliceState(
     val categories: List<CategoryEntity> = emptyList(),
     val selectedCategoryId: String = "",
+    val loadedCategoryId: String? = null,
     val searchQuery: String = "",
     val sortMode: SortMode = SortMode.RECENT,
     val totalCount: Int = 0,
@@ -157,6 +159,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val epgPrefs = application.getSharedPreferences("tiendatv_epg_prefs", android.content.Context.MODE_PRIVATE)
     private var homeRecsJob: Job? = null
     private val categoryCache = ConcurrentHashMap<String, List<CategoryEntity>>()
+    private val sliceLoadJobs = ConcurrentHashMap<String, Job>()
+    private val sliceLoadingMore = ConcurrentHashMap<String, Boolean>()
     private var cloudSyncPushJob: Job? = null
     private var cloudSyncPullJob: Job? = null
     private var lastCloudPullMs: Long = 0L
@@ -443,9 +447,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 )
             }
-            reloadCatalogSlice(MediaType.LIVE, resetOffset = true)
-            reloadCatalogSlice(MediaType.MOVIE, resetOffset = true)
-            reloadCatalogSlice(MediaType.SERIES, resetOffset = true)
+            reloadCatalogSlice(MediaType.LIVE, resetOffset = true, refreshCategories = true)
+            reloadCatalogSlice(MediaType.MOVIE, resetOffset = true, refreshCategories = true)
+            reloadCatalogSlice(MediaType.SERIES, resetOffset = true, refreshCategories = true)
             refreshAccountDetails()
 
             val s = _state.value.settings
@@ -777,8 +781,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateSliceCategory(type: String, categoryId: String) {
+        val current = getSliceState(type)
+        if (current.selectedCategoryId == categoryId && current.loadedCategoryId == categoryId) {
+            return
+        }
         updateSliceState(type) { it.copy(selectedCategoryId = categoryId) }
-        reloadCatalogSlice(type, resetOffset = true)
+        reloadCatalogSlice(type, resetOffset = true, refreshCategories = false)
     }
 
     fun updateSliceQuery(type: String, query: String) {
@@ -818,13 +826,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun reloadCatalogSlice(type: String, resetOffset: Boolean) {
+    private fun reloadCatalogSlice(type: String, resetOffset: Boolean, refreshCategories: Boolean = false) {
         val profile = _state.value.activeProfile ?: return
-        viewModelScope.launch {
+        if (!resetOffset && (sliceLoadingMore[type] == true || sliceLoadJobs[type]?.isActive == true)) {
+            return
+        }
+        if (resetOffset) {
+            sliceLoadJobs[type]?.cancel()
+            sliceLoadingMore[type] = false
+        } else {
+            sliceLoadingMore[type] = true
+        }
+        val job = viewModelScope.launch {
+            try {
             val incAdult = includeAdultContent()
             val slice = getSliceState(type)
+            val targetCategoryId = slice.selectedCategoryId
+            val targetQuery = slice.searchQuery
+            val targetSort = slice.sortMode
             val hiddenIds = hiddenCategoryIdsFor(profile.id, type)
-            val categories = if (resetOffset) {
+            val categories = if ((resetOffset && refreshCategories) || slice.categories.isEmpty()) {
                 prioritizeCategoriesByLanguage(
                     repo.getCategories(profile.id, type, incAdult).filterNot { it.categoryId in hiddenIds },
                     _state.value.settings.language
@@ -836,9 +857,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val (rawTotal, rawPage) = repo.queryCatalog(
                 profileId = profile.id,
                 type = type,
-                categoryId = slice.selectedCategoryId,
-                query = slice.searchQuery,
-                sortMode = slice.sortMode,
+                categoryId = targetCategoryId,
+                query = targetQuery,
+                sortMode = targetSort,
                 includeAdult = incAdult,
                 offset = offset,
                 limit = AppConfig.CATALOG_PAGE_SIZE,
@@ -847,9 +868,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 isKidsMode = _state.value.settings.isKidsModeActive,
                 childAge = _state.value.settings.activeViewerProfile.childAge
             )
+            // Discard stale query result if user switched category/query/sort while loading
+            val latest = getSliceState(type)
+            if (latest.selectedCategoryId != targetCategoryId ||
+                latest.searchQuery != targetQuery ||
+                latest.sortMode != targetSort
+            ) {
+                return@launch
+            }
             val filteredPage = if (hiddenIds.isEmpty()) rawPage else rawPage.filterNot { it.categoryId in hiddenIds }
             val total = if (hiddenIds.isEmpty()) rawTotal else filteredPage.size.coerceAtLeast(if (rawPage.size == filteredPage.size) rawTotal else filteredPage.size)
-            var combined = if (resetOffset) filteredPage else slice.items + filteredPage
+            var combined = (if (resetOffset) filteredPage else latest.items + filteredPage).distinctBy { it.uid }
             if (type == MediaType.LIVE && _state.value.settings.epgOnlyWithProgram) {
                 val epgPreview = repo.getCurrentProgramsMap(profile.id, combined)
                 val withProg = combined.filter { ch ->
@@ -861,6 +890,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             updateSliceState(type) {
                 it.copy(
                     categories = categories,
+                    loadedCategoryId = targetCategoryId,
                     totalCount = total,
                     items = combined,
                     hasMore = combined.size < total
@@ -897,6 +927,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
+            } finally {
+                if (!resetOffset) sliceLoadingMore[type] = false
+            }
+        }
+        if (resetOffset) {
+            sliceLoadJobs[type] = job
         }
     }
 
@@ -1049,10 +1085,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             viewModelScope.launch {
-                val (details, histList) = coroutineScope {
-                    val d = async { repo.getSeriesDetails(profile, item.streamId) }
-                    val h = async { repo.getSeriesHistory(effectiveUserProfileId(profile.id), item.uid) }
-                    d.await() to h.await()
+                val (details, histList) = try {
+                    coroutineScope {
+                        val d = async {
+                            try {
+                                repo.getSeriesDetails(profile, item.streamId)
+                            } catch (t: Throwable) {
+                                if (t is CancellationException) throw t
+                                null
+                            }
+                        }
+                        val h = async {
+                            try {
+                                repo.getSeriesHistory(effectiveUserProfileId(profile.id), item.uid)
+                            } catch (t: Throwable) {
+                                if (t is CancellationException) throw t
+                                emptyList()
+                            }
+                        }
+                        d.await() to h.await()
+                    }
+                } catch (t: Throwable) {
+                    if (t is CancellationException) throw t
+                    null to emptyList()
                 }
                 _state.update {
                     if (it.activeSeries?.uid == item.uid) {

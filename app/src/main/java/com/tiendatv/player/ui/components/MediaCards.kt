@@ -87,7 +87,7 @@ fun PosterMediaCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .onFocusChanged { posterFocused = it.isFocused }
+                .onFocusChanged { posterFocused = it.hasFocus }
                 .tvFocusable(
                     shape = posterShape,
                     focusScale = 1.04f,

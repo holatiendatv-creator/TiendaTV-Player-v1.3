@@ -548,7 +548,8 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                             sidebarsCollapsed = collapseCatalogSidebars,
                                                             onSetSidebarsCollapsed = { collapseCatalogSidebars = it },
                                                             railExpanded = isRailFocused,
-                                                            startFocusOnRail = pendingRailFocusOnEntry
+                                                            startFocusOnRail = pendingRailFocusOnEntry,
+                                                            isCategoryLoaded = state.moviesSlice.loadedCategoryId == state.moviesSlice.selectedCategoryId
                                                         )
                                                     }
 
@@ -581,7 +582,8 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                             sidebarsCollapsed = collapseCatalogSidebars,
                                                             onSetSidebarsCollapsed = { collapseCatalogSidebars = it },
                                                             railExpanded = isRailFocused,
-                                                            startFocusOnRail = pendingRailFocusOnEntry
+                                                            startFocusOnRail = pendingRailFocusOnEntry,
+                                                            isCategoryLoaded = state.seriesSlice.loadedCategoryId == state.seriesSlice.selectedCategoryId
                                                         )
                                                     }
 

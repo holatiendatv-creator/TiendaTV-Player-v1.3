@@ -52,6 +52,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -140,7 +141,8 @@ fun CatalogGridScreen(
     sidebarsCollapsed: Boolean = false,
     onSetSidebarsCollapsed: (Boolean) -> Unit = {},
     railExpanded: Boolean = false,
-    startFocusOnRail: Boolean = false
+    startFocusOnRail: Boolean = false,
+    isCategoryLoaded: Boolean = true
 ) {
     val c = LocalTiendaColors.current
     val useCategorySidebar = LocalConfiguration.current.screenWidthDp >= 640
@@ -596,17 +598,15 @@ fun CatalogGridScreen(
                 }
             }
             val firstPosterFocus = remember { FocusRequester() }
-            LaunchedEffect(pendingEnterGrid, selectedCategoryId, items.firstOrNull()?.uid) {
-                if (pendingEnterGrid) {
+            LaunchedEffect(pendingEnterGrid, selectedCategoryId, isCategoryLoaded, items.firstOrNull()?.uid) {
+                if (pendingEnterGrid && isCategoryLoaded) {
                     if (items.isNotEmpty()) {
                         if (useCategorySidebar) onSetSidebarsCollapsed(true)
-                        delay(50L)
+                        withFrameNanos {}
+                        withFrameNanos {}
                         runCatching { firstPosterFocus.requestFocus() }
-                        pendingEnterGrid = false
-                    } else {
-                        delay(300L)
-                        if (items.isEmpty()) pendingEnterGrid = false
                     }
+                    pendingEnterGrid = false
                 }
             }
             var guardInitialPosterFocus by remember { mutableStateOf(useCategorySidebar && !sidebarsCollapsed) }

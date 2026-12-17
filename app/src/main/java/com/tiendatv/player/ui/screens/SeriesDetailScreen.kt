@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -240,7 +241,7 @@ fun SeriesDetailScreen(
             if (bg.isNotBlank()) {
                 val ctx = LocalContext.current
                 val bgReq = remember(bg) {
-                    ImageRequest.Builder(ctx).data(bg).size(960, 540).precision(Precision.INEXACT).build()
+                    ImageRequest.Builder(ctx).data(bg).size(640, 360).precision(Precision.INEXACT).build()
                 }
                 AsyncImage(
                     model = bgReq,
@@ -382,12 +383,25 @@ fun SeriesDetailScreen(
 
             // Episodes list with saved progress bars & last-watched highlight
             val episodes = details?.seasons?.get(selectedSeason).orEmpty()
+            if (episodes.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "${strings.episodes}: 0",
+                        color = c.textSecondary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            } else {
             LazyColumn(
                 contentPadding = PaddingValues(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                items(episodes, key = { it.id }) { ep ->
+                itemsIndexed(episodes, key = { idx, ep -> "${selectedSeason}_${ep.id}_$idx" }) { _, ep ->
                     val epUid = "${series.uid}_ep_${ep.id}"
                     val hist = episodeHistory[epUid]
                     val isLastWatched = epUid == lastWatchedEpisodeUid
@@ -506,6 +520,7 @@ fun SeriesDetailScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

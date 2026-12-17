@@ -9,6 +9,7 @@ import com.tiendatv.player.data.local.CategoryEntity
 import com.tiendatv.player.data.local.EpgProgramEntity
 import com.tiendatv.player.data.local.MediaItemEntity
 import com.tiendatv.player.data.local.MediaType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -361,6 +362,11 @@ class XtreamApiClient(
         total
     }
 
+    /**
+     * Streams get_series_info via JsonReader so huge telenovelas / anime (1,000+ episodes)
+     * parse with minimal RAM on Firestick without OutOfMemoryError, and safely handles
+     * non-standard Xtream shapes (episodes as object OR array, info as [], duplicate episode IDs).
+     */
     suspend fun fetchSeriesDetails(
         serverUrl: String,
         username: String,
@@ -373,76 +379,216 @@ class XtreamApiClient(
             val request = Request.Builder().url(url).get().build()
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@withContext null
-                val body = response.body?.string().orEmpty()
-                val root = JsonParser.parseString(body).asJsonObject
-                val info = root.getAsJsonObject("info")
-                val episodesObj = root.getAsJsonObject("episodes")
+                val stream = response.body?.byteStream() ?: return@withContext null
 
-                val seasonsMap = sortedMapOf<Int, List<SeriesEpisode>>()
-                episodesObj?.entrySet()?.forEach { (seasonKey, element) ->
-                    val seasonNum = seasonKey.toIntOrNull() ?: 1
-                    val list = mutableListOf<SeriesEpisode>()
-                    if (element.isJsonArray) {
-                        element.asJsonArray.forEach { epEl ->
-                            if (epEl.isJsonObject) {
-                                val ep = epEl.asJsonObject
-                                val epId = ep.get("id")?.safeString().orEmpty()
-                                val epNum = ep.get("episode_num")?.safeString()?.toIntOrNull() ?: (list.size + 1)
-                                val epTitle = ep.get("title")?.safeString().orEmpty().ifBlank { "Episode $epNum" }
-                                val ext = ep.get("container_extension")?.safeString().orEmpty().ifBlank { "mp4" }
-                                val epInfo = ep.get("info")?.takeIf { it.isJsonObject }?.asJsonObject
-                                val plot = epInfo?.get("plot")?.safeString().orEmpty()
-                                val duration = epInfo?.get("duration")?.safeString().orEmpty()
-                                val thumb = epInfo?.get("movie_image")?.safeString().orEmpty()
-                                    .ifBlank { epInfo?.get("cover_big")?.safeString().orEmpty() }
-                                    .ifBlank { epInfo?.get("cover")?.safeString().orEmpty() }
-                                    .ifBlank { ep.get("cover")?.safeString().orEmpty() }
-                                if (epId.isNotBlank()) {
-                                    list.add(
-                                        SeriesEpisode(
-                                            id = epId,
-                                            seasonNumber = seasonNum,
-                                            episodeNumber = epNum,
-                                            title = epTitle,
-                                            plot = plot,
-                                            duration = duration,
-                                            thumbnailUrl = thumb,
-                                            streamUrl = "$base/series/$username/$password/$epId.$ext",
-                                            containerExtension = ext
-                                        )
-                                    )
+                var title = ""
+                var plot = ""
+                var cast = ""
+                var director = ""
+                var genre = ""
+                var releaseDate = ""
+                var rating = ""
+                var coverUrl = ""
+                var backdropUrl = ""
+                var youtubeTrailer = ""
+                val rawSeasons = sortedMapOf<Int, MutableList<SeriesEpisode>>()
+
+                fun readSingleEpisode(reader: JsonReader, defaultSeasonNum: Int, fallbackEpNum: Int): SeriesEpisode? {
+                    if (reader.peek() != JsonToken.BEGIN_OBJECT) {
+                        reader.skipValue()
+                        return null
+                    }
+                    var epId = ""
+                    var epSeason = defaultSeasonNum
+                    var epNum = fallbackEpNum
+                    var epTitle = ""
+                    var ext = "mp4"
+                    var epPlot = ""
+                    var epDuration = ""
+                    var epThumb = ""
+                    var topCover = ""
+
+                    reader.beginObject()
+                    while (reader.hasNext()) {
+                        when (reader.nextName()) {
+                            "id" -> epId = reader.nextFlexibleString().trim()
+                            "season" -> {
+                                val s = reader.nextFlexibleString().trim().toIntOrNull()
+                                if (s != null && s >= 0) epSeason = s
+                            }
+                            "episode_num" -> {
+                                val n = reader.nextFlexibleString().trim().toIntOrNull()
+                                if (n != null && n > 0) epNum = n
+                            }
+                            "title" -> epTitle = reader.nextFlexibleString().trim()
+                            "container_extension" -> {
+                                val v = reader.nextFlexibleString().trim()
+                                if (v.isNotBlank()) ext = v
+                            }
+                            "cover" -> topCover = reader.nextFlexibleString().trim()
+                            "info" -> {
+                                if (reader.peek() == JsonToken.BEGIN_OBJECT) {
+                                    var movieImg = ""
+                                    var coverBig = ""
+                                    var infoCover = ""
+                                    reader.beginObject()
+                                    while (reader.hasNext()) {
+                                        when (reader.nextName()) {
+                                            "plot", "description" -> {
+                                                val p = reader.nextFlexibleString().trim()
+                                                if (epPlot.isBlank() && p.isNotBlank()) epPlot = p
+                                            }
+                                            "duration" -> epDuration = reader.nextFlexibleString().trim()
+                                            "movie_image" -> movieImg = reader.nextFlexibleString().trim()
+                                            "cover_big" -> coverBig = reader.nextFlexibleString().trim()
+                                            "cover" -> infoCover = reader.nextFlexibleString().trim()
+                                            else -> reader.skipValue()
+                                        }
+                                    }
+                                    reader.endObject()
+                                    epThumb = movieImg.ifBlank { coverBig }.ifBlank { infoCover }
+                                } else {
+                                    reader.skipValue()
                                 }
                             }
+                            else -> reader.skipValue()
                         }
                     }
+                    reader.endObject()
+                    if (epId.isBlank()) return null
+                    return SeriesEpisode(
+                        id = epId,
+                        seasonNumber = epSeason,
+                        episodeNumber = epNum,
+                        title = epTitle.ifBlank { "Episode $epNum" },
+                        plot = epPlot,
+                        duration = epDuration,
+                        thumbnailUrl = epThumb.ifBlank { topCover },
+                        streamUrl = "$base/series/$username/$password/$epId.$ext",
+                        containerExtension = ext
+                    )
+                }
+
+                fun readEpisodeArray(reader: JsonReader, seasonNum: Int) {
+                    val bucket = rawSeasons.getOrPut(seasonNum) { mutableListOf() }
+                    reader.beginArray()
+                    while (reader.hasNext()) {
+                        val ep = readSingleEpisode(reader, seasonNum, bucket.size + 1)
+                        if (ep != null) {
+                            val targetBucket = rawSeasons.getOrPut(ep.seasonNumber) { mutableListOf() }
+                            targetBucket.add(ep)
+                        }
+                    }
+                    reader.endArray()
+                }
+
+                JsonReader(InputStreamReader(BufferedInputStream(stream, 65_536), Charsets.UTF_8)).use { reader ->
+                    reader.isLenient = true
+                    if (reader.peek() != JsonToken.BEGIN_OBJECT) return@withContext null
+                    reader.beginObject()
+                    while (reader.hasNext()) {
+                        when (reader.nextName()) {
+                            "info" -> {
+                                if (reader.peek() == JsonToken.BEGIN_OBJECT) {
+                                    reader.beginObject()
+                                    while (reader.hasNext()) {
+                                        when (reader.nextName()) {
+                                            "name" -> title = reader.nextFlexibleString().trim()
+                                            "plot", "description" -> {
+                                                val p = reader.nextFlexibleString().trim()
+                                                if (plot.isBlank() && p.isNotBlank()) plot = p
+                                            }
+                                            "cast" -> cast = reader.nextFlexibleString().trim()
+                                            "director" -> director = reader.nextFlexibleString().trim()
+                                            "genre" -> genre = reader.nextFlexibleString().trim()
+                                            "releaseDate", "releasedate" -> {
+                                                val r = reader.nextFlexibleString().trim()
+                                                if (releaseDate.isBlank() && r.isNotBlank()) releaseDate = r
+                                            }
+                                            "rating" -> rating = reader.nextFlexibleString().trim()
+                                            "cover" -> coverUrl = reader.nextFlexibleString().trim()
+                                            "backdrop_path" -> backdropUrl = reader.nextFirstBackdrop()
+                                            "youtube_trailer" -> youtubeTrailer = reader.nextFlexibleString().trim()
+                                            else -> reader.skipValue()
+                                        }
+                                    }
+                                    reader.endObject()
+                                } else {
+                                    reader.skipValue()
+                                }
+                            }
+                            "episodes" -> {
+                                when (reader.peek()) {
+                                    JsonToken.BEGIN_OBJECT -> {
+                                        reader.beginObject()
+                                        while (reader.hasNext()) {
+                                            val seasonKey = reader.nextName()
+                                            val seasonNum = seasonKey.trim().toIntOrNull()
+                                                ?: Regex("\\d+").find(seasonKey)?.value?.toIntOrNull()
+                                                ?: 1
+                                            if (reader.peek() == JsonToken.BEGIN_ARRAY) {
+                                                readEpisodeArray(reader, seasonNum)
+                                            } else {
+                                                reader.skipValue()
+                                            }
+                                        }
+                                        reader.endObject()
+                                    }
+                                    JsonToken.BEGIN_ARRAY -> {
+                                        reader.beginArray()
+                                        var idx = 1
+                                        while (reader.hasNext()) {
+                                            when (reader.peek()) {
+                                                JsonToken.BEGIN_ARRAY -> {
+                                                    readEpisodeArray(reader, idx)
+                                                    idx++
+                                                }
+                                                JsonToken.BEGIN_OBJECT -> {
+                                                    val ep = readSingleEpisode(reader, 1, idx)
+                                                    if (ep != null) {
+                                                        rawSeasons.getOrPut(ep.seasonNumber) { mutableListOf() }.add(ep)
+                                                    }
+                                                    idx++
+                                                }
+                                                else -> reader.skipValue()
+                                            }
+                                        }
+                                        reader.endArray()
+                                    }
+                                    else -> reader.skipValue()
+                                }
+                            }
+                            else -> reader.skipValue()
+                        }
+                    }
+                    reader.endObject()
+                }
+
+                val seasonsMap = sortedMapOf<Int, List<SeriesEpisode>>()
+                rawSeasons.forEach { (seasonNum, list) ->
                     if (list.isNotEmpty()) {
-                        seasonsMap[seasonNum] = list.sortedBy { it.episodeNumber }
+                        seasonsMap[seasonNum] = list
+                            .distinctBy { it.id }
+                            .sortedBy { it.episodeNumber }
                     }
                 }
 
-                val backdrop = info?.get("backdrop_path")?.let { bp ->
-                    when {
-                        bp.isJsonArray && bp.asJsonArray.size() > 0 -> bp.asJsonArray[0].safeString()
-                        bp.isJsonPrimitive -> bp.safeString()
-                        else -> ""
-                    }
-                }.orEmpty()
-
                 SeriesDetails(
-                    title = info?.get("name")?.safeString().orEmpty(),
-                    plot = info?.get("plot")?.safeString().orEmpty(),
-                    cast = info?.get("cast")?.safeString().orEmpty(),
-                    director = info?.get("director")?.safeString().orEmpty(),
-                    genre = info?.get("genre")?.safeString().orEmpty(),
-                    releaseDate = info?.get("releaseDate")?.safeString().orEmpty(),
-                    rating = info?.get("rating")?.safeString().orEmpty(),
-                    coverUrl = info?.get("cover")?.safeString().orEmpty(),
-                    backdropUrl = backdrop,
+                    title = title,
+                    plot = plot,
+                    cast = cast,
+                    director = director,
+                    genre = genre,
+                    releaseDate = releaseDate,
+                    rating = rating,
+                    coverUrl = coverUrl,
+                    backdropUrl = backdropUrl,
                     seasons = seasonsMap,
-                    youtubeTrailer = info?.get("youtube_trailer")?.safeString().orEmpty()
+                    youtubeTrailer = youtubeTrailer
                 )
             }
-        } catch (_: Exception) {
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
             null
         }
     }
@@ -460,7 +606,9 @@ class XtreamApiClient(
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@withContext null
                 val body = response.body?.string().orEmpty()
-                val root = JsonParser.parseString(body).asJsonObject
+                val parsed = JsonParser.parseString(body)
+                if (!parsed.isJsonObject) return@withContext null
+                val root = parsed.asJsonObject
                 val info = root.get("info")?.takeIf { it.isJsonObject }?.asJsonObject
                 val movieData = root.get("movie_data")?.takeIf { it.isJsonObject }?.asJsonObject
                 val backdrop = info?.get("backdrop_path")?.let { bp ->
@@ -490,7 +638,8 @@ class XtreamApiClient(
                     backdropUrl = backdrop.ifBlank { cover }
                 )
             }
-        } catch (_: Exception) {
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
             null
         }
     }
