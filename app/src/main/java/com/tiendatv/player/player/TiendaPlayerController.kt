@@ -1046,8 +1046,12 @@ class TiendaPlayerController(
                 val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
                 val dur = exoPlayer.duration.coerceAtLeast(0L)
                 val bufSec = ((exoPlayer.bufferedPosition - pos).coerceAtLeast(0L) / 1000L).toInt()
-                // Only emit UI position updates while HUD is visible or buffering (zero hidden-HUD recompositions)
-                if (hudVisible || _uiState.value.isBuffering) {
+                val reqForTick = currentRequest
+                val inVodCueWindow = reqForTick != null && !reqForTick.isLive && (
+                    pos <= 200_000L || (dur > 300_000L && (dur - pos) <= 55_000L)
+                )
+                // Emit UI position updates while HUD is visible, buffering, or inside VOD Skip-Intro / End-Credits windows
+                if (hudVisible || _uiState.value.isBuffering || inVodCueWindow) {
                     _uiState.update {
                         it.copy(currentPositionMs = pos, durationMs = dur, bufferedSeconds = bufSec)
                     }

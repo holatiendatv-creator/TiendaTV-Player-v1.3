@@ -527,6 +527,13 @@ fun PlayerScreen(
         state.durationMs > 300_000L &&
         state.currentPositionMs in 4_000L..180_000L &&
         !showEpisodesDrawer && !showAudioDialog && !showSubtitleDialog && !showStillWatchingDialog
+    LaunchedEffect(showSkipIntro) {
+        if (showSkipIntro) {
+            delay(15_000L)
+            skipIntroDismissed = true
+        }
+    }
+
     val showCreditsNextEpisode = !request.isLive &&
         hasNextEpisode &&
         !creditsNextDismissed &&
