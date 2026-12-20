@@ -33,6 +33,7 @@ import com.tiendatv.player.data.repository.CatalogRepository
 import com.tiendatv.player.data.repository.SortMode
 import com.tiendatv.player.data.repository.SyncProgress
 import com.tiendatv.player.player.BufferPreset
+import com.tiendatv.player.player.LiveStreamFormat
 import com.tiendatv.player.player.PlaybackRequest
 import com.tiendatv.player.player.TiendaPlayerController
 import com.tiendatv.player.player.VideoAspectMode
@@ -1395,6 +1396,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         pushProfileRosterIfLinked(updated, s.askProfileOnLaunch, ts)
     }
     fun setBufferPreset(preset: BufferPreset) = viewModelScope.launch { settingsStore.setBufferPreset(preset) }
+    fun setLiveStreamFormat(format: LiveStreamFormat) = viewModelScope.launch { settingsStore.setLiveStreamFormat(format) }
     fun setSoftwareDecoder(prefer: Boolean) = viewModelScope.launch { settingsStore.setPreferSoftwareDecoder(prefer) }
     fun setDefaultAspectMode(mode: VideoAspectMode) = viewModelScope.launch { settingsStore.setDefaultAspectMode(mode) }
     fun setParentalControl(enabled: Boolean, pin: String) = viewModelScope.launch {

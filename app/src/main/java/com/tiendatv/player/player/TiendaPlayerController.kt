@@ -1,5 +1,6 @@
 package com.tiendatv.player.player
 
+import android.app.ActivityManager
 import android.content.Context
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -15,7 +16,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.DecoderReuseEvaluation
@@ -24,6 +25,8 @@ import androidx.media3.exoplayer.source.LoadEventInfo
 import androidx.media3.exoplayer.source.MediaLoadData
 import java.io.IOException
 import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.extractor.ts.TsExtractor
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.upstream.DefaultAllocator
@@ -35,6 +38,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import com.tiendatv.player.config.AppConfig
+import com.tiendatv.player.data.network.NetworkModule
 import com.tiendatv.player.data.local.AppLanguage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -61,6 +65,7 @@ class TiendaPlayerController(
     context: Context,
     private val scope: CoroutineScope,
     private val bufferPreset: BufferPreset,
+    private val liveStreamFormat: LiveStreamFormat = LiveStreamFormat.AUTO,
     private val preferSoftwareDecoder: Boolean,
     private val preferredLanguage: AppLanguage,
     private val defaultAudioLang: String = "auto",
@@ -72,6 +77,9 @@ class TiendaPlayerController(
     companion object {
         @Volatile
         private var activeController: TiendaPlayerController? = null
+
+        /** Session-sticky set of live channel UIDs where HLS (.m3u8) rescued a stuttering .ts stream. */
+        private val preferredHlsUids = java.util.Collections.synchronizedSet(HashSet<String>())
 
         @Synchronized
         fun pauseAnyActive() {
@@ -116,6 +124,9 @@ class TiendaPlayerController(
     @Volatile
     private var forceSoftwareVideoForItem = preferSoftwareDecoder
     private var stallStartedAtMs = 0L
+    private var lastLiveRecoverAtMs = 0L
+    private var activeLiveUrl: String = ""
+    private var currentLiveSpeed = 1.0f
     private val recentLiveStallTimes = ArrayDeque<Long>()
     private var bytesWindowCount = 0L
     private var bytesWindowStartMs = 0L
@@ -240,10 +251,14 @@ class TiendaPlayerController(
                 Player.STATE_READY -> {
                     stallWatchdogJob?.cancel()
                     hasReachedReadyOnce = true
+                    if (currentRequest?.isLive == true && activeLiveUrl.endsWith(".m3u8", ignoreCase = true)) {
+                        currentRequest?.uid?.let { preferredHlsUids.add(it) }
+                    }
                     if (stallStartedAtMs > 0L) {
-                        val stallMs = System.currentTimeMillis() - stallStartedAtMs
+                        val nowMs = System.currentTimeMillis()
+                        val stallMs = nowMs - stallStartedAtMs
                         stallStartedAtMs = 0L
-        recentLiveStallTimes.clear()
+                        lastLiveRecoverAtMs = nowMs
                         val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
                         val bufSec = ((exoPlayer.bufferedPosition - pos).coerceAtLeast(0L) / 1000L).toInt()
                         StreamDiagnostics.recordRecovered(pos, stallMs, bufSec, latestSpeedMbps)
@@ -443,6 +458,15 @@ class TiendaPlayerController(
         // Dedicated Live TV vs. VOD buffer profiles:
         // - Live TV: fast channel zapping & low live-edge drift
         // - VOD (Movies/Series): deep time-prioritized cushion + 5s back-buffer for instant in-RAM audio switching
+        val memClassMb = runCatching {
+            (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.memoryClass ?: 256
+        }.getOrDefault(256)
+        val vodTargetBytes = when {
+            memClassMb <= 192 -> 36 * 1024 * 1024
+            memClassMb <= 384 -> 64 * 1024 * 1024
+            else -> 128 * 1024 * 1024
+        }
+
         val loadControl = if (isLiveMode) {
             val (liveMinMs, liveMaxMs, liveStartMs, liveRebufMs) = when (bufferPreset) {
                 BufferPreset.HIGH -> intArrayOf(20_000, 20_000, 2_500, 5_000)
@@ -466,28 +490,24 @@ class TiendaPlayerController(
                     bufferPreset.bufferForPlaybackAfterRebufferMs
                 )
                 .setBackBuffer(5_000, true)
-                .setTargetBufferBytes(C.LENGTH_UNSET)
-                .setPrioritizeTimeOverSizeThresholds(true)
+                .setTargetBufferBytes(vodTargetBytes)
+                .setPrioritizeTimeOverSizeThresholds(false)
                 .build()
         }
 
-        // Native HttpURLConnection DataSource (matches TiviMate): direct RAM streaming, zero Firestick flash I/O overhead
-        val dataSourceFactory = DefaultHttpDataSource.Factory()
+        // OkHttpDataSource with IPv4-first DNS, pooled sockets, and stock VLC User-Agent
+        val dataSourceFactory = OkHttpDataSource.Factory(
+            if (isLiveMode) NetworkModule.streamClient else NetworkModule.vodStreamClient
+        )
             .setUserAgent(AppConfig.STREAM_USER_AGENT)
-            .setDefaultRequestProperties(
-                mapOf(
-                    "Connection" to "keep-alive",
-                    "Accept" to "*/*"
-                )
-            )
-            .setAllowCrossProtocolRedirects(true)
-            .setKeepPostFor302Redirects(true)
-            .setConnectTimeoutMs(if (isLiveMode) 12_000 else 20_000)
-            .setReadTimeoutMs(if (isLiveMode) 12_000 else 45_000)
             .setTransferListener(transferListener)
 
         val extractorsFactory = DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
+            .setTsExtractorFlags(
+                DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
+                    DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
+            )
             .setTsExtractorTimestampSearchBytes(TsExtractor.DEFAULT_TIMESTAMP_SEARCH_BYTES * 2)
 
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
@@ -522,6 +542,9 @@ class TiendaPlayerController(
         exoPlayer.setAudioAttributes(audioAttributes, true)
         exoPlayer.setWakeMode(C.WAKE_MODE_NETWORK)
         exoPlayer.setHandleAudioBecomingNoisy(true)
+        if (!isLiveMode) {
+            exoPlayer.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+        }
         exoPlayer.playWhenReady = true
         exoPlayer.addListener(playerListener)
         exoPlayer.addAnalyticsListener(analyticsListener)
@@ -654,6 +677,12 @@ class TiendaPlayerController(
         hasRenderedFirstVideoFrame = false
         forceSoftwareVideoForItem = preferSoftwareDecoder
         stallStartedAtMs = 0L
+        lastLiveRecoverAtMs = 0L
+        recentLiveStallTimes.clear()
+        if (currentLiveSpeed != 1.0f) {
+            currentLiveSpeed = 1.0f
+            exoPlayer.setPlaybackSpeed(1.0f)
+        }
         latestSpeedMbps = 0.0
         val initHost = runCatching { Uri.parse(request.streamUrl).host.orEmpty() }.getOrDefault("")
         StreamDiagnostics.startSession(request.title, request.isLive, bufferPreset.name, initHost)
@@ -691,8 +720,14 @@ class TiendaPlayerController(
             }
         }
 
+        val initialUrl = if (request.isLive) {
+            resolveInitialLiveUrl(request.uid, request.streamUrl)
+        } else {
+            request.streamUrl
+        }
+        activeLiveUrl = initialUrl
         val mediaItem = MediaItem.Builder()
-            .setUri(request.streamUrl)
+            .setUri(initialUrl)
             .build()
 
         val startPos = if (!request.isLive && request.resumePositionMs > 5_000L) request.resumePositionMs else C.TIME_UNSET
@@ -722,15 +757,46 @@ class TiendaPlayerController(
         }
     }
 
+    private fun resolveInitialLiveUrl(uid: String, rawUrl: String): String {
+        val wantHls = when (liveStreamFormat) {
+            LiveStreamFormat.HLS -> true
+            LiveStreamFormat.TS -> false
+            LiveStreamFormat.AUTO -> preferredHlsUids.contains(uid)
+        }
+        return when {
+            wantHls && rawUrl.endsWith(".ts", ignoreCase = true) -> rawUrl.dropLast(3) + ".m3u8"
+            !wantHls && liveStreamFormat == LiveStreamFormat.TS && rawUrl.endsWith(".m3u8", ignoreCase = true) ->
+                rawUrl.dropLast(5) + ".ts"
+            else -> rawUrl
+        }
+    }
+
+    private fun liveRebufferTargetMs(): Long = when (bufferPreset) {
+        BufferPreset.HIGH -> 5_000L
+        BufferPreset.MAX -> 7_000L
+        else -> 3_000L
+    }
+
     private fun startLiveStallWatchdog() {
         if (stallWatchdogJob?.isActive == true) return
-        val timeoutMs = if (hasReachedReadyOnce) 8_000L else 14_000L
+        val timeoutMs = if (hasReachedReadyOnce) (liveRebufferTargetMs() + 8_000L) else 15_000L
+        val startBufMs = (exoPlayer.bufferedPosition - exoPlayer.currentPosition).coerceAtLeast(0L)
         stallWatchdogJob = scope.launch {
             delay(timeoutMs)
             if (isReleased) return@launch
             val req = currentRequest ?: return@launch
             if (req.isLive && exoPlayer.playWhenReady && exoPlayer.playbackState == Player.STATE_BUFFERING) {
-                scheduleReconnect("Live stream stalled — reconnecting")
+                val nowBufMs = (exoPlayer.bufferedPosition - exoPlayer.currentPosition).coerceAtLeast(0L)
+                // If the buffer is actively growing toward the rebuffer target, grant one 6s grace window
+                if (nowBufMs - startBufMs >= 600L) {
+                    delay(6_000L)
+                    if (isReleased) return@launch
+                    if (exoPlayer.playWhenReady && exoPlayer.playbackState == Player.STATE_BUFFERING) {
+                        scheduleReconnect("Live stream stalled — reconnecting")
+                    }
+                } else {
+                    scheduleReconnect("Live stream stalled — reconnecting")
+                }
             }
         }
     }
@@ -778,21 +844,27 @@ class TiendaPlayerController(
             delay(delayMs)
             if (isReleased) return@launch
             val resumeAt = if (req.isLive) 0L else exoPlayer.currentPosition.coerceAtLeast(req.resumePositionMs)
-            val reconnectUrl = if (req.isLive && retryCount % 2 == 0) {
-                when {
-                    req.streamUrl.endsWith(".ts", ignoreCase = true) ->
-                        req.streamUrl.dropLast(3) + ".m3u8"
-                    req.streamUrl.endsWith(".m3u8", ignoreCase = true) ->
-                        req.streamUrl.dropLast(5) + ".ts"
-                    else -> req.streamUrl
+            val baseLiveUrl = if (req.isLive) resolveInitialLiveUrl(req.uid, req.streamUrl) else req.streamUrl
+            val reconnectUrl = if (req.isLive && liveStreamFormat == LiveStreamFormat.AUTO) {
+                // On repeated stalls or odd/even retries in AUTO mode, alternate between .ts and HLS .m3u8
+                val useAlt = reason.startsWith("Repeated stalls") || (retryCount % 2 == 1 && activeLiveUrl.endsWith(".ts", ignoreCase = true))
+                if (useAlt) {
+                    when {
+                        activeLiveUrl.endsWith(".ts", ignoreCase = true) -> activeLiveUrl.dropLast(3) + ".m3u8"
+                        activeLiveUrl.endsWith(".m3u8", ignoreCase = true) -> activeLiveUrl.dropLast(5) + ".ts"
+                        else -> baseLiveUrl
+                    }
+                } else {
+                    baseLiveUrl
                 }
             } else {
-                req.streamUrl
+                baseLiveUrl
             }
-            if (reconnectUrl != req.streamUrl) {
+            if (req.isLive && reconnectUrl != activeLiveUrl) {
                 val proto = if (reconnectUrl.endsWith(".m3u8", ignoreCase = true)) "HLS .m3u8" else "MPEG-TS .ts"
                 StreamDiagnostics.recordEngineSwitch(0L, "Live failover -> $proto")
             }
+            activeLiveUrl = reconnectUrl
             val mediaItem = MediaItem.Builder().setUri(reconnectUrl).build()
             val startPos = if (!req.isLive && resumeAt > 5_000L) resumeAt else C.TIME_UNSET
             if (req.isLive) {
@@ -969,6 +1041,7 @@ class TiendaPlayerController(
             var lastLivePosMs = -1L
             var silentFreezeSec = 0
             var vodBlackScreenSec = 0
+            var vodSilentStallSec = 0
             while (!isReleased) {
                 val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
                 val dur = exoPlayer.duration.coerceAtLeast(0L)
@@ -984,6 +1057,19 @@ class TiendaPlayerController(
                 if (req != null && req.isLive && exoPlayer.playWhenReady && retryJob?.isActive != true) {
                     val pbState = exoPlayer.playbackState
                     if (pbState == Player.STATE_READY) {
+                        // Imperceptible 0.97x live cushion builder: quietly rebuilds 1-2s of safety buffer after dips
+                        if (exoPlayer.isPlaying) {
+                            val recentlyRecovered = lastLiveRecoverAtMs > 0L && (System.currentTimeMillis() - lastLiveRecoverAtMs) < 25_000L
+                            val desiredSpeed = when {
+                                bufSec < 2 || (recentlyRecovered && bufSec < 5) -> 0.97f
+                                bufSec >= 5 -> 1.0f
+                                else -> currentLiveSpeed
+                            }
+                            if (desiredSpeed != currentLiveSpeed) {
+                                currentLiveSpeed = desiredSpeed
+                                exoPlayer.setPlaybackSpeed(desiredSpeed)
+                            }
+                        }
                         if (pos == lastLivePosMs && latestSpeedMbps < 0.05) {
                             silentFreezeSec++
                             if (silentFreezeSec >= 10) {
@@ -1000,6 +1086,22 @@ class TiendaPlayerController(
                 } else {
                     lastLivePosMs = -1L
                     silentFreezeSec = 0
+                    if (currentLiveSpeed != 1.0f) {
+                        currentLiveSpeed = 1.0f
+                        exoPlayer.setPlaybackSpeed(1.0f)
+                    }
+                    // VOD silent-stall watchdog: recover cleanly at exact timestamp if HTTP socket stalls silently for 18s
+                    if (req != null && !req.isLive && exoPlayer.playWhenReady && retryJob?.isActive != true &&
+                        exoPlayer.playbackState == Player.STATE_BUFFERING && latestSpeedMbps < 0.05
+                    ) {
+                        vodSilentStallSec++
+                        if (vodSilentStallSec >= 18) {
+                            vodSilentStallSec = 0
+                            scheduleReconnect("VOD stream stalled — reconnecting")
+                        }
+                    } else {
+                        vodSilentStallSec = 0
+                    }
                     // VOD black-screen safety net: if audio advances for 5s with 0 rendered video frames
                     // (e.g. MediaTek OMX HW decoder choking on a specific H.264/HEVC profile), retry once
                     // with Android's built-in software video decoder before offering External Player.

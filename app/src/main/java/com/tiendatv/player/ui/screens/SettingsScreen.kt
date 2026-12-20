@@ -113,6 +113,7 @@ import com.tiendatv.player.data.local.ViewerProfile
 import com.tiendatv.player.data.network.NetworkDiagResult
 import com.tiendatv.player.data.network.XtreamAccountDetails
 import com.tiendatv.player.player.BufferPreset
+import com.tiendatv.player.player.LiveStreamFormat
 import com.tiendatv.player.player.StreamDiagnostics
 import com.tiendatv.player.player.VideoAspectMode
 import com.tiendatv.player.ui.components.GlassCard
@@ -181,6 +182,7 @@ fun SettingsScreen(
     onSelectTheme: (String) -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
     onSelectBuffer: (BufferPreset) -> Unit,
+    onSelectLiveFormat: (LiveStreamFormat) -> Unit = {},
     onToggleSoftwareDecoder: (Boolean) -> Unit,
     onSelectAspectMode: (VideoAspectMode) -> Unit,
     onToggleOpenOnLastChannel: (Boolean) -> Unit,
@@ -832,6 +834,16 @@ fun SettingsScreen(
                                         GlassPillButton(text = strings.bufferBalanced, primary = settings.bufferPreset == BufferPreset.BALANCED, horizontalPadding = 12.dp, verticalPadding = 8.dp, onClick = { onSelectBuffer(BufferPreset.BALANCED) })
                                         GlassPillButton(text = strings.bufferHigh, primary = settings.bufferPreset == BufferPreset.HIGH, horizontalPadding = 12.dp, verticalPadding = 8.dp, onClick = { onSelectBuffer(BufferPreset.HIGH) })
                                         GlassPillButton(text = strings.bufferMax, primary = settings.bufferPreset == BufferPreset.MAX, horizontalPadding = 12.dp, verticalPadding = 8.dp, onClick = { onSelectBuffer(BufferPreset.MAX) })
+                                    }
+                                }
+
+                                // Live TV Stream Format (Auto / MPEG-TS / HLS)
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(strings.liveFormatLabel, color = c.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        GlassPillButton(text = strings.autoLabel, primary = settings.liveStreamFormat == LiveStreamFormat.AUTO, horizontalPadding = 12.dp, verticalPadding = 8.dp, onClick = { onSelectLiveFormat(LiveStreamFormat.AUTO) })
+                                        GlassPillButton(text = strings.liveFormatTs, primary = settings.liveStreamFormat == LiveStreamFormat.TS, horizontalPadding = 12.dp, verticalPadding = 8.dp, onClick = { onSelectLiveFormat(LiveStreamFormat.TS) })
+                                        GlassPillButton(text = strings.liveFormatHls, primary = settings.liveStreamFormat == LiveStreamFormat.HLS, horizontalPadding = 12.dp, verticalPadding = 8.dp, onClick = { onSelectLiveFormat(LiveStreamFormat.HLS) })
                                     }
                                 }
 

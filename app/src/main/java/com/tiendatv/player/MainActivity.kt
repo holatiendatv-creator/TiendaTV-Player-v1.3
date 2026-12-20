@@ -188,6 +188,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
             val sharedLiveController = if (keepLiveController) {
                 remember(
                     state.settings.bufferPreset,
+                    state.settings.liveStreamFormat,
                     state.settings.preferSoftwareDecoder,
                     state.settings.language,
                     state.settings.defaultAudioLang,
@@ -197,6 +198,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                         context = appContext,
                         scope = liveScope,
                         bufferPreset = state.settings.bufferPreset,
+                        liveStreamFormat = state.settings.liveStreamFormat,
                         preferSoftwareDecoder = state.settings.preferSoftwareDecoder,
                         preferredLanguage = state.settings.language,
                         defaultAudioLang = state.settings.defaultAudioLang,
@@ -617,6 +619,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         onSelectTheme = { viewModel.setThemeId(it) },
                                                         onSelectLanguage = { viewModel.setLanguage(it) },
                                                         onSelectBuffer = { viewModel.setBufferPreset(it) },
+                                                        onSelectLiveFormat = { viewModel.setLiveStreamFormat(it) },
                                                         onToggleSoftwareDecoder = { viewModel.setSoftwareDecoder(it) },
                                                         onSelectAspectMode = { viewModel.setDefaultAspectMode(it) },
                                                         onToggleOpenOnLastChannel = { viewModel.setOpenOnLastChannel(it) },

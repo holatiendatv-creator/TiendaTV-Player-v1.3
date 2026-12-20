@@ -12,33 +12,44 @@ enum class BufferPreset(
     val bufferForPlaybackAfterRebufferMs: Int
 ) {
     LOW(
-        minBufferMs = 20_000,
-        maxBufferMs = 20_000,
-        bufferForPlaybackMs = 2_500,
-        bufferForPlaybackAfterRebufferMs = 5_000
+        minBufferMs = 25_000,
+        maxBufferMs = 30_000,
+        bufferForPlaybackMs = 1_500,
+        bufferForPlaybackAfterRebufferMs = 3_500
     ),
     BALANCED(
         minBufferMs = 60_000,
-        maxBufferMs = 60_000,
-        bufferForPlaybackMs = 4_500,
-        bufferForPlaybackAfterRebufferMs = 10_000
+        maxBufferMs = 75_000,
+        bufferForPlaybackMs = 2_000,
+        bufferForPlaybackAfterRebufferMs = 5_000
     ),
     HIGH(
         minBufferMs = 90_000,
-        maxBufferMs = 90_000,
-        bufferForPlaybackMs = 6_000,
-        bufferForPlaybackAfterRebufferMs = 14_000
+        maxBufferMs = 105_000,
+        bufferForPlaybackMs = 2_500,
+        bufferForPlaybackAfterRebufferMs = 7_000
     ),
     MAX(
         minBufferMs = 120_000,
-        maxBufferMs = 120_000,
-        bufferForPlaybackMs = 8_000,
-        bufferForPlaybackAfterRebufferMs = 18_000
+        maxBufferMs = 135_000,
+        bufferForPlaybackMs = 3_000,
+        bufferForPlaybackAfterRebufferMs = 9_000
     );
 
     companion object {
         fun fromName(name: String?): BufferPreset =
             entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: BALANCED
+    }
+}
+
+enum class LiveStreamFormat {
+    AUTO,
+    TS,
+    HLS;
+
+    companion object {
+        fun fromName(name: String?): LiveStreamFormat =
+            entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: AUTO
     }
 }
 

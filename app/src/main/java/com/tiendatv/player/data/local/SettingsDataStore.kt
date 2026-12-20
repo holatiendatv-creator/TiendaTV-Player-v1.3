@@ -15,6 +15,7 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.tiendatv.player.config.AppConfig
 import com.tiendatv.player.player.BufferPreset
+import com.tiendatv.player.player.LiveStreamFormat
 import com.tiendatv.player.player.VideoAspectMode
 import com.tiendatv.player.ui.theme.themePresetForId
 import kotlinx.coroutines.flow.Flow
@@ -76,6 +77,7 @@ data class UserSettings(
     val themeId: String = "noche",
     val language: AppLanguage = AppLanguage.ES,
     val bufferPreset: BufferPreset = BufferPreset.BALANCED,
+    val liveStreamFormat: LiveStreamFormat = LiveStreamFormat.AUTO,
     val preferSoftwareDecoder: Boolean = false,
     val defaultAspectMode: VideoAspectMode = VideoAspectMode.FIT,
     val parentalEnabled: Boolean = false,
@@ -137,6 +139,7 @@ class SettingsDataStore(private val context: Context) {
         val THEME_ID = stringPreferencesKey("theme_id")
         val LANGUAGE = stringPreferencesKey("language")
         val BUFFER_PRESET = stringPreferencesKey("buffer_preset")
+        val LIVE_STREAM_FORMAT = stringPreferencesKey("live_stream_format")
         val PREFER_SOFTWARE_DECODER = booleanPreferencesKey("prefer_software_decoder")
         val DEFAULT_ASPECT_MODE = stringPreferencesKey("default_aspect_mode")
         val PARENTAL_ENABLED = booleanPreferencesKey("parental_enabled")
@@ -190,6 +193,7 @@ class SettingsDataStore(private val context: Context) {
             themeId = resolvedPreset.id,
             language = AppLanguage.fromCode(activeVp.languageCode ?: prefs[Keys.LANGUAGE]),
             bufferPreset = BufferPreset.fromName(prefs[Keys.BUFFER_PRESET]),
+            liveStreamFormat = LiveStreamFormat.fromName(prefs[Keys.LIVE_STREAM_FORMAT]),
             preferSoftwareDecoder = prefs[Keys.PREFER_SOFTWARE_DECODER] ?: false,
             defaultAspectMode = VideoAspectMode.fromName(prefs[Keys.DEFAULT_ASPECT_MODE]),
             parentalEnabled = prefs[Keys.PARENTAL_ENABLED] ?: false,
@@ -242,6 +246,10 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setBufferPreset(preset: BufferPreset) {
         context.tiendaDataStore.edit { it[Keys.BUFFER_PRESET] = preset.name }
+    }
+
+    suspend fun setLiveStreamFormat(format: LiveStreamFormat) {
+        context.tiendaDataStore.edit { it[Keys.LIVE_STREAM_FORMAT] = format.name }
     }
 
     suspend fun setPreferSoftwareDecoder(prefer: Boolean) {

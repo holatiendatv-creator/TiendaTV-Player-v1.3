@@ -180,6 +180,7 @@ fun PlayerScreen(
     val isSharedController = sharedController != null
     val controller = sharedController ?: remember(
         settings.bufferPreset,
+        settings.liveStreamFormat,
         settings.preferSoftwareDecoder,
         settings.language,
         settings.defaultAudioLang,
@@ -190,6 +191,7 @@ fun PlayerScreen(
             context = context,
             scope = scope,
             bufferPreset = settings.bufferPreset,
+            liveStreamFormat = settings.liveStreamFormat,
             preferSoftwareDecoder = settings.preferSoftwareDecoder,
             preferredLanguage = settings.language,
             defaultAudioLang = settings.defaultAudioLang,
