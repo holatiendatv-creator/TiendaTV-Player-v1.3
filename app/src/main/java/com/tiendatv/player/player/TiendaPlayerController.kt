@@ -1094,12 +1094,12 @@ class TiendaPlayerController(
                         currentLiveSpeed = 1.0f
                         exoPlayer.setPlaybackSpeed(1.0f)
                     }
-                    // VOD silent-stall watchdog: recover cleanly at exact timestamp if HTTP socket stalls silently for 18s
+                    // VOD silent-stall watchdog: recover cleanly at exact timestamp only when buffer is truly empty and HTTP socket stalls silently for 25s
                     if (req != null && !req.isLive && exoPlayer.playWhenReady && retryJob?.isActive != true &&
-                        exoPlayer.playbackState == Player.STATE_BUFFERING && latestSpeedMbps < 0.05
+                        exoPlayer.playbackState == Player.STATE_BUFFERING && bufSec == 0 && latestSpeedMbps < 0.05
                     ) {
                         vodSilentStallSec++
-                        if (vodSilentStallSec >= 18) {
+                        if (vodSilentStallSec >= 25) {
                             vodSilentStallSec = 0
                             scheduleReconnect("VOD stream stalled — reconnecting")
                         }

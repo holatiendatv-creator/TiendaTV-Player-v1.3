@@ -69,7 +69,7 @@ object NetworkModule {
     /**
      * Client tuned for Movies & Series VOD streaming:
      * - Warm connection pooling for instant Skip Intro, +/-10s seeks, and Next Episode transitions
-     * - 18s read timeout so silently hung server sockets recover quickly instead of spinning 45s
+     * - 30s read timeout so paused VOD buffer refills never trip false ExecutionExceptions while hung sockets still recover
      */
     val vodStreamClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -77,7 +77,7 @@ object NetworkModule {
             .protocols(listOf(Protocol.HTTP_1_1))
             .connectionPool(ConnectionPool(4, 30, TimeUnit.SECONDS))
             .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(18, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .retryOnConnectionFailure(true)
