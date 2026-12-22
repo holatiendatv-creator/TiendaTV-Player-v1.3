@@ -1,6 +1,7 @@
 package com.tiendatv.player.data.local
 
 import androidx.room.Entity
+import androidx.room.Fts4
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
@@ -73,6 +74,13 @@ data class MediaItemEntity(
     val addedTimestamp: Long = 0L,
     val channelNumber: Int = 0,
     val isAdult: Boolean = false
+)
+
+@Fts4(contentEntity = MediaItemEntity::class)
+@Entity(tableName = "media_items_fts")
+data class MediaItemFtsEntity(
+    val name: String,
+    val plot: String
 )
 
 @Entity(

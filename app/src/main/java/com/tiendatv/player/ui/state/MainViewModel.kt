@@ -178,6 +178,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             checkMacActivation(silent = true)
             refreshPromoFlyers()
         }
+        viewModelScope.launch(Dispatchers.IO) {
+            delay(2_200L)
+            runCatching { repo.ensureFtsIndexReady(application) }
+        }
         var checkedStartupPrompt = false
         viewModelScope.launch {
             settingsStore.settingsFlow.collectLatest { settings ->

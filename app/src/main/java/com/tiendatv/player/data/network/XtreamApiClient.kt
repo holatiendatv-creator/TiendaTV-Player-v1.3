@@ -72,6 +72,9 @@ data class MovieDetails(
 class XtreamApiClient(
     private val client: OkHttpClient = NetworkModule.apiClient
 ) {
+    private val expDateFormat = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    }
 
     fun normalizeServerUrl(raw: String): String {
         val trimmed = raw.trim().removeSuffix("/")
@@ -137,7 +140,7 @@ class XtreamApiClient(
                 val expRaw = userInfo?.get("exp_date")?.safeString().orEmpty()
                 val expFormatted = expRaw.toLongOrNull()?.let { sec ->
                     if (sec > 0) {
-                        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(sec * 1000L))
+                        expDateFormat.get()?.format(Date(sec * 1000L)).orEmpty()
                     } else ""
                 } ?: expRaw
                 val maxConn = userInfo?.get("max_connections")?.safeString().orEmpty()

@@ -74,6 +74,9 @@ data class ProfileRosterPayload(
 )
 
 object DeviceSyncClient {
+    private val expDisplayFormat = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+    }
     private val gson = Gson()
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private const val CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -126,7 +129,7 @@ object DeviceSyncClient {
                 val expEpoch = userInfo?.get("exp_date")?.asString?.toLongOrNull()
                 val (expFmt, daysLeft) = if (expEpoch != null && expEpoch > 0L) {
                     val expMs = expEpoch * 1000L
-                    val fmt = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(expMs))
+                    val fmt = expDisplayFormat.get()?.format(Date(expMs)).orEmpty()
                     val diffDays = TimeUnit.MILLISECONDS.toDays(expMs - System.currentTimeMillis()).toInt()
                     fmt to diffDays
                 } else {

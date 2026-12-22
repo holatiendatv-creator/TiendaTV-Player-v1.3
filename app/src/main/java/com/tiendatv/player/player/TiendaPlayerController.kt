@@ -81,15 +81,18 @@ class TiendaPlayerController(
         /** Session-sticky set of live channel UIDs where HLS (.m3u8) rescued a stuttering .ts stream. */
         private val preferredHlsUids = java.util.Collections.synchronizedSet(HashSet<String>())
 
-        @Synchronized
         fun pauseAnyActive() {
-            activeController?.pauseForBackground()
+            val current = synchronized(this) { activeController }
+            current?.pauseForBackground()
         }
 
-        @Synchronized
         fun releaseAnyActive() {
-            activeController?.release()
-            activeController = null
+            val toRelease = synchronized(this) {
+                val prev = activeController
+                activeController = null
+                prev
+            }
+            toRelease?.release()
         }
     }
 
@@ -392,11 +395,13 @@ class TiendaPlayerController(
     }
 
     init {
-        // Kill any previous player instance before creating a new one
-        synchronized(Companion) {
-            activeController?.takeIf { it !== this }?.release()
+        // Atomically swap activeController under lock, then release previous player outside lock
+        val previousController = synchronized(Companion) {
+            val prev = activeController?.takeIf { it !== this }
             activeController = this
+            prev
         }
+        previousController?.release()
 
         val effectiveAudioLang = when (defaultAudioLang.lowercase(Locale.ROOT)) {
             "en" -> AppLanguage.EN

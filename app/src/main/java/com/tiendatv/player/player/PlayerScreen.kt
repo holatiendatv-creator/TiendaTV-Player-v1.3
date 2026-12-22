@@ -1476,8 +1476,11 @@ fun PlayerScreen(
                     .padding(24.dp)
             ) {
                 // Top-Right: Clean Date & Time Clock (+ HD/4K badge if available)
-                val clockText = remember(lastInteractionMs, controlsVisible) {
-                    SimpleDateFormat(if (settings.use24HourClock) "EEE, MMM d, HH:mm" else "EEE, MMM d, h:mm a", Locale.getDefault()).format(Date())
+                val clockFormat = remember(settings.use24HourClock) {
+                    SimpleDateFormat(if (settings.use24HourClock) "EEE, MMM d, HH:mm" else "EEE, MMM d, h:mm a", Locale.getDefault())
+                }
+                val clockText = remember(lastInteractionMs, controlsVisible, clockFormat) {
+                    clockFormat.format(Date())
                 }
                 Row(
                     modifier = Modifier

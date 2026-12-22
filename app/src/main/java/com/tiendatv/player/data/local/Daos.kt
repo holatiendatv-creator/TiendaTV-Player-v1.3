@@ -164,6 +164,79 @@ interface MediaItemDao {
         LIMIT :limit
         """
     )
+
+    @Query(
+        """
+        SELECT COUNT(*) FROM media_items
+        JOIN media_items_fts ON media_items.rowid = media_items_fts.docid
+        WHERE media_items_fts MATCH :ftsQuery
+          AND media_items.profileId = :profileId
+          AND media_items.type = :type
+          AND (:categoryId = '' OR media_items.categoryId = :categoryId)
+          AND (:includeAdult = 1 OR media_items.isAdult = 0)
+        """
+    )
+    suspend fun countFilteredFts(
+        profileId: Long,
+        type: String,
+        categoryId: String,
+        ftsQuery: String,
+        includeAdult: Boolean
+    ): Int
+
+    @Query(
+        """
+        SELECT media_items.* FROM media_items
+        JOIN media_items_fts ON media_items.rowid = media_items_fts.docid
+        WHERE media_items_fts MATCH :ftsQuery
+          AND media_items.profileId = :profileId
+          AND media_items.type = :type
+          AND (:categoryId = '' OR media_items.categoryId = :categoryId)
+          AND (:includeAdult = 1 OR media_items.isAdult = 0)
+        ORDER BY
+          CASE WHEN :sortMode = 'RECENT' THEN media_items.addedTimestamp END DESC,
+          CASE WHEN :sortMode = 'RATING' THEN media_items.rating END DESC,
+          CASE WHEN :sortMode = 'AZ' THEN media_items.name END ASC,
+          CASE WHEN :sortMode = 'ZA' THEN media_items.name END DESC,
+          media_items.channelNumber ASC,
+          media_items.name ASC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun queryCatalogFts(
+        profileId: Long,
+        type: String,
+        categoryId: String,
+        ftsQuery: String,
+        sortMode: String,
+        includeAdult: Boolean,
+        limit: Int,
+        offset: Int
+    ): List<MediaItemEntity>
+
+    @Query(
+        """
+        SELECT media_items.* FROM media_items
+        JOIN media_items_fts ON media_items.rowid = media_items_fts.docid
+        WHERE media_items_fts MATCH :ftsQuery
+          AND media_items.profileId = :profileId
+          AND (:type = '' OR media_items.type = :type)
+          AND (:includeAdult = 1 OR media_items.isAdult = 0)
+        ORDER BY
+          CASE WHEN media_items.name LIKE '%' || :rawQuery || '%' THEN 0 ELSE 1 END,
+          media_items.rating DESC, media_items.addedTimestamp DESC, media_items.name ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun searchGlobalFts(
+        profileId: Long,
+        type: String,
+        ftsQuery: String,
+        rawQuery: String,
+        includeAdult: Boolean,
+        limit: Int = 100
+    ): List<MediaItemEntity>
+
     suspend fun searchByTitleOnly(
         profileId: Long,
         type: String,

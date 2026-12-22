@@ -1,5 +1,6 @@
 package com.tiendatv.player.data.repository
 
+import android.content.Context
 import androidx.room.withTransaction
 import com.tiendatv.player.config.AppConfig
 import com.tiendatv.player.data.local.CategoryEntity
@@ -58,6 +59,39 @@ class CatalogRepository(
     private val profileDao = db.profileDao()
     private val categoryDao = db.categoryDao()
     private val mediaDao = db.mediaItemDao()
+
+    @Volatile
+    private var ftsIndexReady: Boolean = false
+
+    /**
+     * Populates the FTS4 search index asynchronously on Dispatchers.IO once after upgrade so
+     * startup never blocks on 80k-100k+ existing rows. While false, searches transparently use LIKE.
+     */
+    suspend fun ensureFtsIndexReady(context: Context) = withContext(Dispatchers.IO) {
+        if (ftsIndexReady) return@withContext
+        val prefs = context.applicationContext.getSharedPreferences("tiendatv_fts_prefs", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("fts_index_ready_v2", false)) {
+            ftsIndexReady = true
+            return@withContext
+        }
+        runCatching {
+            db.openHelper.writableDatabase.execSQL(
+                "INSERT INTO media_items_fts(media_items_fts) VALUES('rebuild')"
+            )
+            prefs.edit().putBoolean("fts_index_ready_v2", true).apply()
+            ftsIndexReady = true
+        }
+    }
+
+    private fun buildFtsPrefixQuery(raw: String): String {
+        val tokens = raw.trim()
+            .lowercase(java.util.Locale.ROOT)
+            .split(Regex("[^\\p{L}\\p{Nd}]+"))
+            .filter { it.isNotEmpty() }
+            .take(6)
+        if (tokens.isEmpty()) return ""
+        return tokens.joinToString(" ") { "$it*" }
+    }
     private val favoriteDao = db.favoriteDao()
     private val historyDao = db.watchHistoryDao()
     private val epgDao = db.epgDao()
@@ -736,6 +770,24 @@ class CatalogRepository(
             val page = if (offset >= filtered.size) emptyList() else filtered.subList(offset, minOf(offset + limit, filtered.size))
             return@withContext filtered.size to page
         }
+        val ftsQuery = if (q.isNotBlank() && ftsIndexReady) buildFtsPrefixQuery(q) else ""
+        if (ftsQuery.isNotBlank()) {
+            val ftsResult = runCatching {
+                val totalFts = mediaDao.countFilteredFts(profileId, type, categoryId, ftsQuery, includeAdult)
+                val itemsFts = mediaDao.queryCatalogFts(
+                    profileId = profileId,
+                    type = type,
+                    categoryId = categoryId,
+                    ftsQuery = ftsQuery,
+                    sortMode = sortMode.name,
+                    includeAdult = includeAdult,
+                    limit = limit,
+                    offset = offset
+                )
+                totalFts to itemsFts
+            }.getOrNull()
+            if (ftsResult != null) return@withContext ftsResult
+        }
         val total = mediaDao.countFiltered(profileId, type, categoryId, q, includeAdult)
         val items = mediaDao.queryCatalog(
             profileId = profileId,
@@ -756,8 +808,16 @@ class CatalogRepository(
         query: String,
         includeAdult: Boolean
     ): List<MediaItemEntity> = withContext(Dispatchers.IO) {
-        if (query.trim().length < 2) return@withContext emptyList()
-        mediaDao.searchGlobal(profileId, type, query.trim(), includeAdult)
+        val clean = query.trim()
+        if (clean.length < 2) return@withContext emptyList()
+        val ftsQuery = if (ftsIndexReady) buildFtsPrefixQuery(clean) else ""
+        if (ftsQuery.isNotBlank()) {
+            val ftsHits = runCatching {
+                mediaDao.searchGlobalFts(profileId, type, ftsQuery, clean, includeAdult)
+            }.getOrNull()
+            if (ftsHits != null) return@withContext ftsHits
+        }
+        mediaDao.searchGlobal(profileId, type, clean, includeAdult)
     }
 
     suspend fun getFeatured(profileId: Long, type: String, includeAdult: Boolean, limit: Int = 18): List<MediaItemEntity> =

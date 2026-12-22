@@ -21,9 +21,13 @@ import java.util.zip.GZIPInputStream
 class EpgParser(
     private val client: OkHttpClient = NetworkModule.apiClient
 ) {
-    private val xmltvFormatWithTz = SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US)
-    private val xmltvFormatNoTz = SimpleDateFormat("yyyyMMddHHmmss", Locale.US).apply {
-        timeZone = TimeZone.getTimeZone("UTC")
+    private val xmltvFormatWithTz = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US)
+    }
+    private val xmltvFormatNoTz = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yyyyMMddHHmmss", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
     }
 
     suspend fun importXmltv(
@@ -126,16 +130,12 @@ class EpgParser(
         if (raw.isNullOrBlank()) return 0L
         val clean = raw.trim()
         return try {
-            synchronized(xmltvFormatWithTz) {
-                xmltvFormatWithTz.parse(clean)?.time
-            } ?: synchronized(xmltvFormatNoTz) {
-                xmltvFormatNoTz.parse(clean.take(14))?.time
-            } ?: 0L
+            xmltvFormatWithTz.get()?.parse(clean)?.time
+                ?: xmltvFormatNoTz.get()?.parse(clean.take(14))?.time
+                ?: 0L
         } catch (_: Exception) {
             try {
-                synchronized(xmltvFormatNoTz) {
-                    xmltvFormatNoTz.parse(clean.take(14))?.time ?: 0L
-                }
+                xmltvFormatNoTz.get()?.parse(clean.take(14))?.time ?: 0L
             } catch (_: Exception) {
                 0L
             }
