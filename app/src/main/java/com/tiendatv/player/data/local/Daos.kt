@@ -155,18 +155,6 @@ interface MediaItemDao {
 
     @Query(
         """
-        SELECT * FROM media_items
-        WHERE profileId = :profileId
-          AND (:type = '' OR type = :type)
-          AND name LIKE '%' || :query || '%'
-          AND (:includeAdult = 1 OR isAdult = 0)
-        ORDER BY rating DESC, addedTimestamp DESC, name ASC
-        LIMIT :limit
-        """
-    )
-
-    @Query(
-        """
         SELECT COUNT(*) FROM media_items
         JOIN media_items_fts ON media_items.rowid = media_items_fts.docid
         WHERE media_items_fts MATCH :ftsQuery
@@ -237,6 +225,17 @@ interface MediaItemDao {
         limit: Int = 100
     ): List<MediaItemEntity>
 
+    @Query(
+        """
+        SELECT * FROM media_items
+        WHERE profileId = :profileId
+          AND (:type = '' OR type = :type)
+          AND name LIKE '%' || :query || '%'
+          AND (:includeAdult = 1 OR isAdult = 0)
+        ORDER BY rating DESC, addedTimestamp DESC, name ASC
+        LIMIT :limit
+        """
+    )
     suspend fun searchByTitleOnly(
         profileId: Long,
         type: String,
