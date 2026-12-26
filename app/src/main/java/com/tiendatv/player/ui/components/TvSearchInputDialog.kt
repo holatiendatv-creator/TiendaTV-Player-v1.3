@@ -148,10 +148,12 @@ fun TvSearchInputDialog(
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(
                                 onSearch = {
+                                    onQueryChange(tfv.text)
                                     keyboardController?.hide()
                                     onDismiss()
                                 },
                                 onDone = {
+                                    onQueryChange(tfv.text)
                                     keyboardController?.hide()
                                     onDismiss()
                                 }
@@ -178,7 +180,7 @@ fun TvSearchInputDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     GlassPillButton(
-                        text = "Clear",
+                        text = strings.clearAction,
                         icon = Icons.Rounded.Close,
                         onClick = {
                             tfv = TextFieldValue("")
@@ -191,6 +193,7 @@ fun TvSearchInputDialog(
                         text = strings.confirm,
                         primary = true,
                         onClick = {
+                            onQueryChange(tfv.text)
                             keyboardController?.hide()
                             onDismiss()
                         }

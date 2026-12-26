@@ -173,6 +173,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
         ProvideSmoothTvScrolling {
             val moviesScrollMemory = remember { mutableStateMapOf<String, Triple<String?, Int, Int>>() }
             val seriesScrollMemory = remember { mutableStateMapOf<String, Triple<String?, Int, Int>>() }
+            val searchScrollMemory = remember { mutableStateMapOf<String, Triple<String?, Int, Int>>() }
             val liveScrollMemory = remember { mutableStateMapOf<String, Triple<String?, Int, Int>>() }
             val activePlayback = state.activePlayback
             val appContext = LocalContext.current.applicationContext
@@ -589,20 +590,31 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         )
                                                     }
 
-                                                    NavTab.SEARCH -> SearchScreen(
-                                                        query = state.globalSearchQuery,
-                                                        selectedTypeFilter = state.globalSearchTypeFilter,
-                                                        results = state.globalSearchResults,
-                                                        favoriteUids = state.favoriteUids,
-                                                        strings = strings,
-                                                        onQueryChange = { viewModel.updateGlobalSearch(it) },
-                                                        onSelectTypeFilter = {
-                                                            viewModel.updateGlobalSearch(state.globalSearchQuery, it)
-                                                        },
-                                                        onOpenItem = { viewModel.openMedia(it) },
-                                                        onToggleFavorite = { viewModel.toggleFavorite(it) },
-                                                        entryFocusRequester = searchEntryFocus
-                                                    )
+                                                    NavTab.SEARCH -> {
+                                                        val searchKey = "${state.globalSearchQuery}|${state.globalSearchTypeFilter}"
+                                                        val searchSaved = searchScrollMemory[searchKey]
+                                                        SearchScreen(
+                                                            query = state.globalSearchQuery,
+                                                            selectedTypeFilter = state.globalSearchTypeFilter,
+                                                            results = state.globalSearchResults,
+                                                            favoriteUids = state.favoriteUids,
+                                                            strings = strings,
+                                                            onQueryChange = { viewModel.updateGlobalSearch(it) },
+                                                            onSelectTypeFilter = {
+                                                                viewModel.updateGlobalSearch(state.globalSearchQuery, it)
+                                                            },
+                                                            onOpenItem = { viewModel.openMedia(it) },
+                                                            onToggleFavorite = { viewModel.toggleFavorite(it) },
+                                                            entryFocusRequester = searchEntryFocus,
+                                                            initialFocusedUid = searchSaved?.first,
+                                                            initialScrollIndex = searchSaved?.second ?: 0,
+                                                            initialScrollOffset = searchSaved?.third ?: 0,
+                                                            onSaveScrollFocus = { uid, idx, off ->
+                                                                searchScrollMemory[searchKey] = Triple(uid, idx, off)
+                                                            },
+                                                            isSearching = state.globalSearchLoading
+                                                        )
+                                                    }
 
                                                     NavTab.SETTINGS -> SettingsScreen(
                                                         settings = state.settings,

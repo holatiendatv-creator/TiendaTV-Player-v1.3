@@ -1391,7 +1391,7 @@ private fun ProfilesSubScreen(
                 }
                 if (isPrincipal && vp.id != "principal") {
                     GlassPillButton(
-                        text = "Edit",
+                        text = strings.editAction,
                         horizontalPadding = 12.dp,
                         verticalPadding = 7.dp,
                         onClick = { viewerPendingEdit = vp }
@@ -1864,6 +1864,8 @@ private fun NetworkDiagnosticsSubScreen(
     onTestAgain: () -> Unit
 ) {
     val c = LocalTiendaColors.current
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1872,6 +1874,7 @@ private fun NetworkDiagnosticsSubScreen(
     ) {
         SubScreenHeader(title = strings.diagnosticsMenu, subtitle = strings.diagSubtitle, onBack = onBack)
         LazyColumn(
+            state = listState,
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -1917,7 +1920,15 @@ private fun NetworkDiagnosticsSubScreen(
                 text = if (running) "..." else strings.testAgain,
                 icon = Icons.Rounded.Refresh,
                 primary = true,
-                onClick = onTestAgain
+                modifier = Modifier.onFocusChanged { focusState ->
+                    if (focusState.isFocused) {
+                        scope.launch { listState.animateScrollToItem(0) }
+                    }
+                },
+                onClick = {
+                    scope.launch { listState.animateScrollToItem(0) }
+                    onTestAgain()
+                }
             )
         }
         item {

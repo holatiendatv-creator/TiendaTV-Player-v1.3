@@ -590,10 +590,12 @@ fun CatalogGridScreen(
             var historyActionItem by remember { mutableStateOf<MediaItemEntity?>(null) }
             var historyDialogOpenedAtMs by remember { mutableStateOf(0L) }
             var prevCategoryId by remember { mutableStateOf(selectedCategoryId) }
+            var prevSearchQuery by remember { mutableStateOf(searchQuery) }
 
-            LaunchedEffect(selectedCategoryId) {
-                if (prevCategoryId != selectedCategoryId) {
+            LaunchedEffect(selectedCategoryId, searchQuery) {
+                if (prevCategoryId != selectedCategoryId || prevSearchQuery != searchQuery) {
                     prevCategoryId = selectedCategoryId
+                    prevSearchQuery = searchQuery
                     gridState.scrollToItem(0)
                 }
             }
@@ -651,7 +653,20 @@ fun CatalogGridScreen(
                     }
             }
 
-            LazyVerticalGrid(
+            if (items.isEmpty() && searchQuery.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = strings.searchNoResults,
+                        color = c.textSecondary,
+                        fontSize = 14.sp
+                    )
+                }
+            } else LazyVerticalGrid(
                 state = gridState,
                 columns = GridCells.Fixed(fixedColumns),
                 contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 28.dp),

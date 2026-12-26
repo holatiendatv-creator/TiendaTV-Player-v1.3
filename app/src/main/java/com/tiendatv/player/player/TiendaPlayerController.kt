@@ -435,6 +435,7 @@ class TiendaPlayerController(
 
         val renderersFactory = DefaultRenderersFactory(context)
             .setEnableDecoderFallback(true)
+            .setAllowedVideoJoiningTimeMs(5_000L)
             .setMediaCodecSelector(MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
                 val decoders = MediaCodecSelector.DEFAULT.getDecoderInfos(
                     mimeType,
@@ -481,7 +482,7 @@ class TiendaPlayerController(
             DefaultLoadControl.Builder()
                 .setAllocator(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
                 .setBufferDurationsMs(liveMinMs, liveMaxMs, liveStartMs, liveRebufMs)
-                .setBackBuffer(0, false)
+                .setBackBuffer(3_000, false)
                 .setTargetBufferBytes(C.LENGTH_UNSET)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build()
@@ -517,16 +518,39 @@ class TiendaPlayerController(
 
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
             .setLoadErrorHandlingPolicy(
-                object : DefaultLoadErrorHandlingPolicy(8) {
+                object : DefaultLoadErrorHandlingPolicy(10) {
                     override fun getRetryDelayMsFor(
                         loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo
                     ): Long {
                         val ex = loadErrorInfo.exception
-                        if (ex is HttpDataSource.InvalidResponseCodeException &&
-                            (ex.responseCode == 403 || ex.responseCode == 401)
-                        ) {
-                            // Fail out immediately on expired 403/401 token so watchdog fetches fresh root URL
-                            return C.TIME_UNSET
+                        val attempt = loadErrorInfo.errorCount.coerceAtLeast(1)
+                        if (ex is HttpDataSource.InvalidResponseCodeException) {
+                            val code = ex.responseCode
+                            if (code == 401 || code == 403 || code == 410) {
+                                // Fail out immediately on expired/unauthorized token so watchdog fetches fresh URL
+                                return C.TIME_UNSET
+                            }
+                            // Retry transient IPTV edge 5xx/429 and live HLS rollover 404 in place without flushing RAM buffer
+                            val isTransientHttp = code in 500..599 || code == 429 || (isLiveMode && code == 404)
+                            if (isTransientHttp) {
+                                return when (attempt) {
+                                    1 -> 350L
+                                    2 -> 700L
+                                    3 -> 1_200L
+                                    4 -> 2_000L
+                                    else -> 3_000L
+                                }
+                            }
+                        }
+                        if (ex is HttpDataSource.HttpDataSourceException || ex is IOException) {
+                            // Fast in-place socket recovery while existing RAM buffer keeps playing
+                            return when (attempt) {
+                                1 -> 350L
+                                2 -> 700L
+                                3 -> 1_200L
+                                4 -> 2_000L
+                                else -> 3_000L
+                            }
                         }
                         return super.getRetryDelayMsFor(loadErrorInfo)
                     }
@@ -547,6 +571,7 @@ class TiendaPlayerController(
         exoPlayer.setAudioAttributes(audioAttributes, true)
         exoPlayer.setWakeMode(C.WAKE_MODE_NETWORK)
         exoPlayer.setHandleAudioBecomingNoisy(true)
+        exoPlayer.videoChangeFrameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
         if (!isLiveMode) {
             exoPlayer.setSeekParameters(SeekParameters.CLOSEST_SYNC)
         }

@@ -118,6 +118,7 @@ data class MainUiState(
 
     // Global search
     val globalSearchQuery: String = "",
+    val globalSearchLoading: Boolean = false,
     val globalSearchTypeFilter: String = "",
     val globalSearchResults: List<MediaItemEntity> = emptyList(),
 
@@ -942,9 +943,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateGlobalSearch(query: String, typeFilter: String = _state.value.globalSearchTypeFilter) {
-        _state.update { it.copy(globalSearchQuery = query, globalSearchTypeFilter = typeFilter) }
+        val trimmedInput = query.trim()
+        val shouldSearch = trimmedInput.length >= 2
+        _state.update {
+            it.copy(
+                globalSearchQuery = query,
+                globalSearchTypeFilter = typeFilter,
+                globalSearchLoading = shouldSearch,
+                globalSearchResults = if (shouldSearch) it.globalSearchResults else emptyList()
+            )
+        }
         val profile = _state.value.activeProfile ?: return
         searchDebounceJob?.cancel()
+        if (!shouldSearch) return
         searchDebounceJob = viewModelScope.launch {
             delay(180L)
             val includeAdult = includeAdultContent()
@@ -961,7 +972,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val actorJob = if (runActor) async { ActorSearchClient.findTitlesByActor(trimmed) } else null
 
             val titleResults = localJob.await()
-            _state.update { it.copy(globalSearchResults = titleResults) }
+            _state.update {
+                it.copy(
+                    globalSearchResults = titleResults,
+                    globalSearchLoading = false
+                )
+            }
 
             if (actorJob != null) {
                 val actorTitles = actorJob.await()

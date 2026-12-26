@@ -70,7 +70,7 @@ class CatalogRepository(
     suspend fun ensureFtsIndexReady(context: Context) = withContext(Dispatchers.IO) {
         if (ftsIndexReady) return@withContext
         val prefs = context.applicationContext.getSharedPreferences("tiendatv_fts_prefs", Context.MODE_PRIVATE)
-        if (prefs.getBoolean("fts_index_ready_v2", false)) {
+        if (prefs.getBoolean("fts_index_ready_v3", false)) {
             ftsIndexReady = true
             return@withContext
         }
@@ -78,7 +78,7 @@ class CatalogRepository(
             db.openHelper.writableDatabase.execSQL(
                 "INSERT INTO media_items_fts(media_items_fts) VALUES('rebuild')"
             )
-            prefs.edit().putBoolean("fts_index_ready_v2", true).apply()
+            prefs.edit().putBoolean("fts_index_ready_v3", true).apply()
             ftsIndexReady = true
         }
     }
@@ -786,7 +786,7 @@ class CatalogRepository(
                 )
                 totalFts to itemsFts
             }.getOrNull()
-            if (ftsResult != null) return@withContext ftsResult
+            if (ftsResult != null && ftsResult.first > 0) return@withContext ftsResult
         }
         val total = mediaDao.countFiltered(profileId, type, categoryId, q, includeAdult)
         val items = mediaDao.queryCatalog(
@@ -815,7 +815,7 @@ class CatalogRepository(
             val ftsHits = runCatching {
                 mediaDao.searchGlobalFts(profileId, type, ftsQuery, clean, includeAdult)
             }.getOrNull()
-            if (ftsHits != null) return@withContext ftsHits
+            if (!ftsHits.isNullOrEmpty()) return@withContext ftsHits
         }
         mediaDao.searchGlobal(profileId, type, clean, includeAdult)
     }

@@ -303,7 +303,8 @@ fun ContinueWatchingCard(
     modifier: Modifier = Modifier,
     onFocused: (() -> Unit)? = null,
     onRemove: (() -> Unit)? = null,
-    removeLabel: String = "Quitar"
+    removeLabel: String = "Remove",
+    cancelLabel: String = "Cancel"
 ) {
     val c = LocalTiendaColors.current
     val shape = RoundedCornerShape(16.dp)
@@ -448,7 +449,7 @@ fun ContinueWatchingCard(
                         }
                     )
                     GlassPillButton(
-                        text = "Cancelar",
+                        text = cancelLabel,
                         darkGlass = true,
                         onClick = {
                             if (System.currentTimeMillis() - openedAtMs > 450L) {

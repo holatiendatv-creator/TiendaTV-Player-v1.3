@@ -118,6 +118,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import coil.compose.AsyncImage
+import coil.size.Precision
 import coil.imageLoader
 import coil.request.ImageRequest
 import com.tiendatv.player.data.local.CategoryEntity
@@ -1402,8 +1403,16 @@ fun PlayerScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (ch.logoUrl.isNotBlank()) {
+                                        val logoCtx = LocalContext.current
+                                        val logoReq = remember(ch.logoUrl) {
+                                            ImageRequest.Builder(logoCtx)
+                                                .data(ch.logoUrl)
+                                                .size(96, 96)
+                                                .precision(Precision.INEXACT)
+                                                .build()
+                                        }
                                         AsyncImage(
-                                            model = ch.logoUrl,
+                                            model = logoReq,
                                             contentDescription = ch.name,
                                             contentScale = ContentScale.Fit,
                                             modifier = Modifier

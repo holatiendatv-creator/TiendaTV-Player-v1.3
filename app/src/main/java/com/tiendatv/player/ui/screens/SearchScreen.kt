@@ -19,9 +19,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -61,15 +63,27 @@ fun SearchScreen(
     onSelectTypeFilter: (String) -> Unit,
     onOpenItem: (MediaItemEntity) -> Unit,
     onToggleFavorite: (MediaItemEntity) -> Unit,
-    entryFocusRequester: FocusRequester? = null
+    entryFocusRequester: FocusRequester? = null,
+    initialFocusedUid: String? = null,
+    initialScrollIndex: Int = 0,
+    initialScrollOffset: Int = 0,
+    onSaveScrollFocus: (focusedUid: String?, index: Int, offset: Int) -> Unit = { _, _, _ -> },
+    isSearching: Boolean = false
 ) {
     val c = LocalTiendaColors.current
-    val gridState = rememberLazyGridState()
+    val gridState = rememberLazyGridState(
+        initialFirstVisibleItemIndex = initialScrollIndex,
+        initialFirstVisibleItemScrollOffset = initialScrollOffset
+    )
 
     var showSearchDialog by remember { mutableStateOf(false) }
     var restoreFocusTick by remember { mutableIntStateOf(0) }
     val searchPillFocus = remember { FocusRequester() }
     val filterAllFocus = remember { FocusRequester() }
+    var lastFocusedMediaUid by remember(query, selectedTypeFilter) { mutableStateOf(initialFocusedUid) }
+    val lastFocusedPosterFocus = remember { FocusRequester() }
+    var prevQuery by remember { mutableStateOf(query) }
+    var prevFilter by remember { mutableStateOf(selectedTypeFilter) }
 
     // Deterministically restore focus back to the search pill AFTER the dialog window finishes closing
     // so D-pad focus never jumps away and you can search again immediately (2nd, 3rd, 10th search).
@@ -80,10 +94,41 @@ fun SearchScreen(
         }
     }
 
-    // Always scroll results back to the top when query or filter changes
+    // Restore exact poster focus & scroll position when returning via Back from Movie/Series Detail
+    LaunchedEffect(Unit) {
+        val restoreUid = initialFocusedUid
+        if (restoreUid != null && results.isNotEmpty()) {
+            val targetIdx = results.indexOfFirst { it.uid == restoreUid }
+            if (targetIdx >= 0) {
+                val isVisible = gridState.layoutInfo.visibleItemsInfo.any { it.index == targetIdx }
+                if (!isVisible) {
+                    gridState.scrollToItem((targetIdx - 4).coerceAtLeast(0))
+                }
+                delay(80L)
+                runCatching { lastFocusedPosterFocus.requestFocus() }
+            }
+        }
+    }
+
+    DisposableEffect(query, selectedTypeFilter) {
+        onDispose {
+            onSaveScrollFocus(
+                lastFocusedMediaUid,
+                gridState.firstVisibleItemIndex,
+                gridState.firstVisibleItemScrollOffset
+            )
+        }
+    }
+
+    // Only scroll results back to the top when query or filter actually changes (not on Back return)
     LaunchedEffect(query, selectedTypeFilter) {
-        if (gridState.firstVisibleItemIndex > 0) {
-            gridState.scrollToItem(0)
+        if (prevQuery != query || prevFilter != selectedTypeFilter) {
+            prevQuery = query
+            prevFilter = selectedTypeFilter
+            lastFocusedMediaUid = null
+            if (gridState.firstVisibleItemIndex > 0) {
+                gridState.scrollToItem(0)
+            }
         }
     }
 
@@ -231,6 +276,20 @@ fun SearchScreen(
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(text = strings.searchMinChars, color = c.textSecondary, fontSize = 14.sp)
             }
+        } else if (isSearching && results.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator(
+                        color = c.accent,
+                        strokeWidth = 2.5.dp,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(text = strings.searchingLabel, color = c.textSecondary, fontSize = 14.sp)
+                }
+            }
         } else if (results.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(text = strings.searchNoResults, color = c.textSecondary, fontSize = 14.sp)
@@ -245,10 +304,28 @@ fun SearchScreen(
                 modifier = Modifier.fillMaxSize()
             ) {
                 items(results, key = { it.uid }) { media ->
+                    val isLastFocused = media.uid == lastFocusedMediaUid
                     PosterMediaCard(
                         item = media,
                         isFavorite = favoriteUids.contains(media.uid),
-                        onClick = { onOpenItem(media) },
+                        modifier = if (isLastFocused) Modifier.focusRequester(lastFocusedPosterFocus) else Modifier,
+                        onFocused = {
+                            lastFocusedMediaUid = media.uid
+                            onSaveScrollFocus(
+                                media.uid,
+                                gridState.firstVisibleItemIndex,
+                                gridState.firstVisibleItemScrollOffset
+                            )
+                        },
+                        onClick = {
+                            lastFocusedMediaUid = media.uid
+                            onSaveScrollFocus(
+                                media.uid,
+                                gridState.firstVisibleItemIndex,
+                                gridState.firstVisibleItemScrollOffset
+                            )
+                            onOpenItem(media)
+                        },
                         onToggleFavorite = { onToggleFavorite(media) }
                     )
                 }
