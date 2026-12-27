@@ -154,7 +154,7 @@ object NetworkModule {
             .protocols(listOf(Protocol.HTTP_1_1))
             .connectionPool(ConnectionPool(4, 30, TimeUnit.SECONDS))
             .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .retryOnConnectionFailure(true)

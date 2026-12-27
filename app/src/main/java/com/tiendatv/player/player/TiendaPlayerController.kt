@@ -146,9 +146,12 @@ class TiendaPlayerController(
     private var activeLiveUrl: String = ""
     private var currentLiveSpeed = 1.0f
     private val recentLiveStallTimes = ArrayDeque<Long>()
+    private val recentVodStallTimes = ArrayDeque<Long>()
     private val liveSiblingStallTimes = ArrayDeque<Long>()
     private var bytesWindowCount = 0L
     private var bytesWindowStartMs = 0L
+    @Volatile
+    private var lastBytesTransferredAtMs = 0L
     @Volatile
     private var latestSpeedMbps = 0.0
 
@@ -167,6 +170,7 @@ class TiendaPlayerController(
             if (!isNetwork || bytesTransferred <= 0) return
             bytesWindowCount += bytesTransferred
             val now = System.currentTimeMillis()
+            lastBytesTransferredAtMs = now
             val elapsed = now - bytesWindowStartMs
             if (elapsed >= 1_000L) {
                 val mbps = (bytesWindowCount * 8.0) / (elapsed * 1000.0)
@@ -266,7 +270,19 @@ class TiendaPlayerController(
                             recentLiveStallTimes.addLast(nowMs)
                             if (recentLiveStallTimes.size >= 2) {
                                 recentLiveStallTimes.clear()
+        recentVodStallTimes.clear()
                                 scheduleReconnect("Repeated stalls (2 in 90s)")
+                                return
+                            }
+                        } else if (currentRequest?.isLive == false && exoPlayer.playWhenReady && retryJob?.isActive != true) {
+                            while (recentVodStallTimes.isNotEmpty() && nowMs - recentVodStallTimes.first() > 90_000L) {
+                                recentVodStallTimes.removeFirst()
+                            }
+                            recentVodStallTimes.addLast(nowMs)
+                            if (recentVodStallTimes.size >= 2) {
+                                recentVodStallTimes.clear()
+                                runCatching { NetworkModule.vodStreamClient.connectionPool.evictAll() }
+                                scheduleReconnect("Repeated VOD stalls (2 in 90s)")
                                 return
                             }
                         }
@@ -497,7 +513,7 @@ class TiendaPlayerController(
         val vodTargetBytes = when {
             memClassMb <= 192 -> 36 * 1024 * 1024
             memClassMb <= 384 -> 64 * 1024 * 1024
-            else -> 128 * 1024 * 1024
+            else -> 160 * 1024 * 1024
         }
 
         val loadControl = if (isLiveMode) {
@@ -525,7 +541,8 @@ class TiendaPlayerController(
                 )
                 .setBackBuffer(5_000, true)
                 .setTargetBufferBytes(vodTargetBytes)
-                .setPrioritizeTimeOverSizeThresholds(false)
+                // Keep Firestick (<=384MB heap) strictly byte-capped to prevent OOM; allow full time cushion on Shield (>=512MB)
+                .setPrioritizeTimeOverSizeThresholds(memClassMb >= 512)
                 .build()
         }
 
@@ -911,6 +928,9 @@ class TiendaPlayerController(
         retryJob = scope.launch {
             delay(delayMs)
             if (isReleased) return@launch
+            if (!req.isLive) {
+                runCatching { NetworkModule.vodStreamClient.connectionPool.evictAll() }
+            }
             val resumeAt = if (req.isLive) 0L else exoPlayer.currentPosition.coerceAtLeast(req.resumePositionMs)
             val baseLiveUrl = if (req.isLive) resolveInitialLiveUrl(req.uid, req.streamUrl) else req.streamUrl
             val reconnectUrl = if (req.isLive && liveStreamFormat == LiveStreamFormat.AUTO) {
@@ -1133,7 +1153,13 @@ class TiendaPlayerController(
             var silentFreezeSec = 0
             var vodBlackScreenSec = 0
             var vodSilentStallSec = 0
+            var lastVodBufPosMs = -1L
             while (!isReleased) {
+                val nowTickMs = System.currentTimeMillis()
+                if (lastBytesTransferredAtMs > 0L && nowTickMs - lastBytesTransferredAtMs > 2_500L && latestSpeedMbps > 0.0) {
+                    latestSpeedMbps = 0.0
+                    StreamDiagnostics.updateSpeed(0.0)
+                }
                 val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
                 val dur = exoPlayer.duration.coerceAtLeast(0L)
                 val bufSec = ((exoPlayer.bufferedPosition - pos).coerceAtLeast(0L) / 1000L).toInt()
@@ -1186,17 +1212,26 @@ class TiendaPlayerController(
                         currentLiveSpeed = 1.0f
                         exoPlayer.setPlaybackSpeed(1.0f)
                     }
-                    // VOD silent-stall watchdog: recover cleanly at exact timestamp only when buffer is truly empty and HTTP socket stalls silently for 25s
+                    // VOD silent-stall watchdog: recover cleanly at exact timestamp if buffer stops growing for 10s
                     if (req != null && !req.isLive && exoPlayer.playWhenReady && retryJob?.isActive != true &&
-                        exoPlayer.playbackState == Player.STATE_BUFFERING && bufSec == 0 && latestSpeedMbps < 0.05
+                        exoPlayer.playbackState == Player.STATE_BUFFERING
                     ) {
-                        vodSilentStallSec++
-                        if (vodSilentStallSec >= 25) {
+                        val curBufPos = exoPlayer.bufferedPosition.coerceAtLeast(pos)
+                        if (lastVodBufPosMs < 0L || curBufPos - lastVodBufPosMs >= 500L) {
+                            lastVodBufPosMs = curBufPos
                             vodSilentStallSec = 0
-                            scheduleReconnect("VOD stream stalled — reconnecting")
+                        } else {
+                            vodSilentStallSec++
+                            if (vodSilentStallSec >= 10) {
+                                vodSilentStallSec = 0
+                                lastVodBufPosMs = -1L
+                                runCatching { NetworkModule.vodStreamClient.connectionPool.evictAll() }
+                                scheduleReconnect("VOD buffer stalled (10s) — reconnecting")
+                            }
                         }
                     } else {
                         vodSilentStallSec = 0
+                        lastVodBufPosMs = -1L
                     }
                     // VOD black-screen safety net: if audio advances for 5s with 0 rendered video frames
                     // (e.g. MediaTek OMX HW decoder choking on a specific H.264/HEVC profile), retry once
