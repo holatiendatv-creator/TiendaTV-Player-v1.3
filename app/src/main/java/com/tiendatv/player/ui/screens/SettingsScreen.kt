@@ -1864,136 +1864,151 @@ private fun NetworkDiagnosticsSubScreen(
     onTestAgain: () -> Unit
 ) {
     val c = LocalTiendaColors.current
-    val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
+    val testAgainFocus = remember { FocusRequester() }
+    val streamDiag by StreamDiagnostics.snapshot.collectAsState()
+
+    LaunchedEffect(Unit) {
+        delay(60L)
+        runCatching { testAgainFocus.requestFocus() }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(top = 18.dp, start = 14.dp, end = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(top = 14.dp, bottom = 16.dp, start = 14.dp, end = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        SubScreenHeader(title = strings.diagnosticsMenu, subtitle = strings.diagSubtitle, onBack = onBack)
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(bottom = 36.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+        // Pinned Header Row: Back + Title on left, Test Again button pinned on right (never scrolls off-screen)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    DiagStatusCard(
-                        icon = Icons.Rounded.Wifi,
-                        title = strings.internetCheck,
-                        subtitle = if (running) "..." else if (diag != null) "${diag.internetMs} ms" else "-",
-                        ok = diag?.internetOk == true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    DiagStatusCard(
-                        icon = Icons.Rounded.Cloud,
-                        title = strings.tiendatvServerCheck,
-                        subtitle = if (running) "..." else if (diag != null) "${diag.tiendatvMs} ms" else "-",
-                        ok = diag?.tiendatvOk == true,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    DiagStatusCard(
-                        icon = Icons.Rounded.Dns,
-                        title = strings.playlistServerCheck,
-                        subtitle = if (running) "..." else if (diag != null) "${diag.playlistMs} ms" else "-",
-                        ok = diag?.playlistOk == true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    DiagStatusCard(
-                        icon = Icons.Rounded.Verified,
-                        title = strings.planCheck,
-                        subtitle = if (running) "..." else diag?.planSummary ?: "-",
-                        ok = diag?.planOk == true,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+            Box(modifier = Modifier.weight(1f)) {
+                SubScreenHeader(title = strings.diagnosticsMenu, subtitle = strings.diagSubtitle, onBack = onBack)
             }
-        }
-        item {
+            Spacer(modifier = Modifier.width(14.dp))
             GlassPillButton(
                 text = if (running) "..." else strings.testAgain,
                 icon = Icons.Rounded.Refresh,
                 primary = true,
-                modifier = Modifier.onFocusChanged { focusState ->
-                    if (focusState.isFocused) {
-                        scope.launch { listState.animateScrollToItem(0) }
-                    }
-                },
-                onClick = {
-                    scope.launch { listState.animateScrollToItem(0) }
-                    onTestAgain()
-                }
+                modifier = Modifier.focusRequester(testAgainFocus),
+                onClick = onTestAgain
             )
         }
-        item {
-            val streamDiag by StreamDiagnostics.snapshot.collectAsState()
-            SettingsGroupCard(title = strings.diagnosticsSection.uppercase()) {
-                if (streamDiag.title.isBlank()) {
-                    Text(strings.diagnosticsEmpty, color = c.textSecondary, fontSize = 13.sp)
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "${streamDiag.title} | Server: ${streamDiag.serverHost.ifBlank { "-" }} | Buffer: ${streamDiag.bufferPreset}",
-                            color = c.textPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f)
-                        )
-                        GlassPillButton(
-                            text = strings.clearLog,
-                            horizontalPadding = 12.dp,
-                            verticalPadding = 6.dp,
-                            onClick = { StreamDiagnostics.clear() }
-                        )
-                    }
-                    Text(
-                        text = "Video: ${streamDiag.videoInfo.ifBlank { "-" }} | Audio: ${streamDiag.audioInfo.ifBlank { "-" }}",
-                        color = c.textSecondary,
-                        fontSize = 12.5.sp
-                    )
-                    Text(
-                        text = "Decoder: ${streamDiag.decoderName.ifBlank { "-" }} | RAM: ${streamDiag.heapUsedMb}/${streamDiag.heapMaxMb} MB",
-                        color = c.textSecondary,
-                        fontSize = 12.5.sp
-                    )
-                    Text(
-                        text = "Speed: ${String.format(Locale.US, "%.1f", streamDiag.lastSpeedMbps)} Mbps (peak ${String.format(Locale.US, "%.1f", streamDiag.peakSpeedMbps)} Mbps) | Stalls: ${streamDiag.stallCount} | Reconnects: ${streamDiag.reconnectCount} | Net Errors: ${streamDiag.loadErrorCount} | Dropped: ${streamDiag.droppedFrames}",
-                        color = c.accent,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    if (streamDiag.events.isNotEmpty()) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(c.glassSurface)
-                                .border(1.dp, c.glassBorder, RoundedCornerShape(10.dp))
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+
+        // Compact 4-Column Status Strip (always visible at top — zero scrolling needed to read all 4 checks)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            DiagStatusCard(
+                icon = Icons.Rounded.Wifi,
+                title = strings.internetCheck,
+                subtitle = if (running) "..." else if (diag != null) "${diag.internetMs} ms" else "-",
+                ok = diag?.internetOk == true,
+                modifier = Modifier.weight(1f)
+            )
+            DiagStatusCard(
+                icon = Icons.Rounded.Cloud,
+                title = strings.tiendatvServerCheck,
+                subtitle = if (running) "..." else if (diag != null) "${diag.tiendatvMs} ms" else "-",
+                ok = diag?.tiendatvOk == true,
+                modifier = Modifier.weight(1f)
+            )
+            DiagStatusCard(
+                icon = Icons.Rounded.Dns,
+                title = strings.playlistServerCheck,
+                subtitle = if (running) "..." else if (diag != null) "${diag.playlistMs} ms" else "-",
+                ok = diag?.playlistOk == true,
+                modifier = Modifier.weight(1f)
+            )
+            DiagStatusCard(
+                icon = Icons.Rounded.Verified,
+                title = strings.planCheck,
+                subtitle = if (running) "..." else diag?.planSummary ?: "-",
+                ok = diag?.planOk == true,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // Stream Diagnostics Card (clean scrollable area below pinned header & status strip)
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            item {
+                SettingsGroupCard(title = strings.diagnosticsSection.uppercase()) {
+                    if (streamDiag.title.isBlank()) {
+                        Text(strings.diagnosticsEmpty, color = c.textSecondary, fontSize = 13.sp)
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            streamDiag.events.take(8).forEach { line ->
-                                Text(
-                                    text = line,
-                                    color = c.textPrimary.copy(alpha = 0.9f),
-                                    fontSize = 11.5.sp
-                                )
+                            Text(
+                                text = "${streamDiag.title} | Server: ${streamDiag.serverHost.ifBlank { "-" }} | Buffer: ${streamDiag.bufferPreset}",
+                                color = c.textPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            GlassPillButton(
+                                text = strings.clearLog,
+                                horizontalPadding = 12.dp,
+                                verticalPadding = 6.dp,
+                                onClick = { StreamDiagnostics.clear() }
+                            )
+                        }
+                        Text(
+                            text = "Video: ${streamDiag.videoInfo.ifBlank { "-" }} | Audio: ${streamDiag.audioInfo.ifBlank { "-" }}",
+                            color = c.textSecondary,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Decoder: ${streamDiag.decoderName.ifBlank { "-" }} | RAM: ${streamDiag.heapUsedMb}/${streamDiag.heapMaxMb} MB",
+                            color = c.textSecondary,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Speed: ${String.format(Locale.US, "%.1f", streamDiag.lastSpeedMbps)} Mbps (peak ${String.format(Locale.US, "%.1f", streamDiag.peakSpeedMbps)} Mbps) | Stalls: ${streamDiag.stallCount} | Reconnects: ${streamDiag.reconnectCount} | Net Errors: ${streamDiag.loadErrorCount} | Dropped: ${streamDiag.droppedFrames}",
+                            color = c.accent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (streamDiag.events.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(c.glassSurface)
+                                    .border(1.dp, c.glassBorder, RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                streamDiag.events.take(8).forEach { line ->
+                                    Text(
+                                        text = line,
+                                        color = c.textPrimary.copy(alpha = 0.9f),
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
-        }
         }
     }
 }
@@ -2011,18 +2026,31 @@ private fun DiagStatusCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 16.dp),
+                .padding(horizontal = 12.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Icon(icon, contentDescription = null, tint = c.accent, modifier = Modifier.size(24.dp))
+            Icon(icon, contentDescription = null, tint = c.accent, modifier = Modifier.size(20.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, color = c.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                Text(subtitle, color = c.textSecondary, fontSize = 13.sp)
+                Text(
+                    text = title,
+                    color = c.textPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    color = c.textSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             Box(
                 modifier = Modifier
-                    .size(12.dp)
+                    .size(10.dp)
                     .clip(CircleShape)
                     .background(if (ok) Color(0xFF10B981) else c.danger)
             )

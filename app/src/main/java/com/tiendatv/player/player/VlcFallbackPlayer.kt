@@ -329,6 +329,14 @@ fun VlcFallbackPlayer(
     }
 
     DisposableEffect(mediaPlayer, libVLC) {
+        val host = runCatching { Uri.parse(request.streamUrl).host.orEmpty() }.getOrDefault("")
+        StreamDiagnostics.startSession(
+            title = request.title,
+            isLive = request.isLive,
+            bufferPreset = settings.bufferPreset.name,
+            host = host
+        )
+        StreamDiagnostics.updateDecoder("Embedded LibVLC")
         StreamDiagnostics.recordEngineSwitch(
             request.resumePositionMs.coerceAtLeast(0L),
             "Embedded LibVLC (in-app)"

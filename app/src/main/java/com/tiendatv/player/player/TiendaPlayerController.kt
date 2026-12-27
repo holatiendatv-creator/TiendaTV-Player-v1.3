@@ -475,9 +475,10 @@ class TiendaPlayerController(
 
         val loadControl = if (isLiveMode) {
             val (liveMinMs, liveMaxMs, liveStartMs, liveRebufMs) = when (bufferPreset) {
-                BufferPreset.HIGH -> intArrayOf(20_000, 20_000, 2_500, 5_000)
-                BufferPreset.MAX -> intArrayOf(30_000, 30_000, 3_500, 7_000)
-                else -> intArrayOf(12_000, 12_000, 1_500, 3_000)
+                BufferPreset.LOW -> intArrayOf(5_000, 10_000, 1_000, 2_000)
+                BufferPreset.HIGH -> intArrayOf(12_000, 28_000, 2_000, 4_500)
+                BufferPreset.MAX -> intArrayOf(18_000, 40_000, 3_000, 6_000)
+                else -> intArrayOf(8_000, 18_000, 1_500, 3_000)
             }
             DefaultLoadControl.Builder()
                 .setAllocator(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
@@ -802,8 +803,9 @@ class TiendaPlayerController(
     }
 
     private fun liveRebufferTargetMs(): Long = when (bufferPreset) {
-        BufferPreset.HIGH -> 5_000L
-        BufferPreset.MAX -> 7_000L
+        BufferPreset.LOW -> 2_000L
+        BufferPreset.HIGH -> 4_500L
+        BufferPreset.MAX -> 6_000L
         else -> 3_000L
     }
 
