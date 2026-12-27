@@ -16,6 +16,7 @@ import com.google.gson.reflect.TypeToken
 import com.tiendatv.player.config.AppConfig
 import com.tiendatv.player.player.BufferPreset
 import com.tiendatv.player.player.LiveStreamFormat
+import com.tiendatv.player.player.SecureDnsMode
 import com.tiendatv.player.player.VideoAspectMode
 import com.tiendatv.player.ui.theme.themePresetForId
 import kotlinx.coroutines.flow.Flow
@@ -78,6 +79,7 @@ data class UserSettings(
     val language: AppLanguage = AppLanguage.ES,
     val bufferPreset: BufferPreset = BufferPreset.BALANCED,
     val liveStreamFormat: LiveStreamFormat = LiveStreamFormat.AUTO,
+    val secureDnsMode: SecureDnsMode = SecureDnsMode.AUTO,
     val preferSoftwareDecoder: Boolean = false,
     val showStatsOverlay: Boolean = false,
     val defaultAspectMode: VideoAspectMode = VideoAspectMode.FIT,
@@ -141,6 +143,7 @@ class SettingsDataStore(private val context: Context) {
         val LANGUAGE = stringPreferencesKey("language")
         val BUFFER_PRESET = stringPreferencesKey("buffer_preset")
         val LIVE_STREAM_FORMAT = stringPreferencesKey("live_stream_format")
+        val SECURE_DNS_MODE = stringPreferencesKey("secure_dns_mode")
         val PREFER_SOFTWARE_DECODER = booleanPreferencesKey("prefer_software_decoder")
         val SHOW_STATS_OVERLAY = booleanPreferencesKey("show_stats_overlay")
         val DEFAULT_ASPECT_MODE = stringPreferencesKey("default_aspect_mode")
@@ -196,6 +199,7 @@ class SettingsDataStore(private val context: Context) {
             language = AppLanguage.fromCode(activeVp.languageCode ?: prefs[Keys.LANGUAGE]),
             bufferPreset = BufferPreset.fromName(prefs[Keys.BUFFER_PRESET]),
             liveStreamFormat = LiveStreamFormat.fromName(prefs[Keys.LIVE_STREAM_FORMAT]),
+            secureDnsMode = SecureDnsMode.fromName(prefs[Keys.SECURE_DNS_MODE]),
             preferSoftwareDecoder = prefs[Keys.PREFER_SOFTWARE_DECODER] ?: false,
             showStatsOverlay = prefs[Keys.SHOW_STATS_OVERLAY] ?: false,
             defaultAspectMode = VideoAspectMode.fromName(prefs[Keys.DEFAULT_ASPECT_MODE]),
@@ -253,6 +257,10 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setLiveStreamFormat(format: LiveStreamFormat) {
         context.tiendaDataStore.edit { it[Keys.LIVE_STREAM_FORMAT] = format.name }
+    }
+
+    suspend fun setSecureDnsMode(mode: SecureDnsMode) {
+        context.tiendaDataStore.edit { it[Keys.SECURE_DNS_MODE] = mode.name }
     }
 
     suspend fun setPreferSoftwareDecoder(prefer: Boolean) {

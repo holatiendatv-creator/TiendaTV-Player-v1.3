@@ -116,6 +116,7 @@ import com.tiendatv.player.util.CrashReporter
 import com.tiendatv.player.data.network.XtreamAccountDetails
 import com.tiendatv.player.player.BufferPreset
 import com.tiendatv.player.player.LiveStreamFormat
+import com.tiendatv.player.player.SecureDnsMode
 import com.tiendatv.player.player.StreamDiagnostics
 import com.tiendatv.player.player.VideoAspectMode
 import com.tiendatv.player.ui.components.GlassCard
@@ -185,6 +186,7 @@ fun SettingsScreen(
     onSelectLanguage: (AppLanguage) -> Unit,
     onSelectBuffer: (BufferPreset) -> Unit,
     onSelectLiveFormat: (LiveStreamFormat) -> Unit = {},
+    onSelectSecureDns: (SecureDnsMode) -> Unit = {},
     onToggleSoftwareDecoder: (Boolean) -> Unit,
     onSelectAspectMode: (VideoAspectMode) -> Unit,
     onToggleOpenOnLastChannel: (Boolean) -> Unit,
@@ -849,6 +851,56 @@ fun SettingsScreen(
                                         GlassPillButton(text = strings.autoLabel, primary = settings.liveStreamFormat == LiveStreamFormat.AUTO, horizontalPadding = 12.dp, verticalPadding = 8.dp, onClick = { onSelectLiveFormat(LiveStreamFormat.AUTO) })
                                         GlassPillButton(text = strings.liveFormatTs, primary = settings.liveStreamFormat == LiveStreamFormat.TS, horizontalPadding = 12.dp, verticalPadding = 8.dp, onClick = { onSelectLiveFormat(LiveStreamFormat.TS) })
                                         GlassPillButton(text = strings.liveFormatHls, primary = settings.liveStreamFormat == LiveStreamFormat.HLS, horizontalPadding = 12.dp, verticalPadding = 8.dp, onClick = { onSelectLiveFormat(LiveStreamFormat.HLS) })
+                                    }
+                                }
+
+                                // Secure DNS (DoH: Normal Auto / Cloudflare 1.1.1.1 / Google 8.8.8.8 / AdGuard)
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    val isEs = settings.language == AppLanguage.SPANISH
+                                    Text(
+                                        text = if (isEs) "DNS seguro (DoH)" else "Secure DNS (DoH)",
+                                        color = c.textPrimary,
+                                        fontSize = 14.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = if (isEs) {
+                                            "Evita bloqueos del proveedor de internet. «Normal» usa el del equipo y cambia solo si falla."
+                                        } else {
+                                            "Bypasses ISP DNS blocks. Normal uses device DNS and auto-switches if it fails."
+                                        },
+                                        color = c.textSecondary,
+                                        fontSize = 11.5.sp
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        GlassPillButton(
+                                            text = if (isEs) "Normal (Auto)" else "Normal (Auto)",
+                                            primary = settings.secureDnsMode == SecureDnsMode.AUTO,
+                                            horizontalPadding = 12.dp,
+                                            verticalPadding = 8.dp,
+                                            onClick = { onSelectSecureDns(SecureDnsMode.AUTO) }
+                                        )
+                                        GlassPillButton(
+                                            text = "Cloudflare 1.1.1.1",
+                                            primary = settings.secureDnsMode == SecureDnsMode.CLOUDFLARE,
+                                            horizontalPadding = 12.dp,
+                                            verticalPadding = 8.dp,
+                                            onClick = { onSelectSecureDns(SecureDnsMode.CLOUDFLARE) }
+                                        )
+                                        GlassPillButton(
+                                            text = "Google 8.8.8.8",
+                                            primary = settings.secureDnsMode == SecureDnsMode.GOOGLE,
+                                            horizontalPadding = 12.dp,
+                                            verticalPadding = 8.dp,
+                                            onClick = { onSelectSecureDns(SecureDnsMode.GOOGLE) }
+                                        )
+                                        GlassPillButton(
+                                            text = "AdGuard",
+                                            primary = settings.secureDnsMode == SecureDnsMode.ADGUARD,
+                                            horizontalPadding = 12.dp,
+                                            verticalPadding = 8.dp,
+                                            onClick = { onSelectSecureDns(SecureDnsMode.ADGUARD) }
+                                        )
                                     }
                                 }
 

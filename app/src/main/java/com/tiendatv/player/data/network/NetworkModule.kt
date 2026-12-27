@@ -1,24 +1,101 @@
 package com.tiendatv.player.data.network
 
 import com.tiendatv.player.config.AppConfig
+import com.tiendatv.player.player.SecureDnsMode
 import okhttp3.ConnectionPool
 import okhttp3.Dns
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
+import okhttp3.dnsoverhttps.DnsOverHttps
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 
 object NetworkModule {
+    @Volatile
+    var secureDnsMode: SecureDnsMode = SecureDnsMode.AUTO
+
+    private val dohBootstrapClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val cloudflareDoh: Dns by lazy {
+        DnsOverHttps.Builder()
+            .client(dohBootstrapClient)
+            .url("https://cloudflare-dns.com/dns-query".toHttpUrl())
+            .bootstrapDnsHosts(
+                InetAddress.getByName("1.1.1.1"),
+                InetAddress.getByName("1.0.0.1")
+            )
+            .includeIPv6(false)
+            .build()
+    }
+
+    private val googleDoh: Dns by lazy {
+        DnsOverHttps.Builder()
+            .client(dohBootstrapClient)
+            .url("https://dns.google/dns-query".toHttpUrl())
+            .bootstrapDnsHosts(
+                InetAddress.getByName("8.8.8.8"),
+                InetAddress.getByName("8.8.4.4")
+            )
+            .includeIPv6(false)
+            .build()
+    }
+
+    private val adguardDoh: Dns by lazy {
+        DnsOverHttps.Builder()
+            .client(dohBootstrapClient)
+            .url("https://dns.adguard-dns.com/dns-query".toHttpUrl())
+            .bootstrapDnsHosts(
+                InetAddress.getByName("94.140.140.140"),
+                InetAddress.getByName("94.140.141.141")
+            )
+            .includeIPv6(false)
+            .build()
+    }
+
+    private fun preferIpv4(all: List<InetAddress>): List<InetAddress> {
+        val v4 = all.filterIsInstance<Inet4Address>()
+        return if (v4.isNotEmpty()) v4 + all.filterNot { it is Inet4Address } else all
+    }
+
     /**
-     * IPv4-preferred DNS resolver: avoids 2-4s broken IPv6 fallback hangs common on
-     * Firestick, Android TV boxes, and residential ISP routers.
+     * Secure DNS (DoH) + IPv4-preferred DNS resolver:
+     * - AUTO: uses device DNS first and automatically falls back to Cloudflare 1.1.1.1 -> Google 8.8.8.8
+     *   if the ISP blocks or fails to resolve the IPTV domain.
+     * - CLOUDFLARE / GOOGLE / ADGUARD: resolves over encrypted DNS-over-HTTPS (with safe fallback to system DNS).
      */
     private val ipv4PreferredDns = object : Dns {
         override fun lookup(hostname: String): List<InetAddress> {
-            val all = Dns.SYSTEM.lookup(hostname)
-            val v4 = all.filterIsInstance<Inet4Address>()
-            return if (v4.isNotEmpty()) v4 + all.filterNot { it is Inet4Address } else all
+            val mode = secureDnsMode
+            val primaryResolver: Dns = when (mode) {
+                SecureDnsMode.CLOUDFLARE -> cloudflareDoh
+                SecureDnsMode.GOOGLE -> googleDoh
+                SecureDnsMode.ADGUARD -> adguardDoh
+                SecureDnsMode.AUTO -> Dns.SYSTEM
+            }
+            val primary = runCatching { primaryResolver.lookup(hostname) }.getOrNull()
+            if (!primary.isNullOrEmpty()) {
+                return preferIpv4(primary)
+            }
+            // Fallback chain so blocked ISP DNS or unreachable DoH never breaks playback
+            val fallbacks = when (mode) {
+                SecureDnsMode.AUTO -> listOf(cloudflareDoh, googleDoh)
+                else -> listOf(Dns.SYSTEM, cloudflareDoh, googleDoh)
+            }
+            for (fb in fallbacks) {
+                val res = runCatching { fb.lookup(hostname) }.getOrNull()
+                if (!res.isNullOrEmpty()) {
+                    return preferIpv4(res)
+                }
+            }
+            throw UnknownHostException("Unable to resolve host: $hostname")
         }
     }
 
@@ -43,7 +120,7 @@ object NetworkModule {
 
     /**
      * Client tuned for Live TV IPTV streaming (.ts & HLS .m3u8):
-     * - IPv4-first DNS + HTTP/1.1 (avoids HTTP/2 stalling on Xtream/nginx IPTV edge servers)
+     * - IPv4-first Secure DNS + HTTP/1.1 (avoids HTTP/2 stalling on Xtream/nginx IPTV edge servers)
      * - Compact connection pool so single-connection IPTV accounts never hit connection-limit throttling
      */
     val streamClient: OkHttpClient by lazy {

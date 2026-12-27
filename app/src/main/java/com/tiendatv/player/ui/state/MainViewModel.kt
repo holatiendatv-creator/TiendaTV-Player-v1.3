@@ -23,6 +23,7 @@ import com.tiendatv.player.data.network.DeviceSyncClient
 import com.tiendatv.player.data.network.SyncPayload
 import com.tiendatv.player.data.network.ActorSearchClient
 import com.tiendatv.player.data.network.MacActivationClient
+import com.tiendatv.player.data.network.NetworkModule
 import com.tiendatv.player.data.network.PromoFlyer
 import com.tiendatv.player.data.network.TrendingClient
 import com.tiendatv.player.data.network.NetworkDiagResult
@@ -34,6 +35,7 @@ import com.tiendatv.player.data.repository.SortMode
 import com.tiendatv.player.data.repository.SyncProgress
 import com.tiendatv.player.player.BufferPreset
 import com.tiendatv.player.player.LiveStreamFormat
+import com.tiendatv.player.player.SecureDnsMode
 import com.tiendatv.player.player.PlaybackRequest
 import com.tiendatv.player.player.MultiDnsFailover
 import com.tiendatv.player.player.TiendaPlayerController
@@ -187,6 +189,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         var checkedStartupPrompt = false
         viewModelScope.launch {
             settingsStore.settingsFlow.collectLatest { settings ->
+                NetworkModule.secureDnsMode = settings.secureDnsMode
                 val isFirstEmission = !checkedStartupPrompt
                 val prev = _state.value.settings
                 val shouldPromptProfile = isFirstEmission &&
@@ -1423,6 +1426,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun setBufferPreset(preset: BufferPreset) = viewModelScope.launch { settingsStore.setBufferPreset(preset) }
     fun setLiveStreamFormat(format: LiveStreamFormat) = viewModelScope.launch { settingsStore.setLiveStreamFormat(format) }
+    fun setSecureDnsMode(mode: SecureDnsMode) = viewModelScope.launch {
+        NetworkModule.secureDnsMode = mode
+        settingsStore.setSecureDnsMode(mode)
+    }
     fun setSoftwareDecoder(prefer: Boolean) = viewModelScope.launch { settingsStore.setPreferSoftwareDecoder(prefer) }
     fun setShowStatsOverlay(show: Boolean) = viewModelScope.launch { settingsStore.setShowStatsOverlay(show) }
     fun setDefaultAspectMode(mode: VideoAspectMode) = viewModelScope.launch { settingsStore.setDefaultAspectMode(mode) }

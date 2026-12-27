@@ -632,6 +632,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         onSelectLanguage = { viewModel.setLanguage(it) },
                                                         onSelectBuffer = { viewModel.setBufferPreset(it) },
                                                         onSelectLiveFormat = { viewModel.setLiveStreamFormat(it) },
+                                                        onSelectSecureDns = { viewModel.setSecureDnsMode(it) },
                                                         onToggleSoftwareDecoder = { viewModel.setSoftwareDecoder(it) },
                                                         onSelectAspectMode = { viewModel.setDefaultAspectMode(it) },
                                                         onToggleOpenOnLastChannel = { viewModel.setOpenOnLastChannel(it) },

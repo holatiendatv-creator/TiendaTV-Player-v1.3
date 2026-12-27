@@ -53,6 +53,18 @@ enum class LiveStreamFormat {
     }
 }
 
+enum class SecureDnsMode {
+    AUTO,
+    CLOUDFLARE,
+    GOOGLE,
+    ADGUARD;
+
+    companion object {
+        fun fromName(name: String?): SecureDnsMode =
+            entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: AUTO
+    }
+}
+
 enum class VideoAspectMode {
     FIT,
     ZOOM,
