@@ -1018,8 +1018,9 @@ fun PlayerScreen(
 
         // Seamless In-App Embedded LibVLC Fallback (replaces legacy External Player popup)
         if (useEmbeddedVlcFallback) {
+            val vlcResumeMs = maxOf(request.resumePositionMs, state.currentPositionMs)
             VlcFallbackPlayer(
-                request = request,
+                request = if (vlcResumeMs > request.resumePositionMs) request.copy(resumePositionMs = vlcResumeMs) else request,
                 settings = settings,
                 strings = strings,
                 hasPrevEpisode = hasPrevEpisode,

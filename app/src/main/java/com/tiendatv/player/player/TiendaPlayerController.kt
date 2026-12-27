@@ -144,6 +144,7 @@ class TiendaPlayerController(
     private var stallStartedAtMs = 0L
     private var lastLiveRecoverAtMs = 0L
     private var activeLiveUrl: String = ""
+    @Volatile private var lastLoadWasSslError: Boolean = false
     private var currentLiveSpeed = 1.0f
     private val recentLiveStallTimes = ArrayDeque<Long>()
     private val recentVodStallTimes = ArrayDeque<Long>()
@@ -232,7 +233,18 @@ class TiendaPlayerController(
             wasCanceled: Boolean
         ) {
             if (!wasCanceled) {
-                val msg = "${error.javaClass.simpleName}: ${error.message?.take(60).orEmpty()}"
+                var rootCause: Throwable = error
+                while (rootCause.cause != null && rootCause.cause !== rootCause) {
+                    rootCause = rootCause.cause!!
+                }
+                val rootName = rootCause.javaClass.simpleName
+                if (rootName.contains("SSL", ignoreCase = true) ||
+                    rootCause.message.orEmpty().contains("WRONG_VERSION_NUMBER", ignoreCase = true)
+                ) {
+                    lastLoadWasSslError = true
+                }
+                val detail = rootCause.message?.take(60).orEmpty()
+                val msg = if (detail.isNotBlank()) "$rootName: $detail" else rootName
                 StreamDiagnostics.recordLoadError(exoPlayer.currentPosition, msg)
             }
         }
@@ -304,6 +316,7 @@ class TiendaPlayerController(
                         val nowMs = System.currentTimeMillis()
                         val stallMs = nowMs - stallStartedAtMs
                         stallStartedAtMs = 0L
+        lastLoadWasSslError = false
                         lastLiveRecoverAtMs = nowMs
                         val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
                         val bufSec = ((exoPlayer.bufferedPosition - pos).coerceAtLeast(0L) / 1000L).toInt()
@@ -563,7 +576,7 @@ class TiendaPlayerController(
 
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
             .setLoadErrorHandlingPolicy(
-                object : DefaultLoadErrorHandlingPolicy(10) {
+                object : DefaultLoadErrorHandlingPolicy(if (isLiveMode) 10 else 3) {
                     override fun getRetryDelayMsFor(
                         loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo
                     ): Long {
@@ -892,12 +905,21 @@ class TiendaPlayerController(
         stallWatchdogJob?.cancel()
         // For VOD, stop after MAX_PLAYER_RETRIES. For Live TV (e.g., PPV spikes / 403 resets),
         // never give up permanently—keep recovering cleanly every 15s until the stream returns.
-        if (!req.isLive && retryCount >= AppConfig.MAX_PLAYER_RETRIES) {
+        if (!req.isLive && retryCount >= 3) {
+            // Seamless in-app Embedded LibVLC rescue at the exact timestamp if ExoPlayer's HTTP stack fails 3x
+            val rescuePos = exoPlayer.currentPosition.coerceAtLeast(req.resumePositionMs)
+            StreamDiagnostics.recordEngineSwitch(rescuePos, "Auto LibVLC rescue (VOD net error)")
+            retryJob?.cancel()
+            stallWatchdogJob?.cancel()
+            exoPlayer.stop()
             _uiState.update {
                 it.copy(
                     isBuffering = false,
                     isReconnecting = false,
-                    errorMessage = reason
+                    currentPositionMs = rescuePos,
+                    errorMessage = null,
+                    hasUnsupportedVideoTrack = true,
+                    unsupportedVideoUid = req.uid
                 )
             }
             return
@@ -975,14 +997,21 @@ class TiendaPlayerController(
                     }
                 }
             }
+            // If an https:// stream on a non-443 Xtream port (e.g. :8880) hit an SSL error, fall back to http://
+            if (lastLoadWasSslError && finalReconnectUrl.startsWith("https://", ignoreCase = true)) {
+                val parsedUri = runCatching { Uri.parse(finalReconnectUrl) }.getOrNull()
+                if (parsedUri != null && parsedUri.port > 0 && parsedUri.port != 443) {
+                    finalReconnectUrl = "http://" + finalReconnectUrl.substring(8)
+                    StreamDiagnostics.recordEngineSwitch(resumeAt, "SSL port fallback -> HTTP")
+                }
+            }
+            lastLoadWasSslError = false
             activeLiveUrl = finalReconnectUrl
             val mediaItem = MediaItem.Builder().setUri(finalReconnectUrl).build()
             val startPos = if (!req.isLive && resumeAt > 5_000L) resumeAt else C.TIME_UNSET
-            if (req.isLive) {
-                stallStartedAtMs = 0L
-                exoPlayer.stop()
-                exoPlayer.clearMediaItems()
-            }
+            stallStartedAtMs = 0L
+            exoPlayer.stop()
+            exoPlayer.clearMediaItems()
             exoPlayer.setMediaItem(mediaItem, startPos)
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true

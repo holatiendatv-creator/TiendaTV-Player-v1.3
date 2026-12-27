@@ -11,7 +11,11 @@ import okhttp3.dnsoverhttps.DnsOverHttps
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.UnknownHostException
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLContext
+import javax.net.ssl.X509TrustManager
 
 object NetworkModule {
     @Volatile
@@ -119,13 +123,35 @@ object NetworkModule {
     }
 
     /**
+     * IPTV media-only permissive TLS helper:
+     * Many Xtream edge redirect nodes and alternate ports (:8880, :8443) serve self-signed or
+     * IP-mismatched certificates, which otherwise trigger OkHttpDataSource ExecutionException loops.
+     * Applied ONLY to media stream clients (never to apiClient or DoH).
+     */
+    private fun OkHttpClient.Builder.applyIptvMediaSsl(): OkHttpClient.Builder {
+        runCatching {
+            val trustAll = object : X509TrustManager {
+                override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
+                override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
+                override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+            }
+            val sslCtx = SSLContext.getInstance("TLS")
+            sslCtx.init(null, arrayOf(trustAll), SecureRandom())
+            sslSocketFactory(sslCtx.socketFactory, trustAll)
+            hostnameVerifier { _, _ -> true }
+        }
+        return this
+    }
+
+    /**
      * Client tuned for Live TV IPTV streaming (.ts & HLS .m3u8):
-     * - IPv4-first Secure DNS + HTTP/1.1 (avoids HTTP/2 stalling on Xtream/nginx IPTV edge servers)
+     * - IPv4-first Secure DNS + HTTP/1.1 + IPTV-compatible TLS for edge redirects
      * - Compact connection pool so single-connection IPTV accounts never hit connection-limit throttling
      */
     val streamClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .dns(ipv4PreferredDns)
+            .applyIptvMediaSsl()
             .protocols(listOf(Protocol.HTTP_1_1))
             .connectionPool(ConnectionPool(3, 15, TimeUnit.SECONDS))
             .connectTimeout(12, TimeUnit.SECONDS)
@@ -145,16 +171,18 @@ object NetworkModule {
 
     /**
      * Client tuned for Movies & Series VOD streaming:
-     * - Warm connection pooling for instant Skip Intro, +/-10s seeks, and Next Episode transitions
-     * - 30s read timeout so paused VOD buffer refills never trip false ExecutionExceptions while hung sockets still recover
+     * - Short 10s idle keep-alive so nginx never hands back half-closed stale TCP sockets
+     * - 25s read timeout prevents false ExecutionExceptions during deep buffer refills, while
+     *   TiendaPlayerController's 10s buffer-growth watchdog catches genuinely frozen sockets
      */
     val vodStreamClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .dns(ipv4PreferredDns)
+            .applyIptvMediaSsl()
             .protocols(listOf(Protocol.HTTP_1_1))
-            .connectionPool(ConnectionPool(4, 30, TimeUnit.SECONDS))
-            .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
+            .connectionPool(ConnectionPool(2, 10, TimeUnit.SECONDS))
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .retryOnConnectionFailure(true)
