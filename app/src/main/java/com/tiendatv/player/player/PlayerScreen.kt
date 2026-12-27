@@ -990,8 +990,15 @@ fun PlayerScreen(
                 request = request,
                 settings = settings,
                 strings = strings,
+                hasPrevEpisode = hasPrevEpisode,
+                onPrevEpisode = onPrevEpisode,
                 hasNextEpisode = hasNextEpisode,
                 onNextEpisode = onNextEpisode,
+                seriesSeasons = seriesSeasons,
+                seriesUid = seriesUid,
+                seriesFallbackThumbUrl = seriesFallbackThumbUrl,
+                seriesHistory = seriesHistory,
+                onSelectEpisode = onSelectEpisode,
                 onSaveProgress = onSaveProgress,
                 onClose = onClose
             )
@@ -2070,7 +2077,7 @@ fun PlayerScreen(
  * Move D-pad onto the bar and press/hold Left or Right to scrub smoothly forward or backward.
  */
 @Composable
-private fun TvTimelineScrubber(
+internal fun TvTimelineScrubber(
     positionMs: Long,
     durationMs: Long,
     scrubHint: String,
@@ -2213,7 +2220,7 @@ private fun OverlayCategoryRow(
 }
 
 @Composable
-private fun PlayerIconButton(
+internal fun PlayerIconButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
@@ -2243,7 +2250,7 @@ private fun PlayerIconButton(
 }
 
 @Composable
-private fun PlayerActionPill(
+internal fun PlayerActionPill(
     label: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     onClick: () -> Unit,
@@ -2268,7 +2275,7 @@ private fun PlayerActionPill(
 }
 
 @Composable
-private fun TrackPickerOverlay(
+internal fun TrackPickerOverlay(
     title: String,
     tracks: List<TrackOption>,
     includeOffOption: Boolean,
@@ -2396,14 +2403,14 @@ private fun TrackRowItem(
     }
 }
 
-private fun aspectModeLabel(mode: VideoAspectMode, strings: AppStrings): String = when (mode) {
+internal fun aspectModeLabel(mode: VideoAspectMode, strings: AppStrings): String = when (mode) {
     VideoAspectMode.FIT -> strings.aspectFit
     VideoAspectMode.ZOOM -> strings.aspectZoom
     VideoAspectMode.FILL -> strings.aspectFill
     VideoAspectMode.FIXED_WIDTH -> strings.aspectWidth
 }
 
-private fun formatDuration(ms: Long): String {
+internal fun formatDuration(ms: Long): String {
     val totalSec = (ms / 1000L).coerceAtLeast(0L)
     val h = totalSec / 3600L
     val m = (totalSec % 3600L) / 60L
@@ -2413,7 +2420,7 @@ private fun formatDuration(ms: Long): String {
 
 
 @Composable
-private fun EpisodesDrawerOverlay(
+internal fun EpisodesDrawerOverlay(
     seriesSeasons: Map<Int, List<SeriesEpisode>>,
     seriesUid: String,
     fallbackThumbUrl: String,

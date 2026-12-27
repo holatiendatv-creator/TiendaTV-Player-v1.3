@@ -4,6 +4,7 @@ import android.net.Uri
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -19,18 +20,24 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Audiotrack
-import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -48,12 +55,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
@@ -62,8 +71,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.tiendatv.player.config.AppConfig
 import com.tiendatv.player.data.local.UserSettings
+import com.tiendatv.player.data.local.WatchHistoryEntity
+import com.tiendatv.player.data.network.SeriesEpisode
 import com.tiendatv.player.ui.components.GlassPillButton
 import com.tiendatv.player.ui.i18n.AppStrings
 import com.tiendatv.player.ui.theme.LocalTiendaColors
@@ -78,27 +92,41 @@ import org.videolan.libvlc.util.VLCVideoLayout
  * Seamlessly takes over inside TiendaTV+ whenever ExoPlayer encounters a legacy VOD codec
  * (.avi, DivX, XviD, WMV, FLV, MPEG-2, VOB) — completely eliminating the External Player prompt.
  *
- * Uses SurfaceView (textureView = false) to avoid the MediaTek Firestick U/V chroma-swap bug,
- * includes a built-in stall/error reconnect watchdog, auto-resume, audio/subtitle cycling,
- * periodic progress persistence, and full TV D-pad controls.
+ * Uses the exact same TiendaTV+ HUD components (TvTimelineScrubber, 3-Zone Transport Row,
+ * D-pad Down Tools Drawer, TrackPickerOverlay, EpisodesDrawerOverlay, Sleep Timer, Aspect Ratio),
+ * SurfaceView (textureView = false) to avoid MediaTek chroma-swap, lifecycle ON_PAUSE/ON_STOP
+ * audio-leak protection, stall/error reconnect watchdog, auto-resume, and 15s progress saving.
  */
 @Composable
 fun VlcFallbackPlayer(
     request: PlaybackRequest,
     settings: UserSettings,
     strings: AppStrings,
-    hasNextEpisode: Boolean,
-    onNextEpisode: () -> Unit,
+    hasPrevEpisode: Boolean = false,
+    onPrevEpisode: () -> Unit = {},
+    hasNextEpisode: Boolean = false,
+    onNextEpisode: () -> Unit = {},
+    seriesSeasons: Map<Int, List<SeriesEpisode>> = emptyMap(),
+    seriesUid: String = "",
+    seriesFallbackThumbUrl: String = "",
+    seriesHistory: Map<String, WatchHistoryEntity> = emptyMap(),
+    onSelectEpisode: (SeriesEpisode) -> Unit = {},
     onSaveProgress: (positionMs: Long, durationMs: Long) -> Unit,
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val c = LocalTiendaColors.current
 
     val latestOnSaveProgress by rememberUpdatedState(onSaveProgress)
     val latestOnNextEpisode by rememberUpdatedState(onNextEpisode)
     val latestHasNextEpisode by rememberUpdatedState(hasNextEpisode)
     val latestAutoNext by rememberUpdatedState(settings.autoPlayNextEpisode)
+    val latestOnClose by rememberUpdatedState(onClose)
+
+    val hasEpisodesList = remember(seriesSeasons) {
+        seriesSeasons.values.any { it.isNotEmpty() }
+    }
 
     var isPlaying by remember(request.uid) { mutableStateOf(false) }
     var isBuffering by remember(request.uid) { mutableStateOf(true) }
@@ -106,14 +134,24 @@ fun VlcFallbackPlayer(
     var currentPosMs by remember(request.uid) { mutableLongStateOf(request.resumePositionMs.coerceAtLeast(0L)) }
     var durationMs by remember(request.uid) { mutableLongStateOf(0L) }
     var showHud by remember(request.uid) { mutableStateOf(true) }
+    var showToolsDrawer by remember(request.uid) { mutableStateOf(false) }
+    var showAudioDialog by remember(request.uid) { mutableStateOf(false) }
+    var showSubtitleDialog by remember(request.uid) { mutableStateOf(false) }
+    var showEpisodesDrawer by remember(request.uid) { mutableStateOf(false) }
     var lastInteractionMs by remember(request.uid) { mutableLongStateOf(System.currentTimeMillis()) }
-    var audioTrackLabel by remember(request.uid) { mutableStateOf("") }
-    var subtitleTrackLabel by remember(request.uid) { mutableStateOf("") }
+    var aspectMode by remember(request.uid) { mutableStateOf(settings.defaultAspectMode) }
+    var sessionSleepMinutes by remember(request.uid) { mutableIntStateOf(settings.sleepTimerMinutes) }
+    var sleepRemainingSec by remember(request.uid, sessionSleepMinutes) { mutableIntStateOf(sessionSleepMinutes * 60) }
     var reconnectCount by remember(request.uid) { mutableIntStateOf(0) }
     var reconnectTrigger by remember(request.uid) { mutableIntStateOf(0) }
+    var audioTracks by remember(request.uid) { mutableStateOf<List<TrackOption>>(emptyList()) }
+    var subtitleTracks by remember(request.uid) { mutableStateOf<List<TrackOption>>(emptyList()) }
+    var isBackgrounded by remember { mutableStateOf(false) }
 
     val rootFocus = remember { FocusRequester() }
     val playPauseFocus = remember { FocusRequester() }
+    val episodesButtonFocus = remember { FocusRequester() }
+    val audioButtonFocus = remember { FocusRequester() }
 
     val networkCacheMs = remember(settings.bufferPreset) {
         when (settings.bufferPreset) {
@@ -151,7 +189,66 @@ fun VlcFallbackPlayer(
         lastInteractionMs = System.currentTimeMillis()
     }
 
+    fun applyAspectMode(mode: VideoAspectMode) {
+        aspectMode = mode
+        runCatching {
+            mediaPlayer.videoScale = when (mode) {
+                VideoAspectMode.FIT -> MediaPlayer.ScaleType.SURFACE_BEST_FIT
+                VideoAspectMode.ZOOM -> MediaPlayer.ScaleType.SURFACE_FIT_SCREEN
+                VideoAspectMode.FILL -> MediaPlayer.ScaleType.SURFACE_FILL
+                VideoAspectMode.FIXED_WIDTH -> MediaPlayer.ScaleType.SURFACE_16_9
+            }
+        }
+    }
+
+    fun refreshTracks() {
+        runCatching {
+            val curAudio = mediaPlayer.audioTrack
+            val aList = mediaPlayer.audioTracks
+                ?.filter { it.id >= 0 }
+                ?.map { desc ->
+                    val label = desc.name?.takeIf { it.isNotBlank() } ?: "Audio #${desc.id}"
+                    TrackOption(
+                        id = desc.id.toString(),
+                        label = label,
+                        language = "",
+                        isSelected = desc.id == curAudio,
+                        trackGroup = null,
+                        trackIndex = desc.id
+                    )
+                }
+                .orEmpty()
+            audioTracks = aList
+
+            val curSub = mediaPlayer.spuTrack
+            val sList = mediaPlayer.spuTracks
+                ?.filter { it.id >= 0 }
+                ?.map { desc ->
+                    val label = desc.name?.takeIf { it.isNotBlank() } ?: "Subtitle #${desc.id}"
+                    TrackOption(
+                        id = desc.id.toString(),
+                        label = label,
+                        language = "",
+                        isSelected = desc.id == curSub,
+                        trackGroup = null,
+                        trackIndex = desc.id
+                    )
+                }
+                .orEmpty()
+            subtitleTracks = sList
+        }
+    }
+
+    fun saveProgressNow() {
+        val pos = runCatching { mediaPlayer.time }.getOrDefault(currentPosMs).coerceAtLeast(0L)
+        val dur = runCatching { mediaPlayer.length }.getOrDefault(durationMs).coerceAtLeast(0L)
+        if (pos > 3_000L && dur > 0L) {
+            latestOnSaveProgress(pos, dur)
+        }
+    }
+
     fun startStream(resumeAtMs: Long) {
+        if (isBackgrounded) return
         errorMessage = null
         isBuffering = true
         endedHandled = false
@@ -166,46 +263,69 @@ fun VlcFallbackPlayer(
             }
             mediaPlayer.media = media
             media.release()
+            applyAspectMode(aspectMode)
             mediaPlayer.play()
         }.onFailure { err ->
             isBuffering = false
-            errorMessage = err.message ?: "Playback error"
+            errorMessage = err.message ?: strings.playbackError
         }
+    }
+
+    fun doSeekTo(targetMs: Long) {
+        val dur = mediaPlayer.length.coerceAtLeast(durationMs)
+        val clamped = if (dur > 0L) targetMs.coerceIn(0L, dur) else targetMs.coerceAtLeast(0L)
+        runCatching { mediaPlayer.time = clamped }
+        currentPosMs = clamped
+        pokeHud()
     }
 
     fun seekBy(deltaMs: Long) {
-        val dur = mediaPlayer.length.coerceAtLeast(durationMs)
         val cur = mediaPlayer.time.coerceAtLeast(currentPosMs)
-        val target = if (dur > 0L) (cur + deltaMs).coerceIn(0L, dur) else (cur + deltaMs).coerceAtLeast(0L)
-        runCatching { mediaPlayer.time = target }
-        currentPosMs = target
-        pokeHud()
+        doSeekTo(cur + deltaMs)
     }
 
-    fun cycleAudioTrack() {
+    fun togglePlayPause() {
         runCatching {
-            val tracks = mediaPlayer.audioTracks?.filter { it.id >= 0 } ?: return
-            if (tracks.isEmpty()) return
-            val curId = mediaPlayer.audioTrack
-            val idx = tracks.indexOfFirst { it.id == curId }
-            val next = tracks[(idx + 1) % tracks.size]
-            mediaPlayer.audioTrack = next.id
-            audioTrackLabel = next.name.orEmpty()
+            if (mediaPlayer.isPlaying) {
+                mediaPlayer.pause()
+                isPlaying = false
+            } else {
+                mediaPlayer.play()
+                isPlaying = true
+            }
         }
         pokeHud()
     }
 
-    fun cycleSubtitleTrack() {
-        runCatching {
-            val tracks = mediaPlayer.spuTracks?.toList().orEmpty()
-            if (tracks.isEmpty()) return
-            val curId = mediaPlayer.spuTrack
-            val idx = tracks.indexOfFirst { it.id == curId }
-            val next = tracks[(idx + 1) % tracks.size]
-            mediaPlayer.spuTrack = next.id
-            subtitleTrackLabel = if (next.id < 0) strings.off else next.name.orEmpty()
+    // Pause LibVLC immediately when the user presses Home, turns off TV, or switches apps (prevents background audio leak)
+    DisposableEffect(lifecycleOwner, mediaPlayer) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    isBackgrounded = true
+                    saveProgressNow()
+                    runCatching {
+                        if (mediaPlayer.isPlaying) {
+                            mediaPlayer.pause()
+                        }
+                        isPlaying = false
+                    }
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    isBackgrounded = false
+                }
+                Lifecycle.Event.ON_DESTROY -> {
+                    isBackgrounded = true
+                    saveProgressNow()
+                    runCatching { mediaPlayer.stop() }
+                }
+                else -> Unit
+            }
         }
-        pokeHud()
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
 
     DisposableEffect(mediaPlayer, libVLC) {
@@ -216,6 +336,11 @@ fun VlcFallbackPlayer(
         mediaPlayer.setEventListener { event ->
             when (event.type) {
                 MediaPlayer.Event.Playing -> {
+                    if (isBackgrounded) {
+                        runCatching { mediaPlayer.pause() }
+                        isPlaying = false
+                        return@setEventListener
+                    }
                     isPlaying = true
                     isBuffering = false
                     errorMessage = null
@@ -226,6 +351,7 @@ fun VlcFallbackPlayer(
                         appliedInitialResume = true
                         runCatching { mediaPlayer.time = request.resumePositionMs }
                     }
+                    refreshTracks()
                 }
                 MediaPlayer.Event.Paused -> {
                     isPlaying = false
@@ -247,6 +373,7 @@ fun VlcFallbackPlayer(
                 }
                 MediaPlayer.Event.EncounteredError -> {
                     isPlaying = false
+                    if (isBackgrounded) return@setEventListener
                     if (reconnectCount < 3) {
                         reconnectCount++
                         StreamDiagnostics.recordReconnect(
@@ -263,11 +390,7 @@ fun VlcFallbackPlayer(
             }
         }
         onDispose {
-            val finalPos = runCatching { mediaPlayer.time }.getOrDefault(currentPosMs).coerceAtLeast(0L)
-            val finalDur = runCatching { mediaPlayer.length }.getOrDefault(durationMs).coerceAtLeast(0L)
-            if (finalPos > 3_000L && finalDur > 0L) {
-                latestOnSaveProgress(finalPos, finalDur)
-            }
+            saveProgressNow()
             runCatching {
                 mediaPlayer.setEventListener(null)
                 mediaPlayer.stop()
@@ -280,9 +403,25 @@ fun VlcFallbackPlayer(
 
     // Automatic reconnect on LibVLC error
     LaunchedEffect(reconnectTrigger) {
-        if (reconnectTrigger > 0) {
+        if (reconnectTrigger > 0 && !isBackgrounded) {
             delay(1_800L)
             startStream(currentPosMs)
+        }
+    }
+
+    // Sleep timer countdown
+    LaunchedEffect(sessionSleepMinutes) {
+        if (sessionSleepMinutes <= 0) {
+            sleepRemainingSec = 0
+        } else {
+            sleepRemainingSec = sessionSleepMinutes * 60
+            while (sleepRemainingSec > 0) {
+                delay(1_000L)
+                sleepRemainingSec--
+            }
+            saveProgressNow()
+            runCatching { mediaPlayer.pause() }
+            latestOnClose()
         }
     }
 
@@ -303,7 +442,7 @@ fun VlcFallbackPlayer(
                 latestOnSaveProgress(pos, dur)
             }
             // Watchdog: if stuck buffering with no progress for 25s, reconnect cleanly
-            if (isBuffering && errorMessage == null) {
+            if (isBuffering && errorMessage == null && !isBackgrounded) {
                 if (pos == lastTickPos) {
                     stallSec++
                     if (stallSec >= 25 && reconnectCount < 3) {
@@ -324,31 +463,65 @@ fun VlcFallbackPlayer(
         }
     }
 
-    // Auto-hide HUD after 5.5s of inactivity while playing
-    LaunchedEffect(showHud, lastInteractionMs, isPlaying) {
-        if (showHud && isPlaying && errorMessage == null) {
-            delay(5_500L)
+    // Auto-hide HUD after 6s of true inactivity (never hides while modals are open or while navigating D-pad)
+    LaunchedEffect(showHud, lastInteractionMs, isPlaying, showAudioDialog, showSubtitleDialog, showEpisodesDrawer) {
+        if (showHud && isPlaying && errorMessage == null && !showAudioDialog && !showSubtitleDialog && !showEpisodesDrawer) {
+            delay(6_000L)
             showHud = false
+            showToolsDrawer = false
             runCatching { rootFocus.requestFocus() }
         }
     }
 
-    LaunchedEffect(showHud) {
+    // Focus Play/Pause when HUD opens, or root when HUD hides
+    LaunchedEffect(showHud, showAudioDialog, showSubtitleDialog, showEpisodesDrawer) {
         delay(60L)
-        runCatching {
-            if (showHud) playPauseFocus.requestFocus() else rootFocus.requestFocus()
+        val modalOpen = showAudioDialog || showSubtitleDialog || showEpisodesDrawer
+        if (!modalOpen) {
+            runCatching {
+                if (showHud) playPauseFocus.requestFocus() else rootFocus.requestFocus()
+            }
+        }
+    }
+
+    // Focus first tool when Tools Drawer expands via D-pad Down
+    LaunchedEffect(showToolsDrawer) {
+        if (showToolsDrawer) {
+            delay(50L)
+            runCatching {
+                if (hasEpisodesList) episodesButtonFocus.requestFocus() else audioButtonFocus.requestFocus()
+            }
         }
     }
 
     BackHandler {
-        if (showHud && errorMessage == null) {
-            showHud = false
-            runCatching { rootFocus.requestFocus() }
-        } else {
-            val pos = runCatching { mediaPlayer.time }.getOrDefault(currentPosMs).coerceAtLeast(0L)
-            val dur = runCatching { mediaPlayer.length }.getOrDefault(durationMs).coerceAtLeast(0L)
-            if (pos > 3_000L && dur > 0L) latestOnSaveProgress(pos, dur)
-            onClose()
+        when {
+            showAudioDialog -> {
+                showAudioDialog = false
+                pokeHud()
+            }
+            showSubtitleDialog -> {
+                showSubtitleDialog = false
+                pokeHud()
+            }
+            showEpisodesDrawer -> {
+                showEpisodesDrawer = false
+                pokeHud()
+            }
+            showToolsDrawer -> {
+                showToolsDrawer = false
+                pokeHud()
+                runCatching { playPauseFocus.requestFocus() }
+            }
+            showHud && errorMessage == null -> {
+                showHud = false
+                runCatching { rootFocus.requestFocus() }
+            }
+            else -> {
+                saveProgressNow()
+                runCatching { mediaPlayer.stop() }
+                onClose()
+            }
         }
     }
 
@@ -360,10 +533,16 @@ fun VlcFallbackPlayer(
             .focusable()
             .onPreviewKeyEvent { ev ->
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                // Always reset the auto-hide timer whenever the user presses any key while HUD is visible
+                if (showHud) {
+                    lastInteractionMs = System.currentTimeMillis()
+                }
+                if (showAudioDialog || showSubtitleDialog || showEpisodesDrawer) {
+                    return@onPreviewKeyEvent false
+                }
                 when (ev.key) {
                     Key.MediaPlayPause, Key.Spacebar -> {
-                        if (mediaPlayer.isPlaying) mediaPlayer.pause() else mediaPlayer.play()
-                        pokeHud()
+                        togglePlayPause()
                         true
                     }
                     Key.DirectionLeft -> {
@@ -459,18 +638,22 @@ fun VlcFallbackPlayer(
                             text = strings.back,
                             icon = Icons.AutoMirrored.Rounded.ArrowBack,
                             darkGlass = true,
-                            onClick = onClose
+                            onClick = {
+                                saveProgressNow()
+                                runCatching { mediaPlayer.stop() }
+                                onClose()
+                            }
                         )
                     }
                 }
             }
         }
 
-        // Sleek TiendaTV+ Glass OSD HUD
+        // Full TiendaTV+ Main VOD HUD (1-to-1 parity with ExoPlayer PlayerScreen HUD)
         AnimatedVisibility(
-            visible = showHud && errorMessage == null,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            visible = showHud && errorMessage == null && !showAudioDialog && !showSubtitleDialog && !showEpisodesDrawer,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(220)),
             modifier = Modifier.fillMaxSize()
         ) {
             Box(
@@ -479,149 +662,329 @@ fun VlcFallbackPlayer(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                Color(0xB3000000),
+                                Color(0x99000000),
                                 Color.Transparent,
                                 Color.Transparent,
-                                Color(0xE0000000)
+                                Color(0xE8000000)
                             )
                         )
                     )
-                    .padding(horizontal = 28.dp, vertical = 24.dp)
             ) {
-                // Top title bar
-                Column(modifier = Modifier.align(Alignment.TopStart)) {
-                    Text(
-                        text = request.title,
-                        color = Color.White,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (request.subtitle.isNotBlank()) {
-                        Text(
-                            text = request.subtitle,
-                            color = Color(0xCCFFFFFF),
-                            fontSize = 13.5.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                // Bottom progress bar + controls
+                // Bottom Controls Container matching PlayerScreen.kt
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                        .fillMaxWidth()
+                        .padding(horizontal = 32.dp, vertical = 22.dp)
                 ) {
-                    val fraction = if (durationMs > 0L) (currentPosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(5.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(Color(0x44FFFFFF))
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(fraction)
-                                    .height(5.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(c.accent)
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
+                    // Title & Subtitle
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 6.dp)
+                    ) {
+                        Text(
+                            text = request.title,
+                            color = Color.White,
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (request.subtitle.isNotBlank()) {
                             Text(
-                                text = formatVlcTime(currentPosMs),
-                                color = Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = formatVlcTime(durationMs),
-                                color = Color(0xB3FFFFFF),
-                                fontSize = 12.sp
+                                text = request.subtitle,
+                                color = Color(0xCCFFFFFF),
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        GlassPillButton(
-                            text = strings.playPause,
-                            icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            primary = true,
-                            modifier = Modifier.focusRequester(playPauseFocus),
-                            onClick = {
-                                if (mediaPlayer.isPlaying) mediaPlayer.pause() else mediaPlayer.play()
-                                pokeHud()
+                    // Scrubbable TV Timeline
+                    if (durationMs > 0L) {
+                        TvTimelineScrubber(
+                            positionMs = currentPosMs,
+                            durationMs = durationMs,
+                            scrubHint = strings.scrubHint,
+                            onSeekTo = { targetMs -> doSeekTo(targetMs) }
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
+
+                    // 3-Zone Transport Row: Left Timecode | Center 5-Button Transport | Right Start Over
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onKeyEvent { event ->
+                                if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown && !showToolsDrawer) {
+                                    pokeHud()
+                                    showToolsDrawer = true
+                                    true
+                                } else {
+                                    false
+                                }
                             }
-                        )
-                        GlassPillButton(
-                            text = "-10s",
-                            icon = Icons.Rounded.Replay10,
-                            darkGlass = true,
-                            onClick = { seekBy(-10_000L) }
-                        )
-                        GlassPillButton(
-                            text = "+10s",
-                            icon = Icons.Rounded.Forward10,
-                            darkGlass = true,
-                            onClick = { seekBy(10_000L) }
-                        )
-                        GlassPillButton(
-                            text = audioTrackLabel.ifBlank { strings.audioTracks },
-                            icon = Icons.Rounded.Audiotrack,
-                            darkGlass = true,
-                            onClick = { cycleAudioTrack() }
-                        )
-                        GlassPillButton(
-                            text = subtitleTrackLabel.ifBlank { strings.subtitles },
-                            icon = Icons.Rounded.Subtitles,
-                            darkGlass = true,
-                            onClick = { cycleSubtitleTrack() }
-                        )
-                        if (hasNextEpisode) {
-                            GlassPillButton(
-                                text = strings.nextEpisode,
-                                icon = Icons.Rounded.SkipNext,
-                                darkGlass = true,
-                                onClick = { onNextEpisode() }
+                    ) {
+                        // Far Left: Timecode
+                        Row(
+                            modifier = Modifier.align(Alignment.CenterStart),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (durationMs > 0L) {
+                                Text(
+                                    text = "${formatDuration(currentPosMs)} / ${formatDuration(durationMs)}",
+                                    color = Color(0xE6FFFFFF),
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+
+                        // Dead Center: [Prev] [Rew] [Play/Pause] [Fwd] [Next]
+                        Row(
+                            modifier = Modifier.align(Alignment.Center),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            if (hasPrevEpisode) {
+                                PlayerIconButton(
+                                    icon = Icons.Rounded.SkipPrevious,
+                                    contentDescription = strings.prevEpisode,
+                                    onClick = {
+                                        pokeHud()
+                                        saveProgressNow()
+                                        onPrevEpisode()
+                                    }
+                                )
+                            }
+                            PlayerIconButton(
+                                icon = Icons.Rounded.FastRewind,
+                                contentDescription = "-10s",
+                                onClick = { seekBy(-10_000L) }
+                            )
+                            PlayerIconButton(
+                                icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = strings.playPause,
+                                modifier = Modifier.focusRequester(playPauseFocus),
+                                emphasized = true,
+                                onClick = { togglePlayPause() }
+                            )
+                            PlayerIconButton(
+                                icon = Icons.Rounded.FastForward,
+                                contentDescription = "+10s",
+                                onClick = { seekBy(10_000L) }
+                            )
+                            if (hasNextEpisode) {
+                                PlayerIconButton(
+                                    icon = Icons.Rounded.SkipNext,
+                                    contentDescription = strings.nextEpisode,
+                                    onClick = {
+                                        pokeHud()
+                                        saveProgressNow()
+                                        onNextEpisode()
+                                    }
+                                )
+                            }
+                        }
+
+                        // Far Right: Start Over
+                        Box(modifier = Modifier.align(Alignment.CenterEnd)) {
+                            PlayerIconButton(
+                                icon = Icons.Rounded.RestartAlt,
+                                contentDescription = strings.startOver,
+                                onClick = {
+                                    doSeekTo(0L)
+                                    if (!isPlaying) togglePlayPause()
+                                }
                             )
                         }
-                        Spacer(modifier = Modifier.weight(1f))
-                        GlassPillButton(
-                            text = strings.back,
-                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                            darkGlass = true,
-                            onClick = {
-                                val pos = runCatching { mediaPlayer.time }.getOrDefault(currentPosMs).coerceAtLeast(0L)
-                                val dur = runCatching { mediaPlayer.length }.getOrDefault(durationMs).coerceAtLeast(0L)
-                                if (pos > 3_000L && dur > 0L) latestOnSaveProgress(pos, dur)
-                                onClose()
-                            }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    // Chevron indicator for Tools Drawer (D-pad Down reveals Episodes, Audio, Subtitles, Sleep, Aspect)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusProperties { canFocus = false },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (showToolsDrawer) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = Color(0xBBFFFFFF),
+                            modifier = Modifier.size(22.dp)
                         )
+                    }
+
+                    AnimatedVisibility(
+                        visible = showToolsDrawer,
+                        enter = fadeIn(tween(180)),
+                        exit = fadeOut(tween(140))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp)
+                                .onPreviewKeyEvent { event ->
+                                    if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
+                                        pokeHud()
+                                        showToolsDrawer = false
+                                        runCatching { playPauseFocus.requestFocus() }
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)
+                        ) {
+                            if (hasEpisodesList) {
+                                PlayerActionPill(
+                                    label = strings.episodes,
+                                    icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
+                                    modifier = Modifier.focusRequester(episodesButtonFocus),
+                                    onClick = {
+                                        pokeHud()
+                                        showEpisodesDrawer = true
+                                    }
+                                )
+                            }
+                            PlayerActionPill(
+                                label = strings.audioTracks,
+                                icon = Icons.Rounded.Audiotrack,
+                                modifier = Modifier.focusRequester(audioButtonFocus),
+                                onClick = {
+                                    pokeHud()
+                                    refreshTracks()
+                                    showAudioDialog = true
+                                }
+                            )
+                            PlayerActionPill(
+                                label = strings.subtitles,
+                                icon = Icons.Rounded.Subtitles,
+                                onClick = {
+                                    pokeHud()
+                                    refreshTracks()
+                                    showSubtitleDialog = true
+                                }
+                            )
+                            PlayerActionPill(
+                                label = strings.startOver,
+                                icon = Icons.Rounded.RestartAlt,
+                                onClick = {
+                                    doSeekTo(0L)
+                                    if (!isPlaying) togglePlayPause()
+                                }
+                            )
+                            val sleepLabel = if (sessionSleepMinutes <= 0) {
+                                "${strings.sleepCounterShort}: ${strings.off}"
+                            } else {
+                                val remMin = ((sleepRemainingSec + 59) / 60).coerceAtLeast(1)
+                                "${strings.sleepCounterShort}: ${remMin}m"
+                            }
+                            PlayerActionPill(
+                                label = sleepLabel,
+                                icon = Icons.Rounded.Timer,
+                                onClick = {
+                                    pokeHud()
+                                    val steps = listOf(0, 15, 30, 60, 90)
+                                    val nextIdx = (steps.indexOf(sessionSleepMinutes) + 1) % steps.size
+                                    sessionSleepMinutes = steps[nextIdx]
+                                }
+                            )
+                            PlayerActionPill(
+                                label = aspectModeLabel(aspectMode, strings),
+                                icon = Icons.Rounded.AspectRatio,
+                                onClick = {
+                                    pokeHud()
+                                    val all = VideoAspectMode.entries
+                                    val next = all[(all.indexOf(aspectMode) + 1) % all.size]
+                                    applyAspectMode(next)
+                                }
+                            )
+                        }
                     }
                 }
             }
         }
-    }
-}
 
-private fun formatVlcTime(ms: Long): String {
-    if (ms <= 0L) return "00:00"
-    val totalSec = ms / 1000L
-    val h = totalSec / 3600L
-    val m = (totalSec % 3600L) / 60L
-    val s = totalSec % 60L
-    return if (h > 0L) String.format("%d:%02d:%02d", h, m, s) else String.format("%02d:%02d", m, s)
+        // Audio Track Picker Overlay
+        if (showAudioDialog) {
+            TrackPickerOverlay(
+                title = strings.audioTracks,
+                tracks = audioTracks,
+                includeOffOption = false,
+                offLabel = strings.off,
+                emptyLabel = strings.noTracksAvailable,
+                onSelect = { opt ->
+                    if (opt != null) {
+                        runCatching { mediaPlayer.audioTrack = opt.trackIndex }
+                        refreshTracks()
+                    }
+                    showAudioDialog = false
+                    pokeHud()
+                },
+                onDismiss = {
+                    showAudioDialog = false
+                    pokeHud()
+                }
+            )
+        }
+
+        // Subtitle Track Picker Overlay
+        if (showSubtitleDialog) {
+            TrackPickerOverlay(
+                title = strings.subtitles,
+                tracks = subtitleTracks,
+                includeOffOption = true,
+                offLabel = strings.off,
+                emptyLabel = strings.noTracksAvailable,
+                onSelect = { opt ->
+                    runCatching {
+                        mediaPlayer.spuTrack = opt?.trackIndex ?: -1
+                    }
+                    refreshTracks()
+                    showSubtitleDialog = false
+                    pokeHud()
+                },
+                onDismiss = {
+                    showSubtitleDialog = false
+                    pokeHud()
+                }
+            )
+        }
+
+        // In-Player Series Episodes Drawer Overlay
+        if (showEpisodesDrawer && hasEpisodesList) {
+            EpisodesDrawerOverlay(
+                seriesSeasons = seriesSeasons,
+                seriesUid = seriesUid,
+                fallbackThumbUrl = seriesFallbackThumbUrl,
+                currentEpisodeUid = request.uid,
+                seriesHistory = seriesHistory,
+                strings = strings,
+                onSelectEpisode = { ep ->
+                    showEpisodesDrawer = false
+                    showHud = false
+                    saveProgressNow()
+                    onSelectEpisode(ep)
+                },
+                onDismiss = {
+                    showEpisodesDrawer = false
+                    pokeHud()
+                    runCatching {
+                        if (showToolsDrawer && hasEpisodesList) {
+                            episodesButtonFocus.requestFocus()
+                        } else {
+                            playPauseFocus.requestFocus()
+                        }
+                    }
+                }
+            )
+        }
+    }
 }
