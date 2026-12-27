@@ -251,11 +251,13 @@ fun PlayerScreen(
     }
 
     val state by controller.uiState.collectAsState()
-    val showExternalPlayerPrompt = !request.isLive &&
-        state.hasUnsupportedVideoTrack &&
-        state.unsupportedVideoUid == request.uid
-    var externalPlayerNotFound by remember(request.uid) { mutableStateOf(false) }
-    val externalPlayerBtnFocus = remember { FocusRequester() }
+    var manualVlcFallback by remember(request.uid) { mutableStateOf(false) }
+    val useEmbeddedVlcFallback = !request.isLive && (
+        manualVlcFallback || (
+            state.hasUnsupportedVideoTrack &&
+            state.unsupportedVideoUid == request.uid
+        )
+    )
 
     val latestRequest by rememberUpdatedState(request)
     val latestHasNextEpisode by rememberUpdatedState(hasNextEpisode)
@@ -317,14 +319,9 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(showExternalPlayerPrompt) {
-        if (showExternalPlayerPrompt) {
+    LaunchedEffect(useEmbeddedVlcFallback) {
+        if (useEmbeddedVlcFallback) {
             controller.stopPreview()
-            delay(80L)
-            try {
-                externalPlayerBtnFocus.requestFocus()
-            } catch (_: Exception) {
-            }
         }
     }
 
@@ -508,8 +505,8 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(state.errorMessage) {
-        if (state.errorMessage != null) {
+    LaunchedEffect(state.errorMessage, useEmbeddedVlcFallback) {
+        if (state.errorMessage != null && !useEmbeddedVlcFallback) {
             controlsVisible = false
             showZapBanner = false
             delay(60L)
@@ -544,7 +541,7 @@ fun PlayerScreen(
         (state.durationMs - state.currentPositionMs) in 2_000L..45_000L &&
         !showEpisodesDrawer && !showAudioDialog && !showSubtitleDialog && !showStillWatchingDialog
 
-    BackHandler {
+    BackHandler(enabled = !useEmbeddedVlcFallback) {
         when {
             showStillWatchingDialog -> {
                 showStillWatchingDialog = false
@@ -572,6 +569,7 @@ fun PlayerScreen(
             .fillMaxSize()
             .background(if (useExternalVideoSurface) Color.Transparent else Color.Black)
             .onPreviewKeyEvent { event ->
+                if (useEmbeddedVlcFallback) return@onPreviewKeyEvent false
                 if (event.type == KeyEventType.KeyDown) {
                     if (!showStillWatchingDialog) {
                         lastRemoteActivityMs = System.currentTimeMillis()
@@ -754,7 +752,7 @@ fun PlayerScreen(
                 showBufferingSpinner = false
             }
         }
-        if ((showBufferingSpinner || state.isReconnecting) && state.errorMessage == null) {
+        if ((showBufferingSpinner || state.isReconnecting) && state.errorMessage == null && !useEmbeddedVlcFallback) {
             Column(
                 modifier = Modifier
                     .align(Alignment.Center)
@@ -783,7 +781,7 @@ fun PlayerScreen(
         }
 
         // Option 3: Helpful Diagnostic Pill error overlay (plain language + Connection/Server pill + Next Episode)
-        if (state.errorMessage != null) {
+        if (state.errorMessage != null && !useEmbeddedVlcFallback) {
             val isEs = settings.language == AppLanguage.ES
             val isPt = settings.language == AppLanguage.PT
             val errKind = state.errorKind
@@ -966,14 +964,15 @@ fun PlayerScreen(
                         )
                     }
                     if (!request.isLive && errKind != PlaybackErrorKind.NOT_FOUND) {
+                        val backupLabel = when (settings.language) {
+                            AppLanguage.ES -> "Motor alternativo"
+                            AppLanguage.PT -> "Player alternativo"
+                            else -> "Backup Player"
+                        }
                         PlayerActionPill(
-                            label = strings.openExternalPlayer,
-                            icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                            onClick = {
-                                if (!openInExternalPlayer(request.streamUrl, request.title)) {
-                                    externalPlayerNotFound = true
-                                }
-                            }
+                            label = backupLabel,
+                            icon = Icons.Rounded.PlayArrow,
+                            onClick = { manualVlcFallback = true }
                         )
                     }
                     PlayerActionPill(
@@ -985,85 +984,17 @@ fun PlayerScreen(
             }
         }
 
-        // Legacy Video Format -> External Player Prompt Card (replaces heavy bundled LibVLC)
-        if (showExternalPlayerPrompt && state.errorMessage == null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0xD9060912)),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    modifier = Modifier
-                        .widthIn(max = 520.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(Color(0xF2101626))
-                        .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(22.dp))
-                        .padding(horizontal = 28.dp, vertical = 24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                        contentDescription = null,
-                        tint = Color(0xFFFF6A3D),
-                        modifier = Modifier.size(34.dp)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = strings.legacyFormatTitle,
-                        color = Color.White,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = strings.legacyFormatBody,
-                        color = Color(0xFFD0D8E8),
-                        fontSize = 14.sp,
-                        textAlign = TextAlign.Center
-                    )
-                    if (externalPlayerNotFound) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = strings.noExternalPlayerFound,
-                            color = Color(0xFFF5B841),
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(20.dp))
-                    val legacyNextEpLabel = when (settings.language) {
-                        AppLanguage.ES -> "Siguiente"
-                        AppLanguage.PT -> "Próximo"
-                        else -> "Next Episode"
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        PlayerActionPill(
-                            label = strings.openExternalPlayer,
-                            icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                            modifier = Modifier.focusRequester(externalPlayerBtnFocus),
-                            onClick = {
-                                val launched = openInExternalPlayer(request.streamUrl, request.title)
-                                externalPlayerNotFound = !launched
-                            }
-                        )
-                        if (!request.isLive && hasNextEpisode) {
-                            PlayerActionPill(
-                                label = legacyNextEpLabel,
-                                icon = Icons.Rounded.SkipNext,
-                                onClick = { onNextEpisode() }
-                            )
-                        }
-                        PlayerActionPill(
-                            label = strings.back,
-                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                            onClick = onClose
-                        )
-                    }
-                }
-            }
+        // Seamless In-App Embedded LibVLC Fallback (replaces legacy External Player popup)
+        if (useEmbeddedVlcFallback) {
+            VlcFallbackPlayer(
+                request = request,
+                settings = settings,
+                strings = strings,
+                hasNextEpisode = hasNextEpisode,
+                onNextEpisode = onNextEpisode,
+                onSaveProgress = onSaveProgress,
+                onClose = onClose
+            )
         }
 
         // Minimal 3-second Zen Zap Info Banner (when flipping live channels with Up/Down)
@@ -1464,7 +1395,7 @@ fun PlayerScreen(
 
         // Sleek tvOS-inspired Full HUD Overlay
         AnimatedVisibility(
-            visible = controlsVisible && !showChannelOverlay && !showAudioDialog && !showSubtitleDialog && !showEpisodesDrawer && state.errorMessage == null && !showExternalPlayerPrompt,
+            visible = controlsVisible && !showChannelOverlay && !showAudioDialog && !showSubtitleDialog && !showEpisodesDrawer && state.errorMessage == null && !useEmbeddedVlcFallback,
             enter = fadeIn(tween(180)),
             exit = fadeOut(tween(180)),
             modifier = Modifier.fillMaxSize()
@@ -1822,21 +1753,6 @@ fun PlayerScreen(
                                     sessionSleepMinutes = steps[nextIdx]
                                 }
                             )
-                            if (!request.isLive) {
-                                PlayerActionPill(
-                                    label = strings.openExternalPlayer,
-                                    icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                                    onClick = {
-                                        pokeControls()
-                                        controller.pauseForBackground()
-                                        val launched = openInExternalPlayer(request.streamUrl, request.title)
-                                        if (!launched) {
-                                            externalPlayerNotFound = true
-                                            Toast.makeText(context, strings.noExternalPlayerFound, Toast.LENGTH_LONG).show()
-                                        }
-                                    }
-                                )
-                            }
                             PlayerActionPill(
                                 label = aspectModeLabel(state.aspectMode, strings),
                                 icon = Icons.Rounded.AspectRatio,

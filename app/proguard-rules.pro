@@ -19,6 +19,10 @@
 -dontwarn androidx.media3.**
 -dontwarn org.jellyfin.media3.**
 
+# Keep Embedded LibVLC JNI bridge classes (in-app fallback for legacy VOD codecs)
+-keep class org.videolan.libvlc.** { *; }
+-dontwarn org.videolan.libvlc.**
+
 # OkHttp / Okio optional JVM platform classes
 -dontwarn okhttp3.**
 -dontwarn okio.**

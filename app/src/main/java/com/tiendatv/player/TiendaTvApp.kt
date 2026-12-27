@@ -1,5 +1,6 @@
 package com.tiendatv.player
 
+import android.app.ActivityManager
 import android.app.Application
 import coil.ImageLoader
 import coil.ImageLoaderFactory
@@ -10,6 +11,7 @@ import com.tiendatv.player.data.local.TiendaTvDatabase
 import com.tiendatv.player.data.network.NetworkModule
 import com.tiendatv.player.data.repository.CatalogRepository
 import okhttp3.Dispatcher
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 class TiendaTvApp : Application(), ImageLoaderFactory {
@@ -28,6 +30,30 @@ class TiendaTvApp : Application(), ImageLoaderFactory {
         database = TiendaTvDatabase.getInstance(this)
         settingsStore = SettingsDataStore(this)
         repository = CatalogRepository(database)
+        cleanupStaleUpdateApks()
+    }
+
+    /**
+     * Reclaims Firestick / Android TV storage automatically by deleting leftover
+     * self-update .apk files left in cacheDir/updates/ after an update finishes.
+     */
+    private fun cleanupStaleUpdateApks() {
+        val updatesDir = File(cacheDir, "updates")
+        Thread {
+            runCatching {
+                if (updatesDir.exists() && updatesDir.isDirectory) {
+                    updatesDir.listFiles()?.forEach { file ->
+                        if (file.isFile && file.name.endsWith(".apk", ignoreCase = true)) {
+                            file.delete()
+                        }
+                    }
+                }
+            }
+        }.apply {
+            name = "tiendatv-apk-cleanup"
+            isDaemon = true
+            start()
+        }
     }
 
     override fun newImageLoader(): ImageLoader {
@@ -42,6 +68,14 @@ class TiendaTvApp : Application(), ImageLoaderFactory {
             .readTimeout(12, TimeUnit.SECONDS)
             .build()
 
+        // Cap poster disk cache to 48 MB on Firesticks / low-storage TV sticks (memoryClass <= 384 MB)
+        val memClassMb = (getSystemService(ACTIVITY_SERVICE) as? ActivityManager)?.memoryClass ?: 256
+        val diskCacheBytes = if (memClassMb <= 384) {
+            48L * 1024L * 1024L
+        } else {
+            100L * 1024L * 1024L
+        }
+
         return ImageLoader.Builder(this)
             .okHttpClient(imageClient)
             .allowRgb565(true)
@@ -53,7 +87,7 @@ class TiendaTvApp : Application(), ImageLoaderFactory {
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("poster_cache"))
-                    .maxSizeBytes(120L * 1024L * 1024L)
+                    .maxSizeBytes(diskCacheBytes)
                     .build()
             }
             .crossfade(140)
