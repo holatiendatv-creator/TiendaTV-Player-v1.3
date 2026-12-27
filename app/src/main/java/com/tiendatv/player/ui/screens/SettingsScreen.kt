@@ -111,6 +111,8 @@ import com.tiendatv.player.data.local.ResumeBehavior
 import com.tiendatv.player.data.local.UserSettings
 import com.tiendatv.player.data.local.ViewerProfile
 import com.tiendatv.player.data.network.NetworkDiagResult
+import com.tiendatv.player.data.network.NetworkProbe
+import com.tiendatv.player.util.CrashReporter
 import com.tiendatv.player.data.network.XtreamAccountDetails
 import com.tiendatv.player.player.BufferPreset
 import com.tiendatv.player.player.LiveStreamFormat
@@ -214,6 +216,7 @@ fun SettingsScreen(
     onShowAllCategoriesForType: (type: String) -> Unit,
     onRefreshAccount: () -> Unit,
     onRunNetworkDiagnostics: () -> Unit,
+    onSetShowStatsOverlay: (Boolean) -> Unit = {},
     onGenerateSyncCode: () -> Unit,
     onLinkWithSyncCode: (String) -> Unit,
     onClearCache: () -> Unit,
@@ -384,9 +387,11 @@ fun SettingsScreen(
             NetworkDiagnosticsSubScreen(
                 diag = networkDiag,
                 running = runningNetworkDiag,
+                showStatsOverlay = settings.showStatsOverlay,
                 strings = strings,
                 onBack = { returnToMainSettings() },
-                onTestAgain = onRunNetworkDiagnostics
+                onTestAgain = onRunNetworkDiagnostics,
+                onToggleStatsOverlay = { onSetShowStatsOverlay(!settings.showStatsOverlay) }
             )
         }
         SettingsSubScreen.MANAGE_CATEGORIES -> {
@@ -1859,13 +1864,24 @@ private fun LinkDevicesSubScreen(
 private fun NetworkDiagnosticsSubScreen(
     diag: NetworkDiagResult?,
     running: Boolean,
+    showStatsOverlay: Boolean,
     strings: AppStrings,
     onBack: () -> Unit,
-    onTestAgain: () -> Unit
+    onTestAgain: () -> Unit,
+    onToggleStatsOverlay: () -> Unit
 ) {
     val c = LocalTiendaColors.current
+    val context = LocalContext.current
     val testAgainFocus = remember { FocusRequester() }
     val streamDiag by StreamDiagnostics.snapshot.collectAsState()
+    var netInfo by remember { mutableStateOf(NetworkProbe.inspect(context)) }
+    var lastCrash by remember { mutableStateOf(CrashReporter.readLastCrash(context)) }
+
+    LaunchedEffect(running) {
+        if (!running) {
+            netInfo = NetworkProbe.inspect(context)
+        }
+    }
 
     LaunchedEffect(Unit) {
         delay(60L)
@@ -1875,10 +1891,10 @@ private fun NetworkDiagnosticsSubScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(top = 14.dp, bottom = 16.dp, start = 14.dp, end = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(top = 14.dp, bottom = 14.dp, start = 14.dp, end = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Pinned Header Row: Back + Title on left, Test Again button pinned on right (never scrolls off-screen)
+        // Pinned Header Row: Back + Title on left, Stats HUD toggle + Test Again pinned on right
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -1887,25 +1903,48 @@ private fun NetworkDiagnosticsSubScreen(
             Box(modifier = Modifier.weight(1f)) {
                 SubScreenHeader(title = strings.diagnosticsMenu, subtitle = strings.diagSubtitle, onBack = onBack)
             }
-            Spacer(modifier = Modifier.width(14.dp))
-            GlassPillButton(
-                text = if (running) "..." else strings.testAgain,
-                icon = Icons.Rounded.Refresh,
-                primary = true,
-                modifier = Modifier.focusRequester(testAgainFocus),
-                onClick = onTestAgain
-            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                GlassPillButton(
+                    text = if (showStatsOverlay) "Stats HUD: ON" else "Stats HUD: OFF",
+                    horizontalPadding = 12.dp,
+                    verticalPadding = 8.dp,
+                    onClick = onToggleStatsOverlay
+                )
+                GlassPillButton(
+                    text = if (running) "..." else strings.testAgain,
+                    icon = Icons.Rounded.Refresh,
+                    primary = true,
+                    modifier = Modifier.focusRequester(testAgainFocus),
+                    onClick = {
+                        netInfo = NetworkProbe.inspect(context)
+                        onTestAgain()
+                    }
+                )
+            }
         }
 
-        // Compact 4-Column Status Strip (always visible at top — zero scrolling needed to read all 4 checks)
+        // Compact 4-Column Status Strip (Ping + Jitter + Plan)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            val inetSub = when {
+                running -> "..."
+                diag != null && diag.internetJitterMs > 0L -> "${diag.internetMs}ms (±${diag.internetJitterMs})"
+                diag != null -> "${diag.internetMs} ms"
+                else -> "-"
+            }
+            val playlistSub = when {
+                running -> "..."
+                diag != null && diag.playlistJitterMs > 0L -> "${diag.playlistMs}ms (±${diag.playlistJitterMs})"
+                diag != null -> "${diag.playlistMs} ms"
+                else -> "-"
+            }
             DiagStatusCard(
                 icon = Icons.Rounded.Wifi,
                 title = strings.internetCheck,
-                subtitle = if (running) "..." else if (diag != null) "${diag.internetMs} ms" else "-",
+                subtitle = inetSub,
                 ok = diag?.internetOk == true,
                 modifier = Modifier.weight(1f)
             )
@@ -1919,7 +1958,7 @@ private fun NetworkDiagnosticsSubScreen(
             DiagStatusCard(
                 icon = Icons.Rounded.Dns,
                 title = strings.playlistServerCheck,
-                subtitle = if (running) "..." else if (diag != null) "${diag.playlistMs} ms" else "-",
+                subtitle = playlistSub,
                 ok = diag?.playlistOk == true,
                 modifier = Modifier.weight(1f)
             )
@@ -1932,7 +1971,40 @@ private fun NetworkDiagnosticsSubScreen(
             )
         }
 
-        // Stream Diagnostics Card (clean scrollable area below pinned header & status strip)
+        // Compact Hardware Network & Throughput Strip (Wi-Fi 2.4/5GHz, Signal dBm, VPN ON/OFF, Download Mbps)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(c.glassSurface)
+                .border(1.dp, c.glassBorder, RoundedCornerShape(10.dp))
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Network: ${netInfo.formattedSummary()}",
+                color = if (netInfo.vpnActive) c.accent else c.textPrimary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            val dlText = when {
+                running -> "Speed: ..."
+                diag != null && diag.downloadMbps > 0.1 -> "Speed: ${String.format(Locale.US, "%.1f", diag.downloadMbps)} Mbps"
+                else -> "Speed: -"
+            }
+            Text(
+                text = dlText,
+                color = c.accent,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        // Scrollable Forensic Area: Stream Diagnostics + optional Crash Black-Box
         LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(bottom = 12.dp),
@@ -1948,10 +2020,11 @@ private fun NetworkDiagnosticsSubScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            val engLabel = streamDiag.engineFormat.ifBlank { "ExoPlayer" }
                             Text(
-                                text = "${streamDiag.title} | Server: ${streamDiag.serverHost.ifBlank { "-" }} | Buffer: ${streamDiag.bufferPreset}",
+                                text = "${streamDiag.title} | $engLabel | ${streamDiag.serverHost.ifBlank { "-" }} | Buffer: ${streamDiag.bufferPreset}",
                                 color = c.textPrimary,
-                                fontSize = 13.sp,
+                                fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -1965,8 +2038,10 @@ private fun NetworkDiagnosticsSubScreen(
                                 onClick = { StreamDiagnostics.clear() }
                             )
                         }
+                        val fpsText = if (streamDiag.videoFps > 0) " @${streamDiag.videoFps}fps" else ""
+                        val streamBrText = if (streamDiag.streamBitrateMbps > 0.1) " (${String.format(Locale.US, "%.1f", streamDiag.streamBitrateMbps)} Mbps)" else ""
                         Text(
-                            text = "Video: ${streamDiag.videoInfo.ifBlank { "-" }} | Audio: ${streamDiag.audioInfo.ifBlank { "-" }}",
+                            text = "Video: ${streamDiag.videoInfo.ifBlank { "-" }}$fpsText$streamBrText | Audio: ${streamDiag.audioInfo.ifBlank { "-" }}",
                             color = c.textSecondary,
                             fontSize = 12.sp,
                             maxLines = 1,
@@ -1980,7 +2055,7 @@ private fun NetworkDiagnosticsSubScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Speed: ${String.format(Locale.US, "%.1f", streamDiag.lastSpeedMbps)} Mbps (peak ${String.format(Locale.US, "%.1f", streamDiag.peakSpeedMbps)} Mbps) | Stalls: ${streamDiag.stallCount} | Reconnects: ${streamDiag.reconnectCount} | Net Errors: ${streamDiag.loadErrorCount} | Dropped: ${streamDiag.droppedFrames}",
+                            text = "Net: ${String.format(Locale.US, "%.1f", streamDiag.lastSpeedMbps)} Mbps (peak ${String.format(Locale.US, "%.1f", streamDiag.peakSpeedMbps)} Mbps) | Stalls: ${streamDiag.stallCount} | Reconnects: ${streamDiag.reconnectCount} | Net Err: ${streamDiag.loadErrorCount} | Drop: ${streamDiag.droppedFrames}",
                             color = c.accent,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
@@ -1995,7 +2070,7 @@ private fun NetworkDiagnosticsSubScreen(
                                     .padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
-                                streamDiag.events.take(8).forEach { line ->
+                                streamDiag.events.take(12).forEach { line ->
                                     Text(
                                         text = line,
                                         color = c.textPrimary.copy(alpha = 0.9f),
@@ -2005,6 +2080,34 @@ private fun NetworkDiagnosticsSubScreen(
                                     )
                                 }
                             }
+                        }
+                    }
+                }
+            }
+            if (lastCrash != null) {
+                item {
+                    SettingsGroupCard(title = "LAST CRASH BLACK-BOX") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = lastCrash.orEmpty(),
+                                color = c.danger,
+                                fontSize = 11.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            GlassPillButton(
+                                text = strings.clearAction,
+                                horizontalPadding = 12.dp,
+                                verticalPadding = 6.dp,
+                                onClick = {
+                                    CrashReporter.clearLastCrash(context)
+                                    lastCrash = null
+                                }
+                            )
                         }
                     }
                 }

@@ -36,6 +36,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import com.tiendatv.player.config.AppConfig
 import com.tiendatv.player.data.network.NetworkModule
@@ -80,6 +81,8 @@ class TiendaPlayerController(
 
         /** Session-sticky set of live channel UIDs where HLS (.m3u8) rescued a stuttering .ts stream. */
         private val preferredHlsUids = java.util.Collections.synchronizedSet(HashSet<String>())
+        /** Session-sticky set of live channel UIDs where the server rejected HLS (.m3u8) with 404/403. */
+        private val unsupportedHlsUids = java.util.Collections.synchronizedSet(HashSet<String>())
 
         fun pauseAnyActive() {
             val current = synchronized(this) { activeController }
@@ -104,7 +107,19 @@ class TiendaPlayerController(
     )
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
-    private val trackSelector = DefaultTrackSelector(context)
+    private val trackSelector = if (isLiveMode) {
+        DefaultTrackSelector(
+            context,
+            AdaptiveTrackSelection.Factory(
+                25_000, // minDurationForQualityIncreaseMs (avoid premature upswitch on jitter)
+                6_000,  // maxDurationForQualityDecreaseMs (drop quality fast on dips)
+                15_000, // minDurationToRetainAfterDiscardMs
+                0.70f   // bandwidthFraction
+            )
+        )
+    } else {
+        DefaultTrackSelector(context)
+    }
     val exoPlayer: ExoPlayer
 
     private var currentRequest: PlaybackRequest? = null
@@ -131,6 +146,7 @@ class TiendaPlayerController(
     private var activeLiveUrl: String = ""
     private var currentLiveSpeed = 1.0f
     private val recentLiveStallTimes = ArrayDeque<Long>()
+    private val liveSiblingStallTimes = ArrayDeque<Long>()
     private var bytesWindowCount = 0L
     private var bytesWindowStartMs = 0L
     @Volatile
@@ -236,6 +252,14 @@ class TiendaPlayerController(
                         val bufSec = ((exoPlayer.bufferedPosition - pos).coerceAtLeast(0L) / 1000L).toInt()
                         StreamDiagnostics.recordStall(pos, bufSec, latestSpeedMbps)
                         if (currentRequest?.isLive == true && exoPlayer.playWhenReady && retryJob?.isActive != true) {
+                            while (liveSiblingStallTimes.isNotEmpty() && nowMs - liveSiblingStallTimes.first() > 120_000L) {
+                                liveSiblingStallTimes.removeFirst()
+                            }
+                            liveSiblingStallTimes.addLast(nowMs)
+                            if (liveSiblingStallTimes.size >= 3) {
+                                liveSiblingStallTimes.clear()
+                                _uiState.update { it.copy(siblingFallbackTrigger = it.siblingFallbackTrigger + 1) }
+                            }
                             while (recentLiveStallTimes.isNotEmpty() && nowMs - recentLiveStallTimes.first() > 90_000L) {
                                 recentLiveStallTimes.removeFirst()
                             }
@@ -878,23 +902,26 @@ class TiendaPlayerController(
             val resumeAt = if (req.isLive) 0L else exoPlayer.currentPosition.coerceAtLeast(req.resumePositionMs)
             val baseLiveUrl = if (req.isLive) resolveInitialLiveUrl(req.uid, req.streamUrl) else req.streamUrl
             val reconnectUrl = if (req.isLive && liveStreamFormat == LiveStreamFormat.AUTO) {
-                // On repeated stalls or odd/even retries in AUTO mode, alternate between .ts and HLS .m3u8
-                val useAlt = reason.startsWith("Repeated stalls") || reason.startsWith("Live video frozen") || (retryCount % 2 == 1 && activeLiveUrl.endsWith(".ts", ignoreCase = true))
-                if (useAlt) {
-                    when {
-                        activeLiveUrl.endsWith(".ts", ignoreCase = true) -> activeLiveUrl.dropLast(3) + ".m3u8"
-                        activeLiveUrl.endsWith(".m3u8", ignoreCase = true) -> activeLiveUrl.dropLast(5) + ".ts"
-                        else -> baseLiveUrl
-                    }
-                } else {
-                    baseLiveUrl
+                val hlsBlocked = unsupportedHlsUids.contains(req.uid)
+                val hlsSticky = preferredHlsUids.contains(req.uid) && !hlsBlocked
+                val wantUpgradeToHls = !hlsBlocked && activeLiveUrl.endsWith(".ts", ignoreCase = true) && (
+                    reason.startsWith("Repeated stalls") || reason.startsWith("Live video frozen") || retryCount % 2 == 1
+                )
+                when {
+                    wantUpgradeToHls -> activeLiveUrl.dropLast(3) + ".m3u8"
+                    hlsSticky && activeLiveUrl.endsWith(".m3u8", ignoreCase = true) -> activeLiveUrl // Keep working HLS sticky (no ping-pong back to .ts)
+                    hlsBlocked && activeLiveUrl.endsWith(".m3u8", ignoreCase = true) -> activeLiveUrl.dropLast(5) + ".ts"
+                    else -> baseLiveUrl
                 }
             } else {
                 baseLiveUrl
             }
-            if (req.isLive && reconnectUrl != activeLiveUrl) {
-                val proto = if (reconnectUrl.endsWith(".m3u8", ignoreCase = true)) "HLS .m3u8" else "MPEG-TS .ts"
-                StreamDiagnostics.recordEngineSwitch(0L, "Live failover -> $proto")
+            if (req.isLive) {
+                val proto = if (reconnectUrl.endsWith(".m3u8", ignoreCase = true)) "HLS (.m3u8)" else "MPEG-TS (.ts)"
+                StreamDiagnostics.updateEngineFormat("ExoPlayer · $proto")
+                if (reconnectUrl != activeLiveUrl) {
+                    StreamDiagnostics.recordEngineSwitch(0L, "Live failover -> $proto")
+                }
             }
             activeLiveUrl = reconnectUrl
             val mediaItem = MediaItem.Builder().setUri(reconnectUrl).build()

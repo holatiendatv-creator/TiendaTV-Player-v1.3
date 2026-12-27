@@ -251,6 +251,38 @@ fun PlayerScreen(
     }
 
     val state by controller.uiState.collectAsState()
+    val liveDiagSnapshot by StreamDiagnostics.snapshot.collectAsState()
+    val triedSiblingUids = remember(ChannelSiblingFinder.normalizeChannelBase(request.title)) { mutableSetOf<String>() }
+    var siblingSwitchToast by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(state.siblingFallbackTrigger) {
+        if (request.isLive && state.siblingFallbackTrigger > 0 && liveChannels.size > 1) {
+            triedSiblingUids.add(request.uid)
+            val sibling = ChannelSiblingFinder.findBetterSibling(
+                currentUid = request.uid,
+                currentTitle = request.title,
+                liveChannels = liveChannels,
+                excludedUids = triedSiblingUids
+            )
+            if (sibling != null) {
+                triedSiblingUids.add(sibling.uid)
+                StreamDiagnostics.recordEngineSwitch(0L, "Auto-Fallback -> ${sibling.name}")
+                siblingSwitchToast = when (settings.language) {
+                    AppLanguage.ES -> "Cambiado a respaldo: ${sibling.name}"
+                    AppLanguage.PT -> "Trocado para reserva: ${sibling.name}"
+                    else -> "Switched to backup feed: ${sibling.name}"
+                }
+                onSelectLiveChannel(sibling)
+            }
+        }
+    }
+
+    LaunchedEffect(siblingSwitchToast) {
+        if (siblingSwitchToast != null) {
+            delay(3_800L)
+            siblingSwitchToast = null
+        }
+    }
     var manualVlcFallback by remember(request.uid) { mutableStateOf(false) }
     val useEmbeddedVlcFallback = !request.isLive && (
         manualVlcFallback || (
@@ -1946,6 +1978,80 @@ fun PlayerScreen(
                         onClick = { autoNextCancelled = true }
                     )
                 }
+            }
+        }
+
+        // Auto-Fallback Sibling Channel Toast (3.8s non-blocking banner)
+        AnimatedVisibility(
+            visible = siblingSwitchToast != null,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(260)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 24.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xE60B101C))
+                    .border(1.dp, c.accent, RoundedCornerShape(999.dp))
+                    .padding(horizontal = 18.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = null,
+                    tint = c.accent,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = siblingSwitchToast.orEmpty(),
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        // Live "Stats for Nerds" Corner HUD (OFF by default; toggled in Diagnostics)
+        if (settings.showStatsOverlay) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 18.dp, end = 22.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xCC060912))
+                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                val fmtLabel = liveDiagSnapshot.engineFormat.ifBlank { if (useEmbeddedVlcFallback) "Embedded LibVLC" else "ExoPlayer" }
+                val fpsPart = if (liveDiagSnapshot.videoFps > 0) " @${liveDiagSnapshot.videoFps}fps" else ""
+                val brPart = if (liveDiagSnapshot.streamBitrateMbps > 0.1) " (${String.format(Locale.US, "%.1f", liveDiagSnapshot.streamBitrateMbps)}M)" else ""
+                Text(
+                    text = "$fmtLabel · ${liveDiagSnapshot.serverHost.ifBlank { "-" }}",
+                    color = c.accent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "${liveDiagSnapshot.videoInfo.ifBlank { "-" }}$fpsPart$brPart",
+                    color = Color.White,
+                    fontSize = 10.5.sp
+                )
+                Text(
+                    text = "Buf: ${state.bufferedSeconds}s · Net: ${String.format(Locale.US, "%.1f", liveDiagSnapshot.lastSpeedMbps)} Mbps · Drop: ${liveDiagSnapshot.droppedFrames}",
+                    color = Color(0xFFD8E0F0),
+                    fontSize = 10.5.sp
+                )
+                Text(
+                    text = "Stalls: ${liveDiagSnapshot.stallCount} · Reconn: ${liveDiagSnapshot.reconnectCount} · RAM: ${liveDiagSnapshot.heapUsedMb}/${liveDiagSnapshot.heapMaxMb}M",
+                    color = Color(0xFFB4C0D8),
+                    fontSize = 10.5.sp
+                )
             }
         }
 

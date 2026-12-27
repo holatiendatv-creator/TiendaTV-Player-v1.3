@@ -79,6 +79,7 @@ data class UserSettings(
     val bufferPreset: BufferPreset = BufferPreset.BALANCED,
     val liveStreamFormat: LiveStreamFormat = LiveStreamFormat.AUTO,
     val preferSoftwareDecoder: Boolean = false,
+    val showStatsOverlay: Boolean = false,
     val defaultAspectMode: VideoAspectMode = VideoAspectMode.FIT,
     val parentalEnabled: Boolean = false,
     val parentalPin: String = "0000",
@@ -141,6 +142,7 @@ class SettingsDataStore(private val context: Context) {
         val BUFFER_PRESET = stringPreferencesKey("buffer_preset")
         val LIVE_STREAM_FORMAT = stringPreferencesKey("live_stream_format")
         val PREFER_SOFTWARE_DECODER = booleanPreferencesKey("prefer_software_decoder")
+        val SHOW_STATS_OVERLAY = booleanPreferencesKey("show_stats_overlay")
         val DEFAULT_ASPECT_MODE = stringPreferencesKey("default_aspect_mode")
         val PARENTAL_ENABLED = booleanPreferencesKey("parental_enabled")
         val PARENTAL_PIN = stringPreferencesKey("parental_pin")
@@ -195,6 +197,7 @@ class SettingsDataStore(private val context: Context) {
             bufferPreset = BufferPreset.fromName(prefs[Keys.BUFFER_PRESET]),
             liveStreamFormat = LiveStreamFormat.fromName(prefs[Keys.LIVE_STREAM_FORMAT]),
             preferSoftwareDecoder = prefs[Keys.PREFER_SOFTWARE_DECODER] ?: false,
+            showStatsOverlay = prefs[Keys.SHOW_STATS_OVERLAY] ?: false,
             defaultAspectMode = VideoAspectMode.fromName(prefs[Keys.DEFAULT_ASPECT_MODE]),
             parentalEnabled = prefs[Keys.PARENTAL_ENABLED] ?: false,
             parentalPin = prefs[Keys.PARENTAL_PIN] ?: "0000",
@@ -254,6 +257,10 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setPreferSoftwareDecoder(prefer: Boolean) {
         context.tiendaDataStore.edit { it[Keys.PREFER_SOFTWARE_DECODER] = prefer }
+    }
+
+    suspend fun setShowStatsOverlay(show: Boolean) {
+        context.tiendaDataStore.edit { it[Keys.SHOW_STATS_OVERLAY] = show }
     }
 
     suspend fun setDefaultAspectMode(mode: VideoAspectMode) {

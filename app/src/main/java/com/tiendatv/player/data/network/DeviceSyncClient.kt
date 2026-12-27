@@ -32,10 +32,13 @@ data class XtreamAccountDetails(
 data class NetworkDiagResult(
     val internetOk: Boolean = false,
     val internetMs: Long = 0L,
+    val internetJitterMs: Long = 0L,
     val tiendatvOk: Boolean = false,
     val tiendatvMs: Long = 0L,
     val playlistOk: Boolean = false,
     val playlistMs: Long = 0L,
+    val playlistJitterMs: Long = 0L,
+    val downloadMbps: Double = 0.0,
     val planOk: Boolean = false,
     val planSummary: String = "-",
     val accountDetails: XtreamAccountDetails? = null
@@ -173,20 +176,70 @@ object DeviceSyncClient {
         }
     }
 
+    private fun pingWithJitter(url: String, samples: Int = 3): Triple<Boolean, Long, Long> {
+        val times = mutableListOf<Long>()
+        var anyOk = false
+        repeat(samples) {
+            val (ok, ms) = pingUrl(url)
+            if (ok) {
+                anyOk = true
+                times.add(ms)
+            }
+        }
+        if (times.isEmpty()) {
+            val (ok, ms) = pingUrl(url)
+            return Triple(ok, ms, 0L)
+        }
+        val avg = times.sum() / times.size
+        val jitter = if (times.size >= 2) {
+            times.sumOf { kotlin.math.abs(it - avg) } / times.size
+        } else 0L
+        return Triple(anyOk, avg, jitter)
+    }
+
+    private fun measureDownloadMbps(): Double = runCatching {
+        val burstClient = NetworkModule.apiClient.newBuilder()
+            .connectTimeout(4, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(4, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+        val req = Request.Builder()
+            .url("https://speed.cloudflare.com/__down?bytes=524288")
+            .get()
+            .build()
+        val startNs = System.nanoTime()
+        burstClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@runCatching 0.0
+            val body = resp.body ?: return@runCatching 0.0
+            val buf = ByteArray(16 * 1024)
+            var totalBytes = 0L
+            body.byteStream().use { stream ->
+                while (true) {
+                    val n = stream.read(buf)
+                    if (n <= 0) break
+                    totalBytes += n
+                }
+            }
+            val elapsedSec = ((System.nanoTime() - startNs) / 1_000_000_000.0).coerceAtLeast(0.05)
+            if (totalBytes < 16_384L) 0.0 else (totalBytes * 8.0) / (elapsedSec * 1_000_000.0)
+        }
+    }.getOrDefault(0.0)
+
     suspend fun runNetworkDiagnostics(activeProfile: ProfileEntity?): NetworkDiagResult = withContext(Dispatchers.IO) {
-        val internetJob = async { pingUrl("https://www.google.com/generate_204") }
+        val internetJob = async { pingWithJitter("https://www.google.com/generate_204", samples = 3) }
         val tiendaJob = async { pingUrl(AppConfig.MAC_API_URL) }
         val playlistJob = async {
             val target = activeProfile?.serverUrl?.takeIf { it.isNotBlank() }
-            if (target != null) pingUrl(target) else (false to 0L)
+            if (target != null) pingWithJitter(target, samples = 3) else Triple(false, 0L, 0L)
         }
+        val speedJob = async { measureDownloadMbps() }
         val accountJob = async {
             if (activeProfile != null) fetchAccountDetails(activeProfile) else null
         }
 
-        val (inetOk, inetMs) = internetJob.await()
+        val (inetOk, inetMs, inetJitter) = internetJob.await()
         val (tOk, tMs) = tiendaJob.await()
-        val (pOk, pMs) = playlistJob.await()
+        val (pOk, pMs, pJitter) = playlistJob.await()
+        val dlMbps = speedJob.await()
         val acct = accountJob.await()
         val planText = acct?.let { a ->
             val d = a.daysLeft
@@ -196,10 +249,13 @@ object DeviceSyncClient {
         NetworkDiagResult(
             internetOk = inetOk,
             internetMs = inetMs,
+            internetJitterMs = inetJitter,
             tiendatvOk = tOk,
             tiendatvMs = tMs,
             playlistOk = pOk,
             playlistMs = pMs,
+            playlistJitterMs = pJitter,
+            downloadMbps = dlMbps,
             planOk = acct != null && acct.status.equals("Active", ignoreCase = true),
             planSummary = planText,
             accountDetails = acct

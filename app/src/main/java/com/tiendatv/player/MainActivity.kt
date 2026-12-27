@@ -665,6 +665,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         onShowAllCategoriesForType = { type -> viewModel.showAllCategoriesForType(type) },
                                                         onRefreshAccount = { viewModel.refreshAccountDetails() },
                                                         onRunNetworkDiagnostics = { viewModel.runNetworkDiagnostics() },
+                                                        onSetShowStatsOverlay = { viewModel.setShowStatsOverlay(it) },
                                                         onGenerateSyncCode = { viewModel.generateAndPushSyncCode() },
                                                         onLinkWithSyncCode = { viewModel.linkWithSyncCode(it) },
                                                         onClearCache = { viewModel.clearAppCache() },

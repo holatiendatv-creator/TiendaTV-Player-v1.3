@@ -10,10 +10,13 @@ data class StreamDiagSnapshot(
     val title: String = "",
     val isLive: Boolean = false,
     val bufferPreset: String = "",
+    val engineFormat: String = "",
     val serverHost: String = "",
     val videoInfo: String = "",
     val audioInfo: String = "",
     val decoderName: String = "",
+    val videoFps: Int = 0,
+    val streamBitrateMbps: Double = 0.0,
     val lastSpeedMbps: Double = 0.0,
     val peakSpeedMbps: Double = 0.0,
     val droppedFrames: Int = 0,
@@ -27,10 +30,11 @@ data class StreamDiagSnapshot(
 
 /**
  * Lightweight in-memory forensic stream diagnostics recorder (zero disk bloat, no credentials logged).
- * Captures exact download Mbps, video/audio codecs, HW/SW decoder, buffer seconds at each stall,
- * dropped frames, HTTP/TCP errors, and Firestick heap RAM usage.
+ * Captures exact engine/format (.ts / .m3u8 / LibVLC), stream vs download Mbps, FPS, video/audio codecs,
+ * HW/SW decoder, buffer seconds at each stall, dropped frames, HTTP/TCP errors, and Firestick heap RAM.
  */
 object StreamDiagnostics {
+    private const val MAX_EVENTS = 30
     private val _snapshot = MutableStateFlow(StreamDiagSnapshot())
     val snapshot: StateFlow<StreamDiagSnapshot> = _snapshot.asStateFlow()
 
@@ -63,6 +67,22 @@ object StreamDiagnostics {
             heapMaxMb = maxMb,
             events = listOf("[00:00] START (${if (isLive) "LIVE" else "VOD"} / $bufferPreset) srv=${maskHost(host)}")
         )
+    }
+
+    @Synchronized
+    fun updateEngineFormat(format: String) {
+        if (format.isBlank()) return
+        _snapshot.update { it.copy(engineFormat = format) }
+    }
+
+    @Synchronized
+    fun updateVideoMetrics(fps: Int, bitrateMbps: Double) {
+        _snapshot.update { cur ->
+            cur.copy(
+                videoFps = if (fps > 0) fps else cur.videoFps,
+                streamBitrateMbps = if (bitrateMbps > 0.0) bitrateMbps else cur.streamBitrateMbps
+            )
+        }
     }
 
     @Synchronized
@@ -158,9 +178,9 @@ object StreamDiagnostics {
     }
 
     @Synchronized
-    fun recordLoadError(positionMs: Long, detail: String) {
+    fun recordLoadError(positionMs: Long, summary: String) {
         _snapshot.update { it.copy(loadErrorCount = it.loadErrorCount + 1) }
-        addEvent(positionMs, "NET_ERR $detail")
+        addEvent(positionMs, "NET_ERR $summary")
     }
 
     @Synchronized
@@ -168,13 +188,13 @@ object StreamDiagnostics {
         _snapshot.value = StreamDiagSnapshot()
     }
 
-    private fun addEvent(positionMs: Long, msg: String) {
-        val totalSec = (positionMs.coerceAtLeast(0L) / 1000L).toInt()
-        val mm = totalSec / 60
-        val ss = totalSec % 60
-        val stamp = String.format(Locale.US, "[%02d:%02d] %s", mm, ss, msg)
+    private fun addEvent(positionMs: Long, text: String) {
+        val totalSec = (positionMs / 1000L).coerceAtLeast(0L)
+        val m = totalSec / 60L
+        val s = totalSec % 60L
+        val stamp = String.format(Locale.US, "[%02d:%02d] %s", m, s, text)
         _snapshot.update { cur ->
-            val updated = (listOf(stamp) + cur.events).take(16)
+            val updated = (listOf(stamp) + cur.events).take(MAX_EVENTS)
             cur.copy(events = updated)
         }
     }

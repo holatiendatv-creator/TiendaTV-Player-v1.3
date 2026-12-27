@@ -10,6 +10,7 @@ import com.tiendatv.player.data.local.SettingsDataStore
 import com.tiendatv.player.data.local.TiendaTvDatabase
 import com.tiendatv.player.data.network.NetworkModule
 import com.tiendatv.player.data.repository.CatalogRepository
+import com.tiendatv.player.util.CrashReporter
 import okhttp3.Dispatcher
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -27,6 +28,7 @@ class TiendaTvApp : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        CrashReporter.install(this)
         database = TiendaTvDatabase.getInstance(this)
         settingsStore = SettingsDataStore(this)
         repository = CatalogRepository(database)

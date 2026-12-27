@@ -127,5 +127,6 @@ data class PlayerUiState(
     val hasUnsupportedVideoTrack: Boolean = false,
     val unsupportedVideoUid: String? = null,
     val errorHttpCode: Int? = null,
-    val errorKind: PlaybackErrorKind = PlaybackErrorKind.NONE
+    val errorKind: PlaybackErrorKind = PlaybackErrorKind.NONE,
+    val siblingFallbackTrigger: Int = 0
 )

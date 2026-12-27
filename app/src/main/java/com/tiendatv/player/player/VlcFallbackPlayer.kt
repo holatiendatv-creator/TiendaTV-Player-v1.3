@@ -337,6 +337,7 @@ fun VlcFallbackPlayer(
             host = host
         )
         StreamDiagnostics.updateDecoder("Embedded LibVLC")
+        StreamDiagnostics.updateEngineFormat("Embedded LibVLC")
         StreamDiagnostics.recordEngineSwitch(
             request.resumePositionMs.coerceAtLeast(0L),
             "Embedded LibVLC (in-app)"

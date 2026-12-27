@@ -1418,6 +1418,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setBufferPreset(preset: BufferPreset) = viewModelScope.launch { settingsStore.setBufferPreset(preset) }
     fun setLiveStreamFormat(format: LiveStreamFormat) = viewModelScope.launch { settingsStore.setLiveStreamFormat(format) }
     fun setSoftwareDecoder(prefer: Boolean) = viewModelScope.launch { settingsStore.setPreferSoftwareDecoder(prefer) }
+    fun setShowStatsOverlay(show: Boolean) = viewModelScope.launch { settingsStore.setShowStatsOverlay(show) }
     fun setDefaultAspectMode(mode: VideoAspectMode) = viewModelScope.launch { settingsStore.setDefaultAspectMode(mode) }
     fun setParentalControl(enabled: Boolean, pin: String) = viewModelScope.launch {
         val ts = System.currentTimeMillis()
