@@ -1,5 +1,6 @@
 package com.tiendatv.player.player
 
+import android.content.Context
 import android.net.Uri
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
@@ -79,6 +80,7 @@ import com.tiendatv.player.data.local.UserSettings
 import com.tiendatv.player.data.local.WatchHistoryEntity
 import com.tiendatv.player.data.network.SeriesEpisode
 import com.tiendatv.player.ui.components.GlassPillButton
+import com.tiendatv.player.ui.components.tvFocusable
 import com.tiendatv.player.ui.i18n.AppStrings
 import com.tiendatv.player.ui.theme.LocalTiendaColors
 import kotlinx.coroutines.delay
@@ -126,6 +128,32 @@ fun VlcFallbackPlayer(
 
     val hasEpisodesList = remember(seriesSeasons) {
         seriesSeasons.values.any { it.isNotEmpty() }
+    }
+
+    // Series Skip Intro + End-Credits Next Episode state (shared auto-learning prefs with ExoPlayer)
+    val introPrefs = remember(context) {
+        context.getSharedPreferences("tiendatv_intro_prefs", Context.MODE_PRIVATE)
+    }
+    val introSeriesKey = remember(seriesUid, request.title) {
+        if (seriesUid.isNotBlank()) "intro_ms_$seriesUid" else ""
+    }
+    var learnedIntroMs by remember(introSeriesKey) {
+        mutableLongStateOf(
+            if (introSeriesKey.isNotBlank()) introPrefs.getLong(introSeriesKey, 85_000L).coerceIn(25_000L, 180_000L)
+            else 85_000L
+        )
+    }
+    var skipIntroDismissed by remember(request.uid) { mutableStateOf(false) }
+    var creditsNextDismissed by remember(request.uid) { mutableStateOf(false) }
+    var skipIntroOriginMs by remember(request.uid) { mutableLongStateOf(-1L) }
+    var skipIntroLearnUntilMs by remember(request.uid) { mutableLongStateOf(0L) }
+    var skipIntroFeedback by remember(request.uid) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(skipIntroFeedback) {
+        if (skipIntroFeedback != null) {
+            delay(2_200L)
+            skipIntroFeedback = null
+        }
     }
 
     var isPlaying by remember(request.uid) { mutableStateOf(false) }
@@ -279,9 +307,30 @@ fun VlcFallbackPlayer(
         pokeHud()
     }
 
+    fun triggerSkipIntro() {
+        val origin = runCatching { mediaPlayer.time }.getOrDefault(currentPosMs).coerceAtLeast(0L)
+        val dur = runCatching { mediaPlayer.length }.getOrDefault(durationMs).coerceAtLeast(durationMs)
+        val jumpMs = learnedIntroMs.coerceIn(25_000L, 180_000L)
+        val maxTarget = if (dur > 15_000L) (dur - 15_000L).coerceAtLeast(origin) else origin + jumpMs
+        val target = (origin + jumpMs).coerceAtMost(maxTarget)
+        runCatching { mediaPlayer.time = target }
+        currentPosMs = target
+        skipIntroDismissed = true
+        skipIntroOriginMs = origin
+        skipIntroLearnUntilMs = System.currentTimeMillis() + 12_000L
+        skipIntroFeedback = "${strings.skipIntro} (+${jumpMs / 1000L}s)"
+    }
+
     fun seekBy(deltaMs: Long) {
-        val cur = mediaPlayer.time.coerceAtLeast(currentPosMs)
-        doSeekTo(cur + deltaMs)
+        val cur = runCatching { mediaPlayer.time }.getOrDefault(currentPosMs).coerceAtLeast(0L)
+        val newPos = (cur + deltaMs).coerceAtLeast(0L)
+        doSeekTo(newPos)
+        // Auto-learn exact intro duration per series if user fine-tunes right after skipping intro
+        if (introSeriesKey.isNotBlank() && skipIntroOriginMs >= 0L && System.currentTimeMillis() <= skipIntroLearnUntilMs) {
+            val refined = (newPos - skipIntroOriginMs).coerceIn(25_000L, 180_000L)
+            learnedIntroMs = refined
+            introPrefs.edit().putLong(introSeriesKey, refined).apply()
+        }
     }
 
     fun togglePlayPause() {
@@ -503,6 +552,31 @@ fun VlcFallbackPlayer(
         }
     }
 
+    val isSeriesEpisode = !request.isLive && (seriesUid.isNotBlank() || hasEpisodesList || hasNextEpisode || hasPrevEpisode)
+    val showSkipIntro = isSeriesEpisode &&
+        !skipIntroDismissed &&
+        !endedHandled &&
+        errorMessage == null &&
+        durationMs > 300_000L &&
+        currentPosMs in 4_000L..180_000L &&
+        !showEpisodesDrawer && !showAudioDialog && !showSubtitleDialog
+
+    LaunchedEffect(showSkipIntro) {
+        if (showSkipIntro) {
+            delay(45_000L)
+            skipIntroDismissed = true
+        }
+    }
+
+    val showCreditsNextEpisode = !request.isLive &&
+        hasNextEpisode &&
+        !creditsNextDismissed &&
+        !endedHandled &&
+        errorMessage == null &&
+        durationMs > 300_000L &&
+        (durationMs - currentPosMs) in 2_000L..45_000L &&
+        !showEpisodesDrawer && !showAudioDialog && !showSubtitleDialog
+
     BackHandler {
         when {
             showAudioDialog -> {
@@ -526,6 +600,8 @@ fun VlcFallbackPlayer(
                 showHud = false
                 runCatching { rootFocus.requestFocus() }
             }
+            showSkipIntro -> skipIntroDismissed = true
+            showCreditsNextEpisode -> creditsNextDismissed = true
             else -> {
                 saveProgressNow()
                 runCatching { mediaPlayer.stop() }
@@ -566,7 +642,20 @@ fun VlcFallbackPlayer(
                             true
                         } else false
                     }
-                    Key.DirectionCenter, Key.Enter, Key.DirectionUp, Key.DirectionDown -> {
+                    Key.DirectionCenter, Key.Enter -> {
+                        if (!showHud && showSkipIntro) {
+                            triggerSkipIntro()
+                            true
+                        } else if (!showHud && showCreditsNextEpisode) {
+                            saveProgressNow()
+                            onNextEpisode()
+                            true
+                        } else if (!showHud) {
+                            pokeHud()
+                            true
+                        } else false
+                    }
+                    Key.DirectionUp, Key.DirectionDown -> {
                         if (!showHud) {
                             pokeHud()
                             true
@@ -919,6 +1008,127 @@ fun VlcFallbackPlayer(
                     }
                 }
             }
+        }
+
+        // Floating "Skip Intro" Pill for Series Episodes (1-press OK on remote, auto-learns per series)
+        AnimatedVisibility(
+            visible = showSkipIntro,
+            enter = fadeIn(tween(220)),
+            exit = fadeOut(tween(180)),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 36.dp, bottom = if (showHud) 154.dp else 44.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .tvFocusable(
+                        shape = RoundedCornerShape(14.dp),
+                        focusScale = 1.05f,
+                        onClick = { triggerSkipIntro() }
+                    )
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xE80A0D16))
+                    .border(1.5.dp, c.accent, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SkipNext,
+                    contentDescription = null,
+                    tint = c.accent,
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    text = "${strings.skipIntro} (+${learnedIntroMs / 1000L}s)",
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "OK",
+                    color = c.accent,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(c.accent.copy(alpha = 0.18f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+        }
+
+        // Floating "Next Episode" Pill during End Credits (last 45s before end)
+        AnimatedVisibility(
+            visible = showCreditsNextEpisode,
+            enter = fadeIn(tween(220)),
+            exit = fadeOut(tween(180)),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 36.dp, bottom = if (showHud) 154.dp else 44.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .tvFocusable(
+                        shape = RoundedCornerShape(14.dp),
+                        focusScale = 1.05f,
+                        onClick = {
+                            saveProgressNow()
+                            onNextEpisode()
+                        }
+                    )
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xE80A0D16))
+                    .border(1.5.dp, c.accent, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SkipNext,
+                    contentDescription = null,
+                    tint = c.accent,
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    text = strings.nextEpisode,
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "OK",
+                    color = c.accent,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(c.accent.copy(alpha = 0.18f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+        }
+
+        // Brief Skip Intro confirmation pill
+        AnimatedVisibility(
+            visible = skipIntroFeedback != null,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(250)),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 34.dp, end = 36.dp)
+        ) {
+            Text(
+                text = skipIntroFeedback.orEmpty(),
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xDD0A0D16))
+                    .border(1.dp, c.accent.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            )
         }
 
         // Audio Track Picker Overlay

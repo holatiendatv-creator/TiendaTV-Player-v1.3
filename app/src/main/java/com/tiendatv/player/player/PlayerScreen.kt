@@ -559,7 +559,7 @@ fun PlayerScreen(
         !showEpisodesDrawer && !showAudioDialog && !showSubtitleDialog && !showStillWatchingDialog
     LaunchedEffect(showSkipIntro) {
         if (showSkipIntro) {
-            delay(15_000L)
+            delay(45_000L)
             skipIntroDismissed = true
         }
     }

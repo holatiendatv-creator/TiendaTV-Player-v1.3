@@ -856,7 +856,7 @@ fun SettingsScreen(
 
                                 // Secure DNS (DoH: Normal Auto / Cloudflare 1.1.1.1 / Google 8.8.8.8 / AdGuard)
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    val isEs = settings.language == AppLanguage.SPANISH
+                                    val isEs = settings.language == AppLanguage.ES
                                     Text(
                                         text = if (isEs) "DNS seguro (DoH)" else "Secure DNS (DoH)",
                                         color = c.textPrimary,
