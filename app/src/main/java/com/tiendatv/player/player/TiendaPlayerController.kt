@@ -236,13 +236,13 @@ class TiendaPlayerController(
                         val bufSec = ((exoPlayer.bufferedPosition - pos).coerceAtLeast(0L) / 1000L).toInt()
                         StreamDiagnostics.recordStall(pos, bufSec, latestSpeedMbps)
                         if (currentRequest?.isLive == true && exoPlayer.playWhenReady && retryJob?.isActive != true) {
-                            while (recentLiveStallTimes.isNotEmpty() && nowMs - recentLiveStallTimes.first() > 45_000L) {
+                            while (recentLiveStallTimes.isNotEmpty() && nowMs - recentLiveStallTimes.first() > 90_000L) {
                                 recentLiveStallTimes.removeFirst()
                             }
                             recentLiveStallTimes.addLast(nowMs)
-                            if (recentLiveStallTimes.size >= 3) {
+                            if (recentLiveStallTimes.size >= 2) {
                                 recentLiveStallTimes.clear()
-                                scheduleReconnect("Repeated stalls (3 in 45s)")
+                                scheduleReconnect("Repeated stalls (2 in 90s)")
                                 return
                             }
                         }
@@ -475,10 +475,10 @@ class TiendaPlayerController(
 
         val loadControl = if (isLiveMode) {
             val (liveMinMs, liveMaxMs, liveStartMs, liveRebufMs) = when (bufferPreset) {
-                BufferPreset.LOW -> intArrayOf(5_000, 10_000, 1_000, 2_000)
-                BufferPreset.HIGH -> intArrayOf(12_000, 28_000, 2_000, 4_500)
-                BufferPreset.MAX -> intArrayOf(18_000, 40_000, 3_000, 6_000)
-                else -> intArrayOf(8_000, 18_000, 1_500, 3_000)
+                BufferPreset.LOW -> intArrayOf(6_000, 14_000, 1_200, 2_500)
+                BufferPreset.HIGH -> intArrayOf(14_000, 32_000, 2_200, 5_500)
+                BufferPreset.MAX -> intArrayOf(20_000, 45_000, 3_000, 7_000)
+                else -> intArrayOf(10_000, 24_000, 1_800, 4_000)
             }
             DefaultLoadControl.Builder()
                 .setAllocator(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
@@ -803,10 +803,10 @@ class TiendaPlayerController(
     }
 
     private fun liveRebufferTargetMs(): Long = when (bufferPreset) {
-        BufferPreset.LOW -> 2_000L
-        BufferPreset.HIGH -> 4_500L
-        BufferPreset.MAX -> 6_000L
-        else -> 3_000L
+        BufferPreset.LOW -> 2_500L
+        BufferPreset.HIGH -> 5_500L
+        BufferPreset.MAX -> 7_000L
+        else -> 4_000L
     }
 
     private fun startLiveStallWatchdog() {
@@ -879,7 +879,7 @@ class TiendaPlayerController(
             val baseLiveUrl = if (req.isLive) resolveInitialLiveUrl(req.uid, req.streamUrl) else req.streamUrl
             val reconnectUrl = if (req.isLive && liveStreamFormat == LiveStreamFormat.AUTO) {
                 // On repeated stalls or odd/even retries in AUTO mode, alternate between .ts and HLS .m3u8
-                val useAlt = reason.startsWith("Repeated stalls") || (retryCount % 2 == 1 && activeLiveUrl.endsWith(".ts", ignoreCase = true))
+                val useAlt = reason.startsWith("Repeated stalls") || reason.startsWith("Live video frozen") || (retryCount % 2 == 1 && activeLiveUrl.endsWith(".ts", ignoreCase = true))
                 if (useAlt) {
                     when {
                         activeLiveUrl.endsWith(".ts", ignoreCase = true) -> activeLiveUrl.dropLast(3) + ".m3u8"
@@ -1093,12 +1093,12 @@ class TiendaPlayerController(
                 if (req != null && req.isLive && exoPlayer.playWhenReady && retryJob?.isActive != true) {
                     val pbState = exoPlayer.playbackState
                     if (pbState == Player.STATE_READY) {
-                        // Imperceptible 0.97x live cushion builder: quietly rebuilds 1-2s of safety buffer after dips
+                        // Imperceptible 0.96x live shock-absorber: quietly builds up to 7s of buffer to absorb server bitrate dips
                         if (exoPlayer.isPlaying) {
-                            val recentlyRecovered = lastLiveRecoverAtMs > 0L && (System.currentTimeMillis() - lastLiveRecoverAtMs) < 25_000L
+                            val recentlyRecovered = lastLiveRecoverAtMs > 0L && (System.currentTimeMillis() - lastLiveRecoverAtMs) < 40_000L
                             val desiredSpeed = when {
-                                bufSec < 2 || (recentlyRecovered && bufSec < 5) -> 0.97f
-                                bufSec >= 5 -> 1.0f
+                                bufSec < 4 || (recentlyRecovered && bufSec < 7) -> 0.96f
+                                bufSec >= 7 -> 1.0f
                                 else -> currentLiveSpeed
                             }
                             if (desiredSpeed != currentLiveSpeed) {
@@ -1106,11 +1106,12 @@ class TiendaPlayerController(
                                 exoPlayer.setPlaybackSpeed(desiredSpeed)
                             }
                         }
-                        if (pos == lastLivePosMs && latestSpeedMbps < 0.05) {
+                        // True video-freeze watchdog: reconnects after 7s if playback position stops advancing (even if packets still trickle in)
+                        if (pos == lastLivePosMs) {
                             silentFreezeSec++
-                            if (silentFreezeSec >= 10) {
+                            if (silentFreezeSec >= 7) {
                                 silentFreezeSec = 0
-                                scheduleReconnect("Live stream frozen — reconnecting")
+                                scheduleReconnect("Live video frozen — reconnecting")
                             }
                         } else {
                             lastLivePosMs = pos
