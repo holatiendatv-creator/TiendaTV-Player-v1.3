@@ -1991,10 +1991,14 @@ private fun NetworkDiagnosticsSubScreen(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
+            val backupPart = when {
+                diag != null && diag.backupServerMs > 0L -> "  |  Backup DNS: ${diag.backupServerMs}ms"
+                else -> ""
+            }
             val dlText = when {
                 running -> "Speed: ..."
-                diag != null && diag.downloadMbps > 0.1 -> "Speed: ${String.format(Locale.US, "%.1f", diag.downloadMbps)} Mbps"
-                else -> "Speed: -"
+                diag != null && diag.downloadMbps > 0.1 -> "Speed: ${String.format(Locale.US, "%.1f", diag.downloadMbps)} Mbps$backupPart"
+                else -> "Speed: -$backupPart"
             }
             Text(
                 text = dlText,

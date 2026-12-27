@@ -28,7 +28,8 @@ data class ProfileEntity(
     val epgUrl: String = "",
     val isActive: Boolean = false,
     val lastSyncedAt: Long = 0L,
-    val expirationDate: String = ""
+    val expirationDate: String = "",
+    val backupServerUrls: String = ""
 )
 
 @Entity(

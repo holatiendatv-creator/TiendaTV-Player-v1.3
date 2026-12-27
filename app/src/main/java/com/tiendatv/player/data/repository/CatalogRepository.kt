@@ -104,11 +104,16 @@ class CatalogRepository(
     fun observeRecentlyWatched(profileId: Long): Flow<List<WatchHistoryEntity>> =
         historyDao.observeRecentlyWatched(profileId)
 
+    suspend fun updateProfileBackupUrls(profile: ProfileEntity, backupServerUrls: String) = withContext(Dispatchers.IO) {
+        profileDao.update(profile.copy(backupServerUrls = backupServerUrls.trim()))
+    }
+
     suspend fun addXtreamProfile(
         name: String,
         serverUrl: String,
         username: String,
-        password: String
+        password: String,
+        backupServerUrls: String = ""
     ): Result<ProfileEntity> = withContext(Dispatchers.IO) {
         val normalized = xtreamClient.normalizeServerUrl(serverUrl)
         val auth = xtreamClient.authenticate(normalized, username, password)
@@ -134,7 +139,8 @@ class CatalogRepository(
                         password = cleanPass,
                         epgUrl = xtreamClient.buildXmltvUrl(normalized, cleanUser, cleanPass),
                         isActive = true,
-                        expirationDate = auth.expirationDate
+                        expirationDate = auth.expirationDate,
+                        backupServerUrls = backupServerUrls.trim().ifBlank { existing.backupServerUrls }
                     )
                 )
                 existing.id
@@ -148,7 +154,8 @@ class CatalogRepository(
                         password = cleanPass,
                         epgUrl = xtreamClient.buildXmltvUrl(normalized, cleanUser, cleanPass),
                         isActive = true,
-                        expirationDate = auth.expirationDate
+                        expirationDate = auth.expirationDate,
+                        backupServerUrls = backupServerUrls.trim()
                     )
                 )
             }

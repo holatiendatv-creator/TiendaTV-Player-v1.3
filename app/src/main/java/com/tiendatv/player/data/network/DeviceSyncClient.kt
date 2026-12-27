@@ -4,6 +4,7 @@ import android.net.Uri
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import com.tiendatv.player.config.AppConfig
+import com.tiendatv.player.player.MultiDnsFailover
 import com.tiendatv.player.data.local.ProfileEntity
 import com.tiendatv.player.data.local.ProfileType
 import com.tiendatv.player.data.local.ViewerProfile
@@ -39,6 +40,8 @@ data class NetworkDiagResult(
     val playlistMs: Long = 0L,
     val playlistJitterMs: Long = 0L,
     val downloadMbps: Double = 0.0,
+    val backupServerOk: Boolean = false,
+    val backupServerMs: Long = 0L,
     val planOk: Boolean = false,
     val planSummary: String = "-",
     val accountDetails: XtreamAccountDetails? = null
@@ -232,6 +235,11 @@ object DeviceSyncClient {
             if (target != null) pingWithJitter(target, samples = 3) else Triple(false, 0L, 0L)
         }
         val speedJob = async { measureDownloadMbps() }
+        val backupJob = async {
+            val backupTarget = activeProfile?.backupServerUrls?.let { MultiDnsFailover.parseBackupList(it).firstOrNull() }
+                ?: MultiDnsFailover.getBackupOrigins().firstOrNull()
+            if (!backupTarget.isNullOrBlank()) pingUrl(backupTarget) else (false to 0L)
+        }
         val accountJob = async {
             if (activeProfile != null) fetchAccountDetails(activeProfile) else null
         }
@@ -240,6 +248,7 @@ object DeviceSyncClient {
         val (tOk, tMs) = tiendaJob.await()
         val (pOk, pMs, pJitter) = playlistJob.await()
         val dlMbps = speedJob.await()
+        val (bOk, bMs) = backupJob.await()
         val acct = accountJob.await()
         val planText = acct?.let { a ->
             val d = a.daysLeft
@@ -256,6 +265,8 @@ object DeviceSyncClient {
             playlistMs = pMs,
             playlistJitterMs = pJitter,
             downloadMbps = dlMbps,
+            backupServerOk = bOk,
+            backupServerMs = bMs,
             planOk = acct != null && acct.status.equals("Active", ignoreCase = true),
             planSummary = planText,
             accountDetails = acct

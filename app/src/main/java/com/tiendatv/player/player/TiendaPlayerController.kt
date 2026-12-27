@@ -278,6 +278,9 @@ class TiendaPlayerController(
                 Player.STATE_READY -> {
                     stallWatchdogJob?.cancel()
                     hasReachedReadyOnce = true
+                    if (activeLiveUrl.isNotBlank()) {
+                        MultiDnsFailover.markHealthy(activeLiveUrl)
+                    }
                     if (currentRequest?.isLive == true && activeLiveUrl.endsWith(".m3u8", ignoreCase = true)) {
                         currentRequest?.uid?.let { preferredHlsUids.add(it) }
                     }
@@ -775,12 +778,21 @@ class TiendaPlayerController(
             }
         }
 
-        val initialUrl = if (request.isLive) {
+        val resolvedUrl = if (request.isLive) {
             resolveInitialLiveUrl(request.uid, request.streamUrl)
         } else {
             request.streamUrl
         }
+        val initialUrl = MultiDnsFailover.applyStickyOrigin(resolvedUrl)
         activeLiveUrl = initialUrl
+        val engFmt = when {
+            !request.isLive -> "ExoPlayer · VOD"
+            initialUrl.endsWith(".m3u8", ignoreCase = true) -> "ExoPlayer · HLS (.m3u8)"
+            else -> "ExoPlayer · MPEG-TS (.ts)"
+        }
+        StreamDiagnostics.updateEngineFormat(engFmt)
+        val effectiveHost = runCatching { Uri.parse(initialUrl).host.orEmpty() }.getOrDefault("")
+        if (effectiveHost.isNotBlank()) StreamDiagnostics.updateHost(effectiveHost)
         val mediaItem = MediaItem.Builder()
             .setUri(initialUrl)
             .build()
@@ -923,8 +935,28 @@ class TiendaPlayerController(
                     StreamDiagnostics.recordEngineSwitch(0L, "Live failover -> $proto")
                 }
             }
-            activeLiveUrl = reconnectUrl
-            val mediaItem = MediaItem.Builder().setUri(reconnectUrl).build()
+            var finalReconnectUrl = reconnectUrl
+            val shouldRotateDns = MultiDnsFailover.hasBackups() && (
+                !req.isLive ||
+                    retryCount >= 2 ||
+                    unsupportedHlsUids.contains(req.uid) ||
+                    preferredHlsUids.contains(req.uid) ||
+                    finalReconnectUrl == activeLiveUrl
+            )
+            if (shouldRotateDns) {
+                val nextOrigin = MultiDnsFailover.nextOriginFor(activeLiveUrl.ifBlank { finalReconnectUrl })
+                if (nextOrigin != null) {
+                    val rotated = MultiDnsFailover.rewriteToOrigin(finalReconnectUrl, nextOrigin)
+                    if (rotated != finalReconnectUrl) {
+                        finalReconnectUrl = rotated
+                        val nextHost = runCatching { Uri.parse(nextOrigin).host.orEmpty() }.getOrDefault("")
+                        StreamDiagnostics.updateHost(nextHost)
+                        StreamDiagnostics.recordEngineSwitch(0L, "DNS Failover -> ${StreamDiagnostics.maskHost(nextHost)}")
+                    }
+                }
+            }
+            activeLiveUrl = finalReconnectUrl
+            val mediaItem = MediaItem.Builder().setUri(finalReconnectUrl).build()
             val startPos = if (!req.isLive && resumeAt > 5_000L) resumeAt else C.TIME_UNSET
             if (req.isLive) {
                 stallStartedAtMs = 0L

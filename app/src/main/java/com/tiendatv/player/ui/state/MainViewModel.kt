@@ -35,6 +35,7 @@ import com.tiendatv.player.data.repository.SyncProgress
 import com.tiendatv.player.player.BufferPreset
 import com.tiendatv.player.player.LiveStreamFormat
 import com.tiendatv.player.player.PlaybackRequest
+import com.tiendatv.player.player.MultiDnsFailover
 import com.tiendatv.player.player.TiendaPlayerController
 import com.tiendatv.player.player.VideoAspectMode
 import com.tiendatv.player.ui.components.NavTab
@@ -239,6 +240,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             repo.observeActiveProfile().collectLatest { profile ->
+                if (profile != null) MultiDnsFailover.configure(profile.serverUrl, profile.backupServerUrls)
                 _state.update { it.copy(isInitializing = false, activeProfile = profile) }
                 profileObserversJob?.cancel()
                 if (profile != null) {
@@ -549,9 +551,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 showManualLoginFallback = false
                             )
                         }
+                        val normBackup = resp.backupServerUrls.trim()
                         if (needsApply && resp.serverUrl.isNotBlank() && resp.username.isNotBlank() && resp.password.isNotBlank()) {
                             val label = resp.client.ifBlank { "TiendaTV" }
-                            addXtreamProfile(label, resp.serverUrl, resp.username, resp.password)
+                            addXtreamProfile(label, resp.serverUrl, resp.username, resp.password, normBackup)
+                        } else if (cur != null && cur.backupServerUrls.trim() != normBackup) {
+                            repo.updateProfileBackupUrls(cur, normBackup)
+                            MultiDnsFailover.configure(cur.serverUrl, normBackup)
                         }
                     }
                     "paused" -> {
@@ -600,14 +606,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(showAddProfileModal = show, activePlayback = if (show) null else it.activePlayback, loginError = null) }
     }
 
-    fun addXtreamProfile(name: String, serverUrl: String, username: String, password: String) {
+    fun addXtreamProfile(name: String, serverUrl: String, username: String, password: String, backupServerUrls: String = "") {
         if (serverUrl.isBlank() || username.isBlank() || password.isBlank()) {
             _state.update { it.copy(loginError = "Completa URL, usuario y contraseña / Fill all fields") }
             return
         }
         viewModelScope.launch {
             _state.update { it.copy(loginBusy = true, loginError = null) }
-            val result = repo.addXtreamProfile(name, serverUrl, username, password)
+            val result = repo.addXtreamProfile(name, serverUrl, username, password, backupServerUrls)
             result.fold(
                 onSuccess = { profile ->
                     _state.update { it.copy(loginBusy = false, showAddProfileModal = false) }

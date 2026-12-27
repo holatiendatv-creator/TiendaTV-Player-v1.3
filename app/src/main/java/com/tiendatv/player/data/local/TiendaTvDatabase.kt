@@ -17,7 +17,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         WatchHistoryEntity::class,
         EpgProgramEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class TiendaTvDatabase : RoomDatabase() {
@@ -81,6 +81,15 @@ abstract class TiendaTvDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Fast non-blocking migration (v3 -> v4): adds Zero-Drop Multi-DNS backupServerUrls column to profiles.
+         */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `profiles` ADD COLUMN `backupServerUrls` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): TiendaTvDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -88,7 +97,7 @@ abstract class TiendaTvDatabase : RoomDatabase() {
                     TiendaTvDatabase::class.java,
                     "tiendatv_player.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }
