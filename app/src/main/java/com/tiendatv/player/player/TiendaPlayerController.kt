@@ -145,6 +145,7 @@ class TiendaPlayerController(
     private var lastLiveRecoverAtMs = 0L
     private var activeLiveUrl: String = ""
     @Volatile private var lastLoadWasSslError: Boolean = false
+    @Volatile private var lastKnownVodPositionMs: Long = 0L
     private var currentLiveSpeed = 1.0f
     private val recentLiveStallTimes = ArrayDeque<Long>()
     private val recentVodStallTimes = ArrayDeque<Long>()
@@ -286,17 +287,6 @@ class TiendaPlayerController(
                                 scheduleReconnect("Repeated stalls (2 in 90s)")
                                 return
                             }
-                        } else if (currentRequest?.isLive == false && exoPlayer.playWhenReady && retryJob?.isActive != true) {
-                            while (recentVodStallTimes.isNotEmpty() && nowMs - recentVodStallTimes.first() > 90_000L) {
-                                recentVodStallTimes.removeFirst()
-                            }
-                            recentVodStallTimes.addLast(nowMs)
-                            if (recentVodStallTimes.size >= 2) {
-                                recentVodStallTimes.clear()
-                                runCatching { NetworkModule.vodStreamClient.connectionPool.evictAll() }
-                                scheduleReconnect("Repeated VOD stalls (2 in 90s)")
-                                return
-                            }
                         }
                     }
                     if (currentRequest?.isLive == true && exoPlayer.playWhenReady) {
@@ -317,6 +307,7 @@ class TiendaPlayerController(
                         val stallMs = nowMs - stallStartedAtMs
                         stallStartedAtMs = 0L
         lastLoadWasSslError = false
+        lastKnownVodPositionMs = if (request.isLive) 0L else request.resumePositionMs.coerceAtLeast(0L)
                         lastLiveRecoverAtMs = nowMs
                         val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
                         val bufSec = ((exoPlayer.bufferedPosition - pos).coerceAtLeast(0L) / 1000L).toInt()
@@ -424,26 +415,25 @@ class TiendaPlayerController(
                     }
                     return
                 }
-                if (!_uiState.value.hasUnsupportedVideoTrack) {
-                    val isFormatOrDecoderError = kind == PlaybackErrorKind.FORMAT
-                    if (isFormatOrDecoderError || retryCount >= 1) {
-                        retryJob?.cancel()
-                        stallWatchdogJob?.cancel()
-                        exoPlayer.stop()
-                        exoPlayer.clearMediaItems()
-                        _uiState.update {
-                            it.copy(
-                                isBuffering = false,
-                                isReconnecting = false,
-                                errorMessage = null,
-                                errorHttpCode = httpCode,
-                                errorKind = kind,
-                                hasUnsupportedVideoTrack = true,
-                                unsupportedVideoUid = req.uid
-                            )
-                        }
-                        return
+                if (!_uiState.value.hasUnsupportedVideoTrack && kind == PlaybackErrorKind.FORMAT) {
+                    val safePos = maxOf(exoPlayer.currentPosition.coerceAtLeast(0L), lastKnownVodPositionMs)
+                    retryJob?.cancel()
+                    stallWatchdogJob?.cancel()
+                    exoPlayer.stop()
+                    exoPlayer.clearMediaItems()
+                    _uiState.update {
+                        it.copy(
+                            isBuffering = false,
+                            isReconnecting = false,
+                            currentPositionMs = safePos,
+                            errorMessage = null,
+                            errorHttpCode = httpCode,
+                            errorKind = kind,
+                            hasUnsupportedVideoTrack = true,
+                            unsupportedVideoUid = req.uid
+                        )
                     }
+                    return
                 }
             }
             scheduleReconnect(errMsg)
@@ -905,21 +895,12 @@ class TiendaPlayerController(
         stallWatchdogJob?.cancel()
         // For VOD, stop after MAX_PLAYER_RETRIES. For Live TV (e.g., PPV spikes / 403 resets),
         // never give up permanently—keep recovering cleanly every 15s until the stream returns.
-        if (!req.isLive && retryCount >= 3) {
-            // Seamless in-app Embedded LibVLC rescue at the exact timestamp if ExoPlayer's HTTP stack fails 3x
-            val rescuePos = exoPlayer.currentPosition.coerceAtLeast(req.resumePositionMs)
-            StreamDiagnostics.recordEngineSwitch(rescuePos, "Auto LibVLC rescue (VOD net error)")
-            retryJob?.cancel()
-            stallWatchdogJob?.cancel()
-            exoPlayer.stop()
+        if (!req.isLive && retryCount >= AppConfig.MAX_PLAYER_RETRIES) {
             _uiState.update {
                 it.copy(
                     isBuffering = false,
                     isReconnecting = false,
-                    currentPositionMs = rescuePos,
-                    errorMessage = null,
-                    hasUnsupportedVideoTrack = true,
-                    unsupportedVideoUid = req.uid
+                    errorMessage = reason
                 )
             }
             return
@@ -953,7 +934,11 @@ class TiendaPlayerController(
             if (!req.isLive) {
                 runCatching { NetworkModule.vodStreamClient.connectionPool.evictAll() }
             }
-            val resumeAt = if (req.isLive) 0L else exoPlayer.currentPosition.coerceAtLeast(req.resumePositionMs)
+            val resumeAt = if (req.isLive) 0L else maxOf(
+                exoPlayer.currentPosition.coerceAtLeast(0L),
+                lastKnownVodPositionMs,
+                req.resumePositionMs.coerceAtLeast(0L)
+            )
             val baseLiveUrl = if (req.isLive) resolveInitialLiveUrl(req.uid, req.streamUrl) else req.streamUrl
             val reconnectUrl = if (req.isLive && liveStreamFormat == LiveStreamFormat.AUTO) {
                 val hlsBlocked = unsupportedHlsUids.contains(req.uid)
@@ -979,8 +964,7 @@ class TiendaPlayerController(
             }
             var finalReconnectUrl = reconnectUrl
             val shouldRotateDns = MultiDnsFailover.hasBackups() && (
-                !req.isLive ||
-                    retryCount >= 2 ||
+                retryCount >= 2 ||
                     unsupportedHlsUids.contains(req.uid) ||
                     preferredHlsUids.contains(req.uid) ||
                     finalReconnectUrl == activeLiveUrl
@@ -1191,6 +1175,9 @@ class TiendaPlayerController(
                 }
                 val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
                 val dur = exoPlayer.duration.coerceAtLeast(0L)
+                if (currentRequest?.isLive == false && pos > 0L) {
+                    lastKnownVodPositionMs = pos
+                }
                 val bufSec = ((exoPlayer.bufferedPosition - pos).coerceAtLeast(0L) / 1000L).toInt()
                 val reqForTick = currentRequest
                 val inVodCueWindow = reqForTick != null && !reqForTick.isLive && (
@@ -1251,11 +1238,11 @@ class TiendaPlayerController(
                             vodSilentStallSec = 0
                         } else {
                             vodSilentStallSec++
-                            if (vodSilentStallSec >= 10) {
+                            if (vodSilentStallSec >= 15) {
                                 vodSilentStallSec = 0
                                 lastVodBufPosMs = -1L
                                 runCatching { NetworkModule.vodStreamClient.connectionPool.evictAll() }
-                                scheduleReconnect("VOD buffer stalled (10s) — reconnecting")
+                                scheduleReconnect("VOD buffer stalled (15s) — reconnecting")
                             }
                         }
                     } else {

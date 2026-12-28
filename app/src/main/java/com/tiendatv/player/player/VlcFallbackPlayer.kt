@@ -379,12 +379,14 @@ fun VlcFallbackPlayer(
 
     DisposableEffect(mediaPlayer, libVLC) {
         val host = runCatching { Uri.parse(request.streamUrl).host.orEmpty() }.getOrDefault("")
-        StreamDiagnostics.startSession(
-            title = request.title,
-            isLive = request.isLive,
-            bufferPreset = settings.bufferPreset.name,
-            host = host
-        )
+        if (StreamDiagnostics.snapshot.value.title != request.title) {
+            StreamDiagnostics.startSession(
+                title = request.title,
+                isLive = request.isLive,
+                bufferPreset = settings.bufferPreset.name,
+                host = host
+            )
+        }
         StreamDiagnostics.updateDecoder("Embedded LibVLC")
         StreamDiagnostics.updateEngineFormat("Embedded LibVLC")
         StreamDiagnostics.recordEngineSwitch(
@@ -451,11 +453,14 @@ fun VlcFallbackPlayer(
             saveProgressNow()
             runCatching {
                 mediaPlayer.setEventListener(null)
-                mediaPlayer.stop()
                 mediaPlayer.detachViews()
-                mediaPlayer.release()
             }
-            runCatching { libVLC.release() }
+            // Never block Android UI thread on LibVLC native stop()/release()
+            Thread {
+                runCatching { mediaPlayer.stop() }
+                runCatching { mediaPlayer.release() }
+                runCatching { libVLC.release() }
+            }.start()
         }
     }
 
@@ -604,7 +609,6 @@ fun VlcFallbackPlayer(
             showCreditsNextEpisode -> creditsNextDismissed = true
             else -> {
                 saveProgressNow()
-                runCatching { mediaPlayer.stop() }
                 onClose()
             }
         }
