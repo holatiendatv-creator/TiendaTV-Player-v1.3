@@ -148,7 +148,6 @@ class TiendaPlayerController(
     @Volatile private var lastKnownVodPositionMs: Long = 0L
     private var currentLiveSpeed = 1.0f
     private val recentLiveStallTimes = ArrayDeque<Long>()
-    private val recentVodStallTimes = ArrayDeque<Long>()
     private val liveSiblingStallTimes = ArrayDeque<Long>()
     private var bytesWindowCount = 0L
     private var bytesWindowStartMs = 0L
@@ -283,7 +282,6 @@ class TiendaPlayerController(
                             recentLiveStallTimes.addLast(nowMs)
                             if (recentLiveStallTimes.size >= 2) {
                                 recentLiveStallTimes.clear()
-        recentVodStallTimes.clear()
                                 scheduleReconnect("Repeated stalls (2 in 90s)")
                                 return
                             }
@@ -306,8 +304,7 @@ class TiendaPlayerController(
                         val nowMs = System.currentTimeMillis()
                         val stallMs = nowMs - stallStartedAtMs
                         stallStartedAtMs = 0L
-        lastLoadWasSslError = false
-        lastKnownVodPositionMs = if (request.isLive) 0L else request.resumePositionMs.coerceAtLeast(0L)
+                        lastLoadWasSslError = false
                         lastLiveRecoverAtMs = nowMs
                         val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
                         val bufSec = ((exoPlayer.bufferedPosition - pos).coerceAtLeast(0L) / 1000L).toInt()
@@ -755,6 +752,8 @@ class TiendaPlayerController(
         hasRenderedFirstVideoFrame = false
         forceSoftwareVideoForItem = preferSoftwareDecoder
         stallStartedAtMs = 0L
+        lastLoadWasSslError = false
+        lastKnownVodPositionMs = if (request.isLive) 0L else request.resumePositionMs.coerceAtLeast(0L)
         lastLiveRecoverAtMs = 0L
         recentLiveStallTimes.clear()
         if (currentLiveSpeed != 1.0f) {
