@@ -210,6 +210,8 @@ fun VlcFallbackPlayer(
     }
 
     var appliedInitialResume by remember(request.uid) { mutableStateOf(false) }
+    var pendingResumeMs by remember(request.uid) { mutableLongStateOf(request.resumePositionMs.coerceAtLeast(0L)) }
+    var pendingResumeAttempts by remember(request.uid) { mutableIntStateOf(0) }
     var endedHandled by remember(request.uid) { mutableStateOf(false) }
 
     fun pokeHud() {
@@ -268,8 +270,10 @@ fun VlcFallbackPlayer(
     }
 
     fun saveProgressNow() {
-        val pos = runCatching { mediaPlayer.time }.getOrDefault(currentPosMs).coerceAtLeast(0L)
-        val dur = runCatching { mediaPlayer.length }.getOrDefault(durationMs).coerceAtLeast(0L)
+        val livePos = runCatching { mediaPlayer.time }.getOrDefault(-1L)
+        val liveDur = runCatching { mediaPlayer.length }.getOrDefault(-1L)
+        val pos = if (livePos > 0L) livePos else currentPosMs.coerceAtLeast(0L)
+        val dur = if (liveDur > 0L) liveDur else durationMs.coerceAtLeast(0L)
         if (pos > 3_000L && dur > 0L) {
             latestOnSaveProgress(pos, dur)
         }
@@ -281,6 +285,8 @@ fun VlcFallbackPlayer(
         isBuffering = true
         endedHandled = false
         appliedInitialResume = resumeAtMs <= 5_000L
+        pendingResumeMs = if (resumeAtMs > 5_000L) resumeAtMs else 0L
+        pendingResumeAttempts = 0
         runCatching {
             mediaPlayer.stop()
             val media = Media(libVLC, Uri.parse(request.streamUrl)).apply {
@@ -288,6 +294,9 @@ fun VlcFallbackPlayer(
                 addOption(":network-caching=$networkCacheMs")
                 addOption(":http-user-agent=${AppConfig.STREAM_USER_AGENT}")
                 addOption(":http-reconnect")
+                if (resumeAtMs > 5_000L) {
+                    addOption(":start-time=${resumeAtMs / 1000L}")
+                }
             }
             mediaPlayer.media = media
             media.release()
@@ -494,10 +503,33 @@ fun VlcFallbackPlayer(
         var stallSec = 0
         var lastTickPos = -1L
         while (true) {
-            val pos = runCatching { mediaPlayer.time }.getOrDefault(currentPosMs).coerceAtLeast(0L)
-            val dur = runCatching { mediaPlayer.length }.getOrDefault(durationMs).coerceAtLeast(0L)
-            if (pos > 0L) currentPosMs = pos
-            if (dur > 0L) durationMs = dur
+            val rawPos = runCatching { mediaPlayer.time }.getOrDefault(-1L)
+            val rawDur = runCatching { mediaPlayer.length }.getOrDefault(-1L)
+            val pos = if (rawPos > 0L) rawPos else currentPosMs.coerceAtLeast(0L)
+            val dur = if (rawDur > 0L) rawDur else durationMs.coerceAtLeast(0L)
+            if (rawPos > 0L) currentPosMs = rawPos
+            if (rawDur > 0L) durationMs = rawDur
+
+            // Verified resume fallback for legacy .avi HTTP streams where Event.Playing fires before demuxer is seekable
+            if (pendingResumeMs > 5_000L && isPlaying && dur > 0L) {
+                if (rawPos >= pendingResumeMs - 4_000L) {
+                    pendingResumeMs = 0L
+                    appliedInitialResume = true
+                } else if (pendingResumeAttempts < 4) {
+                    pendingResumeAttempts++
+                    val target = pendingResumeMs.coerceAtMost((dur - 10_000L).coerceAtLeast(0L))
+                    runCatching {
+                        mediaPlayer.time = target
+                        if (dur > 0L) {
+                            val frac = (target.toFloat() / dur.toFloat()).coerceIn(0f, 0.98f)
+                            if (pendingResumeAttempts >= 2) mediaPlayer.position = frac
+                        }
+                    }
+                    currentPosMs = target
+                } else {
+                    pendingResumeMs = 0L
+                }
+            }
 
             val now = System.currentTimeMillis()
             if (isPlaying && dur > 0L && now - lastSaveMs >= 15_000L) {

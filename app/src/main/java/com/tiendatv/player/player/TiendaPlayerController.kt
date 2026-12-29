@@ -1286,9 +1286,13 @@ class TiendaPlayerController(
 
     fun persistProgressNow() {
         if (isReleased) return
-        val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+        // Never overwrite Embedded LibVLC's saved progress when ExoPlayer was bypassed/stopped
+        if (_uiState.value.hasUnsupportedVideoTrack) return
+        val pos = maxOf(exoPlayer.currentPosition.coerceAtLeast(0L), lastKnownVodPositionMs)
         val dur = exoPlayer.duration.coerceAtLeast(0L)
-        onProgressPersist(pos, dur)
+        if (pos > 0L || dur > 0L) {
+            onProgressPersist(pos, dur)
+        }
     }
 
     fun release() {
