@@ -132,6 +132,8 @@ import com.tiendatv.player.ui.components.resolveProfileAvatar
 import com.tiendatv.player.ui.components.WhatsAppQrDialog
 import com.tiendatv.player.ui.components.tvFocusable
 import com.tiendatv.player.ui.i18n.AppStrings
+import com.tiendatv.player.ui.i18n.BenefitsStrings
+import com.tiendatv.player.ui.i18n.benefitsStringsFor
 import com.tiendatv.player.ui.theme.AppThemePreset
 import com.tiendatv.player.ui.theme.DarkThemePresets
 import com.tiendatv.player.ui.theme.LightThemePresets
@@ -234,6 +236,7 @@ fun SettingsScreen(
     val c = LocalTiendaColors.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val bStrings = remember(settings.language) { benefitsStringsFor(settings.language) }
 
     var subScreen by remember { mutableStateOf(SettingsSubScreen.MAIN) }
     var selectedCategoryTab by remember { mutableStateOf(SettingsCategoryTab.TOOLS) }
@@ -369,6 +372,7 @@ fun SettingsScreen(
                 activeProfile = activeProfile,
                 accountDetails = accountDetails,
                 strings = strings,
+                bStrings = bStrings,
                 onBack = { returnToMainSettings() },
                 onRefresh = onRefreshAccount,
                 onOpenBenefits = { subScreen = SettingsSubScreen.MY_BENEFITS },
@@ -383,7 +387,7 @@ fun SettingsScreen(
             MyBenefitsSubScreen(
                 language = settings.language,
                 accountDetails = accountDetails,
-                strings = strings,
+                bStrings = bStrings,
                 onBack = { returnToMainSettings() }
             )
         }
@@ -664,8 +668,8 @@ fun SettingsScreen(
                                 }
                                 SettingsChevronRow(
                                     icon = Icons.Rounded.Verified,
-                                    title = strings.myBenefitsTitle,
-                                    subtitle = "${strings.estYearlySavingsLabel}: ${WatchStatsStore.formatCad(quickSavings.yearlySavingsCad)}",
+                                    title = bStrings.myBenefitsTitle,
+                                    subtitle = "${bStrings.estYearlySavingsLabel}: ${WatchStatsStore.formatCad(quickSavings.yearlySavingsCad)}",
                                     modifier = Modifier
                                         .focusRequester(benefitsRowFocus)
                                         .focusProperties { canFocus = (lastExitedSubScreen == null || lastExitedSubScreen == SettingsSubScreen.MY_BENEFITS) },
@@ -1681,6 +1685,7 @@ private fun MyAccountSubScreen(
     activeProfile: ProfileEntity?,
     accountDetails: XtreamAccountDetails?,
     strings: AppStrings,
+    bStrings: BenefitsStrings,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onOpenBenefits: () -> Unit,
@@ -1777,7 +1782,7 @@ private fun MyAccountSubScreen(
                         )
                         Column {
                             Text(
-                                text = strings.myBenefitsTitle,
+                                text = bStrings.myBenefitsTitle,
                                 color = c.textPrimary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold
@@ -1887,7 +1892,7 @@ private fun MyAccountSubScreen(
 private fun MyBenefitsSubScreen(
     language: AppLanguage,
     accountDetails: XtreamAccountDetails?,
-    strings: AppStrings,
+    bStrings: BenefitsStrings,
     onBack: () -> Unit
 ) {
     val c = LocalTiendaColors.current
@@ -1915,8 +1920,8 @@ private fun MyBenefitsSubScreen(
     ) {
         item {
             SubScreenHeader(
-                title = strings.myBenefitsTitle,
-                subtitle = strings.myBenefitsSubtitle,
+                title = bStrings.myBenefitsTitle,
+                subtitle = bStrings.myBenefitsSubtitle,
                 onBack = onBack
             )
         }
@@ -1946,7 +1951,7 @@ private fun MyBenefitsSubScreen(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = strings.estSavingsSoFarLabel.uppercase(),
+                            text = bStrings.estSavingsSoFarLabel.uppercase(),
                             color = c.success,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
@@ -1969,7 +1974,7 @@ private fun MyBenefitsSubScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = strings.estYearlySavingsLabel,
+                            text = bStrings.estYearlySavingsLabel,
                             color = c.textSecondary,
                             fontSize = 12.sp
                         )
@@ -1980,7 +1985,7 @@ private fun MyBenefitsSubScreen(
                             fontWeight = FontWeight.ExtraBold
                         )
                         Text(
-                            text = "${strings.whatYoudPayElsewhere}: ${WatchStatsStore.formatCad(savings.replacedYearlyCad)}  •  ${strings.withTiendaTvLabel}: ${WatchStatsStore.formatCad(savings.tiendaYearlyCad)}",
+                            text = "${bStrings.whatYoudPayElsewhere}: ${WatchStatsStore.formatCad(savings.replacedYearlyCad)}  •  ${bStrings.withTiendaTvLabel}: ${WatchStatsStore.formatCad(savings.tiendaYearlyCad)}",
                             color = c.textSecondary,
                             fontSize = 11.5.sp
                         )
@@ -1991,11 +1996,11 @@ private fun MyBenefitsSubScreen(
 
         // Benefits Enjoyed So Far (YouTube Premium style metrics list)
         item {
-            SettingsGroupCard(title = strings.benefitsEnjoyedHeader) {
+            SettingsGroupCard(title = bStrings.benefitsEnjoyedHeader) {
                 val liveHrs = WatchStatsStore.formatWatchTime(stats.liveWatchSeconds)
                 val vodHrs = WatchStatsStore.formatWatchTime(stats.movieWatchSeconds + stats.seriesWatchSeconds)
                 KeyValueRow(
-                    label = strings.totalWatchTimeLabel,
+                    label = bStrings.totalWatchTimeLabel,
                     value = "${WatchStatsStore.formatWatchTime(stats.totalWatchSeconds)}  (Live: $liveHrs · VOD: $vodHrs)",
                     valueColor = c.accent
                 )
@@ -2010,12 +2015,12 @@ private fun MyBenefitsSubScreen(
                     "0"
                 }
                 KeyValueRow(
-                    label = strings.moviesWatchedLabel,
+                    label = bStrings.moviesWatchedLabel,
                     value = movieRentalSummary,
                     valueColor = if (stats.moviesWatchedCount > 0) c.success else c.textPrimary
                 )
                 KeyValueRow(
-                    label = strings.episodesWatchedLabel,
+                    label = bStrings.episodesWatchedLabel,
                     value = stats.episodesWatchedCount.toString(),
                     valueColor = c.textPrimary
                 )
@@ -2025,7 +2030,7 @@ private fun MyBenefitsSubScreen(
                     "0 min"
                 }
                 KeyValueRow(
-                    label = strings.introsSkippedLabel,
+                    label = bStrings.introsSkippedLabel,
                     value = skipSummary,
                     valueColor = c.success
                 )
@@ -2034,9 +2039,9 @@ private fun MyBenefitsSubScreen(
 
         // Interactive tiendatv.net Savings Calculator
         item {
-            SettingsGroupCard(title = strings.servicesReplacedHeader) {
+            SettingsGroupCard(title = bStrings.servicesReplacedHeader) {
                 Text(
-                    text = strings.servicesReplacedHint,
+                    text = bStrings.servicesReplacedHint,
                     color = c.textSecondary,
                     fontSize = 13.sp
                 )
@@ -2056,14 +2061,14 @@ private fun MyBenefitsSubScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     GlassPillButton(
-                        text = "${strings.planRateYearly} ($yearlyPlanPrice)",
+                        text = "${bStrings.planRateYearly} ($yearlyPlanPrice)",
                         primary = stats.useYearlyPlanRate,
                         horizontalPadding = 14.dp,
                         verticalPadding = 8.dp,
                         onClick = { stats = WatchStatsStore.setUseYearlyPlanRate(context, true) }
                     )
                     GlassPillButton(
-                        text = "${strings.planRateMonthly} ($monthlyPlanPrice)",
+                        text = "${bStrings.planRateMonthly} ($monthlyPlanPrice)",
                         primary = !stats.useYearlyPlanRate,
                         horizontalPadding = 14.dp,
                         verticalPadding = 8.dp,
@@ -2126,7 +2131,7 @@ private fun MyBenefitsSubScreen(
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = strings.savingsReferenceNote,
+                    text = bStrings.savingsReferenceNote,
                     color = c.textSecondary,
                     fontSize = 11.5.sp
                 )

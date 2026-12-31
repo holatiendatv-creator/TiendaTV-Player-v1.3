@@ -274,23 +274,7 @@ data class AppStrings(
     val setArrowPinButton: String,
     val arrowPinPromptHint: String,
     val arrowPinClearHint: String,
-    val sleepCounterShort: String,
-    val myBenefitsTitle: String,
-    val myBenefitsSubtitle: String,
-    val benefitsEnjoyedHeader: String,
-    val estSavingsSoFarLabel: String,
-    val estYearlySavingsLabel: String,
-    val whatYoudPayElsewhere: String,
-    val withTiendaTvLabel: String,
-    val totalWatchTimeLabel: String,
-    val moviesWatchedLabel: String,
-    val episodesWatchedLabel: String,
-    val introsSkippedLabel: String,
-    val servicesReplacedHeader: String,
-    val servicesReplacedHint: String,
-    val planRateYearly: String,
-    val planRateMonthly: String,
-    val savingsReferenceNote: String
+    val sleepCounterShort: String
 )
 
 val StringsEs = AppStrings(
@@ -553,23 +537,7 @@ val StringsEs = AppStrings(
     setArrowPinButton = "Cambiar combo de flechas",
     arrowPinPromptHint = "Presiona 4 flechas en tu control (↑ ↓ ← →)",
     arrowPinClearHint = "OK: reiniciar  •  Atrás: cancelar",
-    sleepCounterShort = "Apagar",
-    myBenefitsTitle = "Mis Beneficios y Ahorro",
-    myBenefitsSubtitle = "Mira cuánto has disfrutado y ahorrado con TiendaTV+",
-    benefitsEnjoyedHeader = "BENEFICIOS DISFRUTADOS HASTA AHORA",
-    estSavingsSoFarLabel = "Ahorro estimado hasta hoy",
-    estYearlySavingsLabel = "Ahorro anual estimado",
-    whatYoudPayElsewhere = "Sin TiendaTV (12 meses)",
-    withTiendaTvLabel = "Con TiendaTV",
-    totalWatchTimeLabel = "Tiempo total visto",
-    moviesWatchedLabel = "Películas vistas",
-    episodesWatchedLabel = "Episodios vistos",
-    introsSkippedLabel = "Intros saltadas",
-    servicesReplacedHeader = "SERVICIOS QUE REEMPLAZASTE (CAD/MES)",
-    servicesReplacedHint = "Activa o desactiva los servicios que pagabas para ajustar tu cálculo.",
-    planRateYearly = "Plan Anual",
-    planRateMonthly = "Plan Mensual",
-    savingsReferenceNote = "* Precios de referencia en Canadá (CAD, antes de impuestos), igual que en tiendatv.net."
+    sleepCounterShort = "Apagar"
 )
 
 val StringsEn = AppStrings(
@@ -832,23 +800,7 @@ val StringsEn = AppStrings(
     setArrowPinButton = "Set arrow combo",
     arrowPinPromptHint = "Press 4 arrows on your remote (↑ ↓ ← →)",
     arrowPinClearHint = "OK: reset  •  Back: cancel",
-    sleepCounterShort = "Sleep",
-    myBenefitsTitle = "My Benefits & Savings",
-    myBenefitsSubtitle = "See what you've watched and how much you're saving with TiendaTV+",
-    benefitsEnjoyedHeader = "BENEFITS ENJOYED SO FAR",
-    estSavingsSoFarLabel = "Estimated savings so far",
-    estYearlySavingsLabel = "Estimated yearly savings",
-    whatYoudPayElsewhere = "Without TiendaTV (12 mo)",
-    withTiendaTvLabel = "With TiendaTV",
-    totalWatchTimeLabel = "Total watch time",
-    moviesWatchedLabel = "Movies watched",
-    episodesWatchedLabel = "Episodes watched",
-    introsSkippedLabel = "Intros skipped",
-    servicesReplacedHeader = "SERVICES YOU REPLACED (CAD/MO)",
-    servicesReplacedHint = "Toggle the services you used to pay for to customize your estimate.",
-    planRateYearly = "Yearly Plan",
-    planRateMonthly = "Monthly Plan",
-    savingsReferenceNote = "* Reference pricing in Canada (CAD, before taxes), matching tiendatv.net."
+    sleepCounterShort = "Sleep"
 )
 
 val StringsPt = StringsEs.copy(
@@ -1050,7 +1002,77 @@ val StringsPt = StringsEs.copy(
     setArrowPinButton = "Definir combo de setas",
     arrowPinPromptHint = "Pressione 4 setas no controle (↑ ↓ ← →)",
     arrowPinClearHint = "OK: reiniciar  •  Voltar: cancelar",
-    sleepCounterShort = "Dormir",
+    sleepCounterShort = "Dormir"
+)
+
+fun stringsFor(language: AppLanguage): AppStrings = when (language) {
+    AppLanguage.ES -> StringsEs
+    AppLanguage.EN -> StringsEn
+    AppLanguage.PT -> StringsPt
+}
+
+/**
+ * Separate string holder for the My Benefits & Savings screen so AppStrings
+ * never exceeds Android/JVM's 255-parameter data-class constructor limit.
+ */
+data class BenefitsStrings(
+    val myBenefitsTitle: String,
+    val myBenefitsSubtitle: String,
+    val benefitsEnjoyedHeader: String,
+    val estSavingsSoFarLabel: String,
+    val estYearlySavingsLabel: String,
+    val whatYoudPayElsewhere: String,
+    val withTiendaTvLabel: String,
+    val totalWatchTimeLabel: String,
+    val moviesWatchedLabel: String,
+    val episodesWatchedLabel: String,
+    val introsSkippedLabel: String,
+    val servicesReplacedHeader: String,
+    val servicesReplacedHint: String,
+    val planRateYearly: String,
+    val planRateMonthly: String,
+    val savingsReferenceNote: String
+)
+
+val BenefitsStringsEs = BenefitsStrings(
+    myBenefitsTitle = "Mis Beneficios y Ahorro",
+    myBenefitsSubtitle = "Mira cuánto has disfrutado y ahorrado con TiendaTV+",
+    benefitsEnjoyedHeader = "BENEFICIOS DISFRUTADOS HASTA AHORA",
+    estSavingsSoFarLabel = "Ahorro estimado hasta hoy",
+    estYearlySavingsLabel = "Ahorro anual estimado",
+    whatYoudPayElsewhere = "Sin TiendaTV (12 meses)",
+    withTiendaTvLabel = "Con TiendaTV",
+    totalWatchTimeLabel = "Tiempo total visto",
+    moviesWatchedLabel = "Películas vistas",
+    episodesWatchedLabel = "Episodios vistos",
+    introsSkippedLabel = "Intros saltadas",
+    servicesReplacedHeader = "SERVICIOS QUE REEMPLAZASTE (CAD/MES)",
+    servicesReplacedHint = "Activa o desactiva los servicios que pagabas para ajustar tu cálculo.",
+    planRateYearly = "Plan Anual",
+    planRateMonthly = "Plan Mensual",
+    savingsReferenceNote = "* Precios de referencia en Canadá (CAD, antes de impuestos), igual que en tiendatv.net."
+)
+
+val BenefitsStringsEn = BenefitsStrings(
+    myBenefitsTitle = "My Benefits & Savings",
+    myBenefitsSubtitle = "See what you've watched and how much you're saving with TiendaTV+",
+    benefitsEnjoyedHeader = "BENEFITS ENJOYED SO FAR",
+    estSavingsSoFarLabel = "Estimated savings so far",
+    estYearlySavingsLabel = "Estimated yearly savings",
+    whatYoudPayElsewhere = "Without TiendaTV (12 mo)",
+    withTiendaTvLabel = "With TiendaTV",
+    totalWatchTimeLabel = "Total watch time",
+    moviesWatchedLabel = "Movies watched",
+    episodesWatchedLabel = "Episodes watched",
+    introsSkippedLabel = "Intros skipped",
+    servicesReplacedHeader = "SERVICES YOU REPLACED (CAD/MO)",
+    servicesReplacedHint = "Toggle the services you used to pay for to customize your estimate.",
+    planRateYearly = "Yearly Plan",
+    planRateMonthly = "Monthly Plan",
+    savingsReferenceNote = "* Reference pricing in Canada (CAD, before taxes), matching tiendatv.net."
+)
+
+val BenefitsStringsPt = BenefitsStrings(
     myBenefitsTitle = "Meus Benefícios e Economia",
     myBenefitsSubtitle = "Veja o que você assistiu e quanto está economizando com a TiendaTV+",
     benefitsEnjoyedHeader = "BENEFÍCIOS APROVEITADOS ATÉ AGORA",
@@ -1069,8 +1091,8 @@ val StringsPt = StringsEs.copy(
     savingsReferenceNote = "* Preços de referência no Canadá (CAD, antes de impostos), igual a tiendatv.net."
 )
 
-fun stringsFor(language: AppLanguage): AppStrings = when (language) {
-    AppLanguage.ES -> StringsEs
-    AppLanguage.EN -> StringsEn
-    AppLanguage.PT -> StringsPt
+fun benefitsStringsFor(language: AppLanguage): BenefitsStrings = when (language) {
+    AppLanguage.ES -> BenefitsStringsEs
+    AppLanguage.EN -> BenefitsStringsEn
+    AppLanguage.PT -> BenefitsStringsPt
 }
