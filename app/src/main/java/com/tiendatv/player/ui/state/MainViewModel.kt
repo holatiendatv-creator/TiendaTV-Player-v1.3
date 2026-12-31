@@ -279,7 +279,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .map { it.removePrefix(prefix) }
             .toMutableSet()
         val langFilter = _state.value.settings.contentLanguageFilter
-        if (langFilter != ContentLanguageFilter.ALL) {
+        if (type == MediaType.LIVE && langFilter != ContentLanguageFilter.ALL) {
             _state.value.allRawCategoriesByType[type].orEmpty().forEach { cat ->
                 if (!CategoryLanguageFilter.isCategoryAllowed(cat.name, langFilter)) {
                     manualHidden.add(cat.categoryId)
@@ -2114,9 +2114,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ): List<CategoryEntity> {
         if (language == AppLanguage.ES) return categories
         val enTokens = listOf("english", " eng", "eng ", "en |", "| en", "en-", "usa", "us |", "uk |", "canada", "ca |")
-        return categories.sortedBy { cat ->
+        val sorted = categories.sortedBy { cat ->
             val lower = " ${cat.name.lowercase()} "
             if (enTokens.any { lower.contains(it) }) 0 else 1
+        }
+        if (language != AppLanguage.EN) return sorted
+        return sorted.map { cat ->
+            if (cat.type == MediaType.MOVIE || cat.type == MediaType.SERIES) {
+                cat.copy(name = CategoryLanguageFilter.localizeVodCategoryToEnglish(cat.name))
+            } else {
+                cat
+            }
         }
     }
 }

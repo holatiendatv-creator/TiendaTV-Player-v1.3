@@ -2598,14 +2598,14 @@ private fun ManageCategoriesSubScreen(
     val cats = allRawCategoriesByType[selectedType].orEmpty()
 
     val filterTitle = when (language) {
-        AppLanguage.ES -> "Idioma de categorías"
-        AppLanguage.PT -> "Idioma das categorias"
-        AppLanguage.EN -> "Category language"
+        AppLanguage.ES -> "Idioma de canales en vivo"
+        AppLanguage.PT -> "Idioma dos canais ao vivo"
+        AppLanguage.EN -> "Live TV channel language"
     }
     val filterHint = when (language) {
-        AppLanguage.ES -> "Oculta automáticamente el otro idioma (mantiene Dual Audio y Deportes/PPV)."
-        AppLanguage.PT -> "Oculta automaticamente o outro idioma (mantém Dual Audio e Esportes/PPV)."
-        AppLanguage.EN -> "Automatically hides the other language (keeps Dual Audio & Sports/PPV)."
+        AppLanguage.ES -> "Aplica solo a TV en vivo (Películas y Series priorizan tu idioma arriba automáticamente)."
+        AppLanguage.PT -> "Aplica-se apenas à TV ao vivo (Filmes e Séries priorizam seu idioma no topo)."
+        AppLanguage.EN -> "Applies to Live TV only (Movies & Series stay visible and prioritize your language at the top)."
     }
     val optAll = when (language) {
         AppLanguage.ES -> "Todos"
@@ -2691,7 +2691,7 @@ private fun ManageCategoriesSubScreen(
         ) {
             items(cats, key = { it.uid }) { cat ->
                 val key = "$activeProfileId|$selectedType|${cat.categoryId}"
-                val isLangFiltered = !CategoryLanguageFilter.isCategoryAllowed(cat.name, contentLanguageFilter)
+                val isLangFiltered = selectedType == MediaType.LIVE && !CategoryLanguageFilter.isCategoryAllowed(cat.name, contentLanguageFilter)
                 val isHidden = hiddenKeys.contains(key) || isLangFiltered
                 val shape = RoundedCornerShape(12.dp)
                 Row(
@@ -2715,8 +2715,13 @@ private fun ManageCategoriesSubScreen(
                         tint = if (isHidden) c.textSecondary else c.accent,
                         modifier = Modifier.size(20.dp)
                     )
+                    val displayCatName = if (language == AppLanguage.EN && selectedType != MediaType.LIVE) {
+                        CategoryLanguageFilter.localizeVodCategoryToEnglish(cat.name)
+                    } else {
+                        cat.name
+                    }
                     Text(
-                        text = cat.name,
+                        text = displayCatName,
                         color = if (isHidden) c.textSecondary else c.textPrimary,
                         fontSize = 14.sp,
                         fontWeight = if (isHidden) FontWeight.Normal else FontWeight.SemiBold,
