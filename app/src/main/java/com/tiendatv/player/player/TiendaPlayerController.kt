@@ -41,6 +41,7 @@ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import com.tiendatv.player.config.AppConfig
 import com.tiendatv.player.data.network.NetworkModule
 import com.tiendatv.player.data.local.AppLanguage
+import com.tiendatv.player.data.local.WatchStatsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -127,7 +128,9 @@ class TiendaPlayerController(
     private var retryJob: Job? = null
     private var stallWatchdogJob: Job? = null
     private var tickerJob: Job? = null
+    private val appContext = context.applicationContext
     private var lastSavedAtMs = 0L
+    private var watchSecondsAccum = 0L
     private var appliedAutoAudioForCurrentItem = false
 
     @Volatile
@@ -1275,6 +1278,16 @@ class TiendaPlayerController(
                     }
                 }
                 val now = System.currentTimeMillis()
+                if (exoPlayer.isPlaying) {
+                    watchSecondsAccum++
+                    if (watchSecondsAccum >= 15L) {
+                        val req = currentRequest
+                        if (req != null) {
+                            WatchStatsStore.addWatchSeconds(appContext, req.type, req.uid, watchSecondsAccum)
+                        }
+                        watchSecondsAccum = 0L
+                    }
+                }
                 if (exoPlayer.isPlaying && now - lastSavedAtMs >= 15_000L) {
                     lastSavedAtMs = now
                     onProgressPersist(pos, dur)
@@ -1297,6 +1310,12 @@ class TiendaPlayerController(
 
     fun release() {
         if (isReleased) return
+        if (watchSecondsAccum > 0L) {
+            currentRequest?.let { req ->
+                WatchStatsStore.addWatchSeconds(appContext, req.type, req.uid, watchSecondsAccum)
+            }
+            watchSecondsAccum = 0L
+        }
         persistProgressNow()
         isReleased = true
         retryJob?.cancel()

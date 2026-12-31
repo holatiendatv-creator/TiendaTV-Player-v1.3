@@ -77,6 +77,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.tiendatv.player.config.AppConfig
 import com.tiendatv.player.data.local.UserSettings
+import com.tiendatv.player.data.local.WatchStatsStore
 import com.tiendatv.player.data.local.WatchHistoryEntity
 import com.tiendatv.player.data.network.SeriesEpisode
 import com.tiendatv.player.ui.components.GlassPillButton
@@ -323,11 +324,12 @@ fun VlcFallbackPlayer(
         val maxTarget = if (dur > 15_000L) (dur - 15_000L).coerceAtLeast(origin) else origin + jumpMs
         val target = (origin + jumpMs).coerceAtMost(maxTarget)
         runCatching { mediaPlayer.time = target }
+        WatchStatsStore.recordSkipIntro(context, jumpMs)
         currentPosMs = target
         skipIntroDismissed = true
         skipIntroOriginMs = origin
         skipIntroLearnUntilMs = System.currentTimeMillis() + 12_000L
-        skipIntroFeedback = "${strings.skipIntro} (+${jumpMs / 1000L}s)"
+        skipIntroFeedback = strings.skipIntro
     }
 
     fun seekBy(deltaMs: Long) {
@@ -500,6 +502,7 @@ fun VlcFallbackPlayer(
     // Position ticker + 15s progress persistence + 25s stall watchdog
     LaunchedEffect(request.uid, mediaPlayer) {
         var lastSaveMs = System.currentTimeMillis()
+        var watchSecAccum = 0L
         var stallSec = 0
         var lastTickPos = -1L
         while (true) {
@@ -532,6 +535,13 @@ fun VlcFallbackPlayer(
             }
 
             val now = System.currentTimeMillis()
+            if (isPlaying && !isBuffering && !isBackgrounded) {
+                watchSecAccum++
+                if (watchSecAccum >= 15L) {
+                    WatchStatsStore.addWatchSeconds(context, request.type, request.uid, watchSecAccum)
+                    watchSecAccum = 0L
+                }
+            }
             if (isPlaying && dur > 0L && now - lastSaveMs >= 15_000L) {
                 lastSaveMs = now
                 latestOnSaveProgress(pos, dur)
@@ -1076,7 +1086,7 @@ fun VlcFallbackPlayer(
                     modifier = Modifier.size(22.dp)
                 )
                 Text(
-                    text = "${strings.skipIntro} (+${learnedIntroMs / 1000L}s)",
+                    text = strings.skipIntro,
                     color = Color.White,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold

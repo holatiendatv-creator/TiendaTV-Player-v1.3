@@ -125,6 +125,7 @@ import com.tiendatv.player.data.local.CategoryEntity
 import com.tiendatv.player.data.local.EpgProgramEntity
 import com.tiendatv.player.data.local.MediaItemEntity
 import com.tiendatv.player.data.local.UserSettings
+import com.tiendatv.player.data.local.WatchStatsStore
 import com.tiendatv.player.data.local.WatchHistoryEntity
 import com.tiendatv.player.data.network.SeriesEpisode
 import com.tiendatv.player.ui.components.GlassCard
@@ -386,10 +387,11 @@ fun PlayerScreen(
         val maxTarget = (state.durationMs - 15_000L).coerceAtLeast(origin)
         val target = (origin + jumpMs).coerceAtMost(maxTarget)
         controller.seekTo(target)
+        WatchStatsStore.recordSkipIntro(context, jumpMs)
         skipIntroDismissed = true
         skipIntroOriginMs = origin
         skipIntroLearnUntilMs = System.currentTimeMillis() + 12_000L
-        skipIntroFeedback = "${strings.skipIntro} (+${jumpMs / 1000L}s)"
+        skipIntroFeedback = strings.skipIntro
     }
 
     fun doTogglePlayPause() = controller.togglePlayPause()
@@ -1837,7 +1839,7 @@ fun PlayerScreen(
                     modifier = Modifier.size(22.dp)
                 )
                 Text(
-                    text = "${strings.skipIntro} (+${learnedIntroMs / 1000L}s)",
+                    text = strings.skipIntro,
                     color = Color.White,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold

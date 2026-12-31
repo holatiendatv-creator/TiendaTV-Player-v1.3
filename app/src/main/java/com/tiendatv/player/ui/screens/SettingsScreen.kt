@@ -110,6 +110,7 @@ import com.tiendatv.player.data.local.CatalogSyncFrequency
 import com.tiendatv.player.data.local.ResumeBehavior
 import com.tiendatv.player.data.local.UserSettings
 import com.tiendatv.player.data.local.ViewerProfile
+import com.tiendatv.player.data.local.WatchStatsStore
 import com.tiendatv.player.data.network.NetworkDiagResult
 import com.tiendatv.player.data.network.NetworkProbe
 import com.tiendatv.player.util.CrashReporter
@@ -146,6 +147,7 @@ private enum class SettingsSubScreen {
     PROFILES,
     MY_PLAYLISTS,
     MY_ACCOUNT,
+    MY_BENEFITS,
     LINK_DEVICES,
     DIAGNOSTICS,
     MANAGE_CATEGORIES
@@ -155,8 +157,7 @@ private enum class SettingsCategoryTab {
     TOOLS,
     THEME,
     PLAYBACK,
-    SECURITY,
-    ACCOUNT
+    SECURITY
 }
 
 private fun openWhatsApp(context: Context, message: String) {
@@ -241,6 +242,7 @@ fun SettingsScreen(
     val profilesRowFocus = remember { FocusRequester() }
     val playlistsRowFocus = remember { FocusRequester() }
     val accountRowFocus = remember { FocusRequester() }
+    val benefitsRowFocus = remember { FocusRequester() }
     val linkRowFocus = remember { FocusRequester() }
     val categoriesRowFocus = remember { FocusRequester() }
     val diagnosticsRowFocus = remember { FocusRequester() }
@@ -285,6 +287,7 @@ fun SettingsScreen(
                 SettingsSubScreen.PROFILES -> profilesRowFocus
                 SettingsSubScreen.MY_PLAYLISTS -> playlistsRowFocus
                 SettingsSubScreen.MY_ACCOUNT -> accountRowFocus
+                SettingsSubScreen.MY_BENEFITS -> benefitsRowFocus
                 SettingsSubScreen.LINK_DEVICES -> linkRowFocus
                 SettingsSubScreen.MANAGE_CATEGORIES -> categoriesRowFocus
                 SettingsSubScreen.DIAGNOSTICS -> diagnosticsRowFocus
@@ -368,7 +371,20 @@ fun SettingsScreen(
                 strings = strings,
                 onBack = { returnToMainSettings() },
                 onRefresh = onRefreshAccount,
+                onOpenBenefits = { subScreen = SettingsSubScreen.MY_BENEFITS },
+                onPreviewExpirationReminder = onPreviewExpirationReminder,
                 onOpenWhatsAppQr = { title, msg -> activeWhatsAppQr = title to msg }
+            )
+        }
+        SettingsSubScreen.MY_BENEFITS -> {
+            LaunchedEffect(Unit) {
+                if (accountDetails == null) onRefreshAccount()
+            }
+            MyBenefitsSubScreen(
+                language = settings.language,
+                accountDetails = accountDetails,
+                strings = strings,
+                onBack = { returnToMainSettings() }
             )
         }
         SettingsSubScreen.LINK_DEVICES -> {
@@ -589,8 +605,7 @@ fun SettingsScreen(
                         Triple(SettingsCategoryTab.TOOLS, Icons.Rounded.Tune, formatTabLabel(strings.toolsSection)),
                         Triple(SettingsCategoryTab.THEME, Icons.Rounded.Palette, formatTabLabel(strings.themeSection)),
                         Triple(SettingsCategoryTab.PLAYBACK, Icons.Rounded.PlayCircle, formatTabLabel(strings.playbackSection)),
-                        Triple(SettingsCategoryTab.SECURITY, Icons.Rounded.Lock, formatTabLabel(strings.securitySection)),
-                        Triple(SettingsCategoryTab.ACCOUNT, Icons.Rounded.AccountCircle, strings.myAccount)
+                        Triple(SettingsCategoryTab.SECURITY, Icons.Rounded.Lock, formatTabLabel(strings.securitySection))
                     )
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp),
@@ -630,20 +645,39 @@ fun SettingsScreen(
                         item {
                             SettingsGroupCard(title = strings.toolsSection) {
                                 SettingsChevronRow(
+                                    icon = Icons.Rounded.AccountCircle,
+                                    title = strings.myAccount,
+                                    subtitle = accountDetails?.expiresFormatted?.takeIf { it.isNotBlank() && it != "-" }
+                                        ?.let { "${strings.expiresLabel} $it" },
+                                    modifier = Modifier
+                                        .focusRequester(accountRowFocus)
+                                        .focusProperties { canFocus = (lastExitedSubScreen == null || lastExitedSubScreen == SettingsSubScreen.MY_ACCOUNT) },
+                                    onClick = { subScreen = SettingsSubScreen.MY_ACCOUNT }
+                                )
+                                val quickStats = remember(subScreen) { WatchStatsStore.load(context) }
+                                val quickSavings = remember(quickStats, accountDetails) {
+                                    WatchStatsStore.computeSavings(
+                                        snapshot = quickStats,
+                                        maxConnections = accountDetails?.maxConnections ?: 1,
+                                        createdAtEpochSec = accountDetails?.createdAtEpochSec
+                                    )
+                                }
+                                SettingsChevronRow(
+                                    icon = Icons.Rounded.Verified,
+                                    title = strings.myBenefitsTitle,
+                                    subtitle = "${strings.estYearlySavingsLabel}: ${WatchStatsStore.formatCad(quickSavings.yearlySavingsCad)}",
+                                    modifier = Modifier
+                                        .focusRequester(benefitsRowFocus)
+                                        .focusProperties { canFocus = (lastExitedSubScreen == null || lastExitedSubScreen == SettingsSubScreen.MY_BENEFITS) },
+                                    onClick = { subScreen = SettingsSubScreen.MY_BENEFITS }
+                                )
+                                SettingsChevronRow(
                                     icon = Icons.Rounded.ListAlt,
                                     title = strings.myPlaylists,
                                     modifier = Modifier
                                         .focusRequester(playlistsRowFocus)
                                         .focusProperties { canFocus = (lastExitedSubScreen == null || lastExitedSubScreen == SettingsSubScreen.MY_PLAYLISTS) },
                                     onClick = { subScreen = SettingsSubScreen.MY_PLAYLISTS }
-                                )
-                                SettingsChevronRow(
-                                    icon = Icons.Rounded.AccountCircle,
-                                    title = strings.myAccount,
-                                    modifier = Modifier
-                                        .focusRequester(accountRowFocus)
-                                        .focusProperties { canFocus = (lastExitedSubScreen == null || lastExitedSubScreen == SettingsSubScreen.MY_ACCOUNT) },
-                                    onClick = { subScreen = SettingsSubScreen.MY_ACCOUNT }
                                 )
                                 SettingsChevronRow(
                                     icon = Icons.Rounded.Link,
@@ -1121,116 +1155,6 @@ fun SettingsScreen(
                             }
                         }
 
-                    }
-                    SettingsCategoryTab.ACCOUNT -> {
-                        // 9. DEVICE & ACCOUNT Card (Renewal Warning + WhatsApp Seller link)
-                        item {
-                            SettingsGroupCard(title = strings.deviceSection) {
-                                KeyValueRow(strings.username, activeProfile?.username?.ifBlank { "-" } ?: "-")
-                                KeyValueRow(strings.planLabel, accountDetails?.planName ?: "Personal (1)")
-                                KeyValueRow(strings.expiresLabel.trimEnd(':'), accountDetails?.expiresFormatted ?: activeProfile?.expirationDate?.ifBlank { "-" } ?: "-")
-                                KeyValueRow(
-                                    label = strings.daysLeftLabel,
-                                    value = daysLeft?.toString() ?: "-",
-                                    valueColor = if (isRenewalUrgent) c.danger else c.textPrimary
-                                )
-                                if (isRenewalUrgent) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(c.danger.copy(alpha = 0.14f))
-                                            .border(1.dp, c.danger.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "${strings.renewalWarning} ($daysLeft d)",
-                                            color = c.danger,
-                                            fontSize = 13.5.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        GlassPillButton(
-                                            text = strings.renewButton,
-                                            primary = true,
-                                            horizontalPadding = 14.dp,
-                                            verticalPadding = 7.dp,
-                                            onClick = {
-                                                val msg = "Hola TiendaTV, quiero renovar mi cuenta: ${activeProfile?.username.orEmpty()} (${accountDetails?.planName.orEmpty()})."
-                                                activeWhatsAppQr = strings.renewButton to msg
-                                            }
-                                        )
-                                    }
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .tvFocusable(
-                                            shape = RoundedCornerShape(10.dp),
-                                            focusScale = 1.02f,
-                                            onClick = {
-                                                val msg = "TiendaTV Account — User: ${activeProfile?.username.orEmpty()} | Plan: ${accountDetails?.planName.orEmpty()} | Expires: ${accountDetails?.expiresFormatted.orEmpty()}"
-                                                activeWhatsAppQr = strings.sendToMySeller to msg
-                                            }
-                                        )
-                                        .padding(horizontal = 6.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Send,
-                                        contentDescription = null,
-                                        tint = c.success,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = "${strings.sendToMySeller} (${AppConfig.SELLER_WHATSAPP_DISPLAY})",
-                                        color = c.success,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
-                        }
-
-                        // 11. ABOUT Card (TiendaTV Logo + Version — click to preview expiration reminder)
-                        item {
-                            SettingsGroupCard(title = strings.aboutSection) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .tvFocusable(
-                                            shape = RoundedCornerShape(12.dp),
-                                            focusScale = 1.01f,
-                                            onClick = onPreviewExpirationReminder
-                                        )
-                                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Image(
-                                        painter = painterResource(id = R.drawable.ic_launcher_fg),
-                                        contentDescription = AppConfig.APP_NAME,
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .clip(CircleShape)
-                                    )
-                                    Column {
-                                        Text(
-                                            text = AppConfig.APP_NAME,
-                                            color = c.textPrimary,
-                                            fontSize = 16.sp,
-                                            fontWeight = FontWeight.ExtraBold
-                                        )
-                                        Text(
-                                            text = "v${AppConfig.APP_VERSION} (Build ${AppConfig.VERSION_CODE})",
-                                            color = c.textSecondary,
-                                            fontSize = 12.5.sp
-                                        )
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
             }
@@ -1759,12 +1683,22 @@ private fun MyAccountSubScreen(
     strings: AppStrings,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
+    onOpenBenefits: () -> Unit,
+    onPreviewExpirationReminder: () -> Unit,
     onOpenWhatsAppQr: (title: String, message: String) -> Unit
 ) {
     val c = LocalTiendaColors.current
     val context = LocalContext.current
     val daysLeft = accountDetails?.daysLeft
     val urgent = daysLeft != null && daysLeft < 7
+    val acctStats = remember { WatchStatsStore.load(context) }
+    val acctSavings = remember(acctStats, accountDetails) {
+        WatchStatsStore.computeSavings(
+            snapshot = acctStats,
+            maxConnections = accountDetails?.maxConnections ?: 1,
+            createdAtEpochSec = accountDetails?.createdAtEpochSec
+        )
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1773,23 +1707,123 @@ private fun MyAccountSubScreen(
     ) {
         item { SubScreenHeader(title = strings.myAccount, subtitle = null, onBack = onBack) }
         item {
-            SettingsGroupCard(title = strings.myPlaylists.uppercase()) {
+            SettingsGroupCard(title = strings.deviceSection) {
+                KeyValueRow(strings.username, activeProfile?.username?.ifBlank { "-" } ?: "-")
+                KeyValueRow(strings.planLabel, accountDetails?.planName ?: "Personal (1)")
                 KeyValueRow(strings.statusLabel, accountDetails?.status ?: "Active", valueColor = c.success)
                 KeyValueRow(strings.expiresLabel.trimEnd(':'), accountDetails?.expiresFormatted ?: activeProfile?.expirationDate?.ifBlank { "-" } ?: "-")
                 KeyValueRow(
                     strings.connectionsLabel,
                     "${accountDetails?.activeConnections ?: 0} / ${accountDetails?.maxConnections ?: 1}"
                 )
-            }
-        }
-        item {
-            SettingsGroupCard(title = strings.deviceSection) {
-                KeyValueRow(strings.username, activeProfile?.username?.ifBlank { "-" } ?: "-")
                 KeyValueRow(
                     strings.daysLeftLabel,
                     daysLeft?.toString() ?: "-",
                     valueColor = if (urgent) c.danger else c.textPrimary
                 )
+                if (urgent) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(c.danger.copy(alpha = 0.14f))
+                            .border(1.dp, c.danger.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${strings.renewalWarning} ($daysLeft d)",
+                            color = c.danger,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        GlassPillButton(
+                            text = strings.renewButton,
+                            primary = true,
+                            horizontalPadding = 14.dp,
+                            verticalPadding = 7.dp,
+                            onClick = {
+                                val msg = "Hola TiendaTV, quiero renovar mi cuenta: ${activeProfile?.username.orEmpty()} (${accountDetails?.planName.orEmpty()})."
+                                onOpenWhatsAppQr(strings.renewButton, msg)
+                            }
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(c.success.copy(alpha = 0.12f))
+                        .border(1.dp, c.success.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                        .tvFocusable(
+                            shape = RoundedCornerShape(12.dp),
+                            focusScale = 1.015f,
+                            onClick = onOpenBenefits
+                        )
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Verified,
+                            contentDescription = null,
+                            tint = c.success,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column {
+                            Text(
+                                text = strings.myBenefitsTitle,
+                                color = c.textPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "${WatchStatsStore.formatCad(acctSavings.yearlySavingsCad)}/yr  •  ${WatchStatsStore.formatWatchTime(acctStats.totalWatchSeconds)}",
+                                color = c.success,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = c.textSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .tvFocusable(
+                            shape = RoundedCornerShape(10.dp),
+                            focusScale = 1.02f,
+                            onClick = {
+                                val msg = "TiendaTV Account — User: ${activeProfile?.username.orEmpty()} | Plan: ${accountDetails?.planName.orEmpty()} | Expires: ${accountDetails?.expiresFormatted.orEmpty()}"
+                                onOpenWhatsAppQr(strings.sendToMySeller, msg)
+                            }
+                        )
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Send,
+                        contentDescription = null,
+                        tint = c.success,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "${strings.sendToMySeller} (${AppConfig.SELLER_WHATSAPP_DISPLAY})",
+                        color = c.success,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
         item {
@@ -1802,6 +1836,299 @@ private fun MyAccountSubScreen(
                     onClick = {
                         onOpenWhatsAppQr(strings.renewButton, "Hola TiendaTV, consulta sobre mi cuenta: ${activeProfile?.username.orEmpty()}.")
                     }
+                )
+            }
+        }
+        item {
+            SettingsGroupCard(title = strings.aboutSection) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .tvFocusable(
+                            shape = RoundedCornerShape(12.dp),
+                            focusScale = 1.01f,
+                            onClick = onPreviewExpirationReminder
+                        )
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_launcher_fg),
+                        contentDescription = AppConfig.APP_NAME,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                    )
+                    Column {
+                        Text(
+                            text = AppConfig.APP_NAME,
+                            color = c.textPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = "v${AppConfig.APP_VERSION} (Build ${AppConfig.VERSION_CODE})",
+                            color = c.textSecondary,
+                            fontSize = 12.5.sp
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+// ==============================================================================
+// SUB-SCREEN 3B: MY BENEFITS & SAVINGS (YouTube Premium style + tiendatv.net CAD calculator)
+// ==============================================================================
+@Composable
+private fun MyBenefitsSubScreen(
+    language: AppLanguage,
+    accountDetails: XtreamAccountDetails?,
+    strings: AppStrings,
+    onBack: () -> Unit
+) {
+    val c = LocalTiendaColors.current
+    val context = LocalContext.current
+    var stats by remember { mutableStateOf(WatchStatsStore.load(context)) }
+    val savings = remember(stats, accountDetails) {
+        WatchStatsStore.computeSavings(
+            snapshot = stats,
+            maxConnections = accountDetails?.maxConnections ?: 1,
+            createdAtEpochSec = accountDetails?.createdAtEpochSec
+        )
+    }
+
+    val monthsRounded = savings.activeMonths.toInt().coerceAtLeast(1)
+    val durationSubtitle = when (language) {
+        AppLanguage.ES -> if (monthsRounded <= 1) "Estimado de tu 1er mes (${savings.planTierName})" else "Estimado en $monthsRounded meses (${savings.planTierName})"
+        AppLanguage.PT -> if (monthsRounded <= 1) "Estimativa do seu 1º mês (${savings.planTierName})" else "Estimativa em $monthsRounded meses (${savings.planTierName})"
+        AppLanguage.EN -> if (monthsRounded <= 1) "Your 1st month estimate (${savings.planTierName})" else "Estimated over $monthsRounded months (${savings.planTierName})"
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = 18.dp, bottom = 36.dp, start = 14.dp, end = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item {
+            SubScreenHeader(
+                title = strings.myBenefitsTitle,
+                subtitle = strings.myBenefitsSubtitle,
+                onBack = onBack
+            )
+        }
+
+        // Hero Savings Card
+        item {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                c.success.copy(alpha = 0.20f),
+                                c.accent.copy(alpha = 0.16f),
+                                c.surface.copy(alpha = 0.90f)
+                            )
+                        )
+                    )
+                    .border(1.dp, c.success.copy(alpha = 0.40f), RoundedCornerShape(18.dp))
+                    .padding(horizontal = 22.dp, vertical = 18.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = strings.estSavingsSoFarLabel.uppercase(),
+                            color = c.success,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp
+                        )
+                        Text(
+                            text = WatchStatsStore.formatCad(savings.estimatedSavingsSoFarCad),
+                            color = c.textPrimary,
+                            fontSize = 32.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = durationSubtitle,
+                            color = c.textSecondary,
+                            fontSize = 13.sp
+                        )
+                    }
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = strings.estYearlySavingsLabel,
+                            color = c.textSecondary,
+                            fontSize = 12.sp
+                        )
+                        Text(
+                            text = "${WatchStatsStore.formatCad(savings.yearlySavingsCad)} / yr",
+                            color = c.success,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = "${strings.whatYoudPayElsewhere}: ${WatchStatsStore.formatCad(savings.replacedYearlyCad)}  •  ${strings.withTiendaTvLabel}: ${WatchStatsStore.formatCad(savings.tiendaYearlyCad)}",
+                            color = c.textMuted,
+                            fontSize = 11.5.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        // Benefits Enjoyed So Far (YouTube Premium style metrics list)
+        item {
+            SettingsGroupCard(title = strings.benefitsEnjoyedHeader) {
+                val liveHrs = WatchStatsStore.formatWatchTime(stats.liveWatchSeconds)
+                val vodHrs = WatchStatsStore.formatWatchTime(stats.movieWatchSeconds + stats.seriesWatchSeconds)
+                KeyValueRow(
+                    label = strings.totalWatchTimeLabel,
+                    value = "${WatchStatsStore.formatWatchTime(stats.totalWatchSeconds)}  (Live: $liveHrs · VOD: $vodHrs)",
+                    valueColor = c.accent
+                )
+                val movieRentalSummary = if (stats.moviesWatchedCount > 0) {
+                    val rentalValue = WatchStatsStore.formatCad(stats.moviesWatchedCount * 4.99)
+                    when (language) {
+                        AppLanguage.ES -> "${stats.moviesWatchedCount}  (~$rentalValue vs. rentas de $4.99)"
+                        AppLanguage.PT -> "${stats.moviesWatchedCount}  (~$rentalValue vs. aluguéis de $4.99)"
+                        AppLanguage.EN -> "${stats.moviesWatchedCount}  (~$rentalValue vs. $4.99 rentals)"
+                    }
+                } else {
+                    "0"
+                }
+                KeyValueRow(
+                    label = strings.moviesWatchedLabel,
+                    value = movieRentalSummary,
+                    valueColor = if (stats.moviesWatchedCount > 0) c.success else c.textPrimary
+                )
+                KeyValueRow(
+                    label = strings.episodesWatchedLabel,
+                    value = stats.episodesWatchedCount.toString(),
+                    valueColor = c.textPrimary
+                )
+                val skipSummary = if (stats.skipIntroCount > 0) {
+                    "${WatchStatsStore.formatWatchTime(stats.skipIntroSecondsSaved)} (${stats.skipIntroCount}x)"
+                } else {
+                    "0 min"
+                }
+                KeyValueRow(
+                    label = strings.introsSkippedLabel,
+                    value = skipSummary,
+                    valueColor = c.success
+                )
+            }
+        }
+
+        // Interactive tiendatv.net Savings Calculator
+        item {
+            SettingsGroupCard(title = strings.servicesReplacedHeader) {
+                Text(
+                    text = strings.servicesReplacedHint,
+                    color = c.textSecondary,
+                    fontSize = 13.sp
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                val yearlyPlanPrice = when (savings.screenCount) {
+                    3 -> "$400/yr"
+                    2 -> "$300/yr"
+                    else -> "$200/yr"
+                }
+                val monthlyPlanPrice = when (savings.screenCount) {
+                    3 -> "$50/mo"
+                    2 -> "$40/mo"
+                    else -> "$25/mo"
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    GlassPillButton(
+                        text = "${strings.planRateYearly} ($yearlyPlanPrice)",
+                        primary = stats.useYearlyPlanRate,
+                        horizontalPadding = 14.dp,
+                        verticalPadding = 8.dp,
+                        onClick = { stats = WatchStatsStore.setUseYearlyPlanRate(context, true) }
+                    )
+                    GlassPillButton(
+                        text = "${strings.planRateMonthly} ($monthlyPlanPrice)",
+                        primary = !stats.useYearlyPlanRate,
+                        horizontalPadding = 14.dp,
+                        verticalPadding = 8.dp,
+                        onClick = { stats = WatchStatsStore.setUseYearlyPlanRate(context, false) }
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                WatchStatsStore.SAVINGS_SERVICES.forEach { svc ->
+                    val checked = stats.selectedServiceIds.contains(svc.id)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (checked) c.accent.copy(alpha = 0.12f) else c.surface.copy(alpha = 0.45f))
+                            .border(
+                                width = 1.dp,
+                                color = if (checked) c.accent.copy(alpha = 0.45f) else c.glassBorder,
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            .tvFocusable(
+                                shape = RoundedCornerShape(12.dp),
+                                focusScale = 1.015f,
+                                onClick = { stats = WatchStatsStore.toggleService(context, svc.id) }
+                            )
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (checked) Icons.Rounded.CheckCircle else Icons.Rounded.PlayCircle,
+                                contentDescription = null,
+                                tint = if (checked) c.success else c.textMuted,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = svc.localizedName(language),
+                                    color = c.textPrimary,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (checked) FontWeight.Bold else FontWeight.Medium
+                                )
+                                Text(
+                                    text = svc.localizedSubtitle(language),
+                                    color = c.textMuted,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                        Text(
+                            text = String.format(Locale.US, "$%.2f/mo", svc.monthlyCad),
+                            color = if (checked) c.textPrimary else c.textSecondary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = strings.savingsReferenceNote,
+                    color = c.textMuted,
+                    fontSize = 11.5.sp
                 )
             }
         }

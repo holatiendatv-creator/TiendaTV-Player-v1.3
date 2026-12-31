@@ -66,15 +66,22 @@ fun LoginScreen(
     onCancel: (() -> Unit)? = null
 ) {
     val c = LocalTiendaColors.current
+    var playlistName by remember { mutableStateOf("") }
+    var serverUrl by remember { mutableStateOf(AppConfig.DEFAULT_SERVER_URL) }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    val urlFocus = remember { FocusRequester() }
+    val usernameFocus = remember { FocusRequester() }
     val passwordFocus = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
 
     fun submitLogin() {
         keyboardController?.hide()
-        val label = username.trim().ifBlank { "TiendaTV" }
-        onAddXtream(label, AppConfig.DEFAULT_SERVER_URL, username, password)
+        val cleanUrl = serverUrl.trim()
+        val cleanUser = username.trim()
+        val cleanPass = password.trim()
+        val label = playlistName.trim().ifBlank { cleanUser.ifBlank { "TiendaTV" } }
+        onAddXtream(label, cleanUrl, cleanUser, cleanPass)
     }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
@@ -130,15 +137,56 @@ fun LoginScreen(
                         )
                         Text(
                             text = if (strings.navHome == "Inicio") {
-                                "Ingresa tu usuario y contraseña para comenzar."
+                                "Ingresa cualquier URL Xtream, usuario y contraseña."
                             } else {
-                                "Sign in with your username and password."
+                                "Enter any Xtream server URL, username, and password."
                             },
                             color = c.textSecondary,
                             fontSize = 13.sp
                         )
                     }
                 }
+
+                OutlinedTextField(
+                    value = playlistName,
+                    onValueChange = { playlistName = it },
+                    label = {
+                        Text(
+                            if (strings.navHome == "Inicio") "Nombre de lista (opcional, ej. Demo)"
+                            else "Playlist name (optional, e.g. Demo)"
+                        )
+                    },
+                    singleLine = true,
+                    colors = fieldColors,
+                    keyboardOptions = KeyboardOptions(
+                        imeAction = ImeAction.Next,
+                        autoCorrectEnabled = false
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onNext = { runCatching { urlFocus.requestFocus() } }
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = serverUrl,
+                    onValueChange = { serverUrl = it },
+                    label = { Text(strings.serverUrl) },
+                    placeholder = { Text("http://server.example.com:8080") },
+                    singleLine = true,
+                    colors = fieldColors,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Uri,
+                        imeAction = ImeAction.Next,
+                        autoCorrectEnabled = false
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onNext = { runCatching { usernameFocus.requestFocus() } }
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(urlFocus)
+                )
 
                 OutlinedTextField(
                     value = username,
@@ -153,7 +201,9 @@ fun LoginScreen(
                     keyboardActions = KeyboardActions(
                         onNext = { runCatching { passwordFocus.requestFocus() } }
                     ),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(usernameFocus)
                 )
 
                 OutlinedTextField(

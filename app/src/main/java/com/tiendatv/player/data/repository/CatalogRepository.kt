@@ -18,7 +18,9 @@ import com.tiendatv.player.data.network.MovieDetails
 import com.tiendatv.player.data.network.SeriesDetails
 import com.tiendatv.player.data.network.TrendingClient
 import com.tiendatv.player.data.network.XtreamApiClient
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
@@ -56,6 +58,7 @@ class CatalogRepository(
     private val m3uParser: M3uParser = M3uParser(),
     private val epgParser: EpgParser = EpgParser()
 ) {
+    private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val profileDao = db.profileDao()
     private val categoryDao = db.categoryDao()
     private val mediaDao = db.mediaItemDao()
@@ -127,7 +130,9 @@ class CatalogRepository(
         val cleanName = name.trim().ifBlank { cleanUser }
         val profileId = db.withTransaction {
             val existing = profileDao.getAll().firstOrNull {
-                it.type == ProfileType.XTREAM && it.username.equals(cleanUser, ignoreCase = true)
+                it.type == ProfileType.XTREAM &&
+                    it.serverUrl.equals(normalized, ignoreCase = true) &&
+                    it.username.equals(cleanUser, ignoreCase = true)
             }
             profileDao.deactivateAll()
             if (existing != null) {
@@ -237,14 +242,23 @@ class CatalogRepository(
     }
 
     suspend fun deleteProfile(profileId: Long) = withContext(Dispatchers.IO) {
+        // Delete the profile row FIRST (~2ms) so the playlist vanishes immediately from the UI
+        // instead of blocking for 30-60s while FTS4 deletes 100k+ media_items rows.
         db.withTransaction {
-            mediaDao.deleteByProfile(profileId)
-            titleIndexCache.clear()
-            categoryDao.deleteByProfile(profileId)
-            favoriteDao.deleteByProfile(profileId)
-            historyDao.clearProfileHistory(profileId)
-            epgDao.deleteByProfile(profileId)
             profileDao.deleteById(profileId)
+            val remaining = profileDao.getAll()
+            if (remaining.isNotEmpty() && remaining.none { it.isActive }) {
+                profileDao.activate(remaining.first().id)
+            }
+        }
+        titleIndexCache.clear()
+        // Sweep orphaned catalog rows asynchronously in the background without blocking UI/reads
+        cleanupScope.launch {
+            runCatching { categoryDao.deleteByProfile(profileId) }
+            runCatching { favoriteDao.deleteByProfile(profileId) }
+            runCatching { historyDao.clearProfileHistory(profileId) }
+            runCatching { epgDao.deleteByProfile(profileId) }
+            runCatching { mediaDao.deleteByProfile(profileId) }
         }
     }
 

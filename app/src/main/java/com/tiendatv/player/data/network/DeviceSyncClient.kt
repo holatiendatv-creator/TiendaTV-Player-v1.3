@@ -27,7 +27,8 @@ data class XtreamAccountDetails(
     val daysLeft: Int? = null,
     val activeConnections: Int = 0,
     val maxConnections: Int = 1,
-    val planName: String = "Personal (1)"
+    val planName: String = "Personal (1)",
+    val createdAtEpochSec: Long? = null
 )
 
 data class NetworkDiagResult(
@@ -132,7 +133,8 @@ object DeviceSyncClient {
                 val status = userInfo?.get("status")?.asString?.ifBlank { "Active" } ?: "Active"
                 val activeCons = userInfo?.get("active_cons")?.asString?.toIntOrNull() ?: 0
                 val maxCons = userInfo?.get("max_connections")?.asString?.toIntOrNull() ?: 1
-                val expEpoch = userInfo?.get("exp_date")?.asString?.toLongOrNull()
+                val expEpoch = userInfo?.get("exp_date")?.takeIf { !it.isJsonNull }?.asString?.toLongOrNull()
+                val createdEpoch = userInfo?.get("created_at")?.takeIf { !it.isJsonNull }?.asString?.toLongOrNull()
                 val (expFmt, daysLeft) = if (expEpoch != null && expEpoch > 0L) {
                     val expMs = expEpoch * 1000L
                     val fmt = expDisplayFormat.get()?.format(Date(expMs)).orEmpty()
@@ -147,7 +149,8 @@ object DeviceSyncClient {
                     daysLeft = daysLeft,
                     activeConnections = activeCons,
                     maxConnections = maxCons,
-                    planName = planNameForConnections(maxCons)
+                    planName = planNameForConnections(maxCons),
+                    createdAtEpochSec = createdEpoch
                 )
             }
         }.getOrElse {
