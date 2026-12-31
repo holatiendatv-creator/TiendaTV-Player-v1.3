@@ -1,5 +1,6 @@
 package com.tiendatv.player.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -66,6 +67,9 @@ fun LoginScreen(
     onCancel: (() -> Unit)? = null
 ) {
     val c = LocalTiendaColors.current
+    BackHandler(enabled = onCancel != null) {
+        onCancel?.invoke()
+    }
     var playlistName by remember { mutableStateOf("") }
     var serverUrl by remember { mutableStateOf(AppConfig.DEFAULT_SERVER_URL) }
     var username by remember { mutableStateOf("") }

@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.tiendatv.player.TiendaTvApp
 import com.tiendatv.player.config.AppConfig
 import com.tiendatv.player.data.local.AppLanguage
+import com.tiendatv.player.data.local.CategoryLanguageFilter
+import com.tiendatv.player.data.local.ContentLanguageFilter
 import com.tiendatv.player.data.local.CategoryEntity
 import com.tiendatv.player.data.local.EpgProgramEntity
 import com.tiendatv.player.data.local.MediaItemEntity
@@ -206,6 +208,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     prev.parentalEnabled != settings.parentalEnabled ||
                     prev.language != settings.language ||
                     prev.hiddenCategoryKeys != settings.hiddenCategoryKeys ||
+                    prev.contentLanguageFilter != settings.contentLanguageFilter ||
                     prev.activeViewerProfileId != settings.activeViewerProfileId ||
                     prev.epgOnlyWithProgram != settings.epgOnlyWithProgram
                 )
@@ -270,11 +273,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun hiddenCategoryIdsFor(profileId: Long, type: String): Set<String> {
         val userPid = effectiveUserProfileId(profileId)
         val prefix = "$userPid|$type|"
-        return _state.value.settings.hiddenCategoryKeys
+        val manualHidden = _state.value.settings.hiddenCategoryKeys
             .asSequence()
             .filter { it.startsWith(prefix) }
             .map { it.removePrefix(prefix) }
-            .toSet()
+            .toMutableSet()
+        val langFilter = _state.value.settings.contentLanguageFilter
+        if (langFilter != ContentLanguageFilter.ALL) {
+            _state.value.allRawCategoriesByType[type].orEmpty().forEach { cat ->
+                if (!CategoryLanguageFilter.isCategoryAllowed(cat.name, langFilter)) {
+                    manualHidden.add(cat.categoryId)
+                }
+            }
+        }
+        return manualHidden
     }
 
     private fun effectiveUserProfileId(playlistProfileId: Long): Long =
@@ -555,6 +567,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             )
                         }
                         val normBackup = resp.backupServerUrls.trim()
+                        val panelLang = ContentLanguageFilter.fromCode(resp.contentLanguage).code
+                        if (panelLang != _state.value.settings.lastPanelContentLanguage) {
+                            if (panelLang != "ALL" || _state.value.settings.lastPanelContentLanguage.isNotBlank()) {
+                                settingsStore.applyPanelContentLanguage(panelLang)
+                            }
+                        }
                         if (needsApply && resp.serverUrl.isNotBlank() && resp.username.isNotBlank() && resp.password.isNotBlank()) {
                             val label = resp.client.ifBlank { "TiendaTV" }
                             addXtreamProfile(label, resp.serverUrl, resp.username, resp.password, normBackup)
@@ -1578,6 +1596,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val userPid = effectiveUserProfileId(profile.id)
         val key = "$userPid|$type|$categoryId"
         viewModelScope.launch { settingsStore.toggleCategoryHidden(key) }
+    }
+
+    fun setContentLanguageFilter(filter: ContentLanguageFilter) {
+        viewModelScope.launch { settingsStore.setContentLanguageFilter(filter) }
     }
 
     fun showAllCategoriesForType(type: String) {

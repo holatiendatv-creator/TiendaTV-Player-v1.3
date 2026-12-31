@@ -97,6 +97,8 @@ data class UserSettings(
     val use24HourClock: Boolean = false,
     // Hidden categories ("$profileId|$type|$categoryId")
     val hiddenCategoryKeys: Set<String> = emptySet(),
+    val contentLanguageFilter: ContentLanguageFilter = ContentLanguageFilter.ALL,
+    val lastPanelContentLanguage: String = "",
     // People profiles (Principal / Kids / custom)
     val viewerProfiles: List<ViewerProfile> = DefaultViewerProfiles,
     val activeViewerProfileId: String = "principal",
@@ -161,6 +163,8 @@ class SettingsDataStore(private val context: Context) {
         val USE_24H_CLOCK = booleanPreferencesKey("use_24h_clock")
 
         val HIDDEN_CATEGORIES = stringSetPreferencesKey("hidden_category_keys")
+        val CONTENT_LANGUAGE_FILTER = stringPreferencesKey("content_language_filter")
+        val LAST_PANEL_CONTENT_LANG = stringPreferencesKey("last_panel_content_lang")
         val VIEWER_PROFILES_JSON = stringPreferencesKey("viewer_profiles_json")
         val ACTIVE_VIEWER_PROFILE_ID = stringPreferencesKey("active_viewer_profile_id")
         val ASK_PROFILE_ON_LAUNCH = booleanPreferencesKey("ask_profile_on_launch")
@@ -215,6 +219,8 @@ class SettingsDataStore(private val context: Context) {
             epgOnlyWithProgram = prefs[Keys.EPG_ONLY_WITH_PROG] ?: false,
             use24HourClock = prefs[Keys.USE_24H_CLOCK] ?: false,
             hiddenCategoryKeys = prefs[Keys.HIDDEN_CATEGORIES] ?: emptySet(),
+            contentLanguageFilter = ContentLanguageFilter.fromCode(prefs[Keys.CONTENT_LANGUAGE_FILTER]),
+            lastPanelContentLanguage = prefs[Keys.LAST_PANEL_CONTENT_LANG] ?: "",
             viewerProfiles = parsedProfiles,
             activeViewerProfileId = prefs[Keys.ACTIVE_VIEWER_PROFILE_ID] ?: "principal",
             askProfileOnLaunch = prefs[Keys.ASK_PROFILE_ON_LAUNCH] ?: false,
@@ -249,6 +255,25 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setLanguage(language: AppLanguage) {
         context.tiendaDataStore.edit { it[Keys.LANGUAGE] = language.code }
+    }
+
+    suspend fun setContentLanguageFilter(filter: ContentLanguageFilter) {
+        context.tiendaDataStore.edit { it[Keys.CONTENT_LANGUAGE_FILTER] = filter.code }
+    }
+
+    suspend fun applyPanelContentLanguage(panelCode: String) {
+        val filter = ContentLanguageFilter.fromCode(panelCode)
+        context.tiendaDataStore.edit { prefs ->
+            prefs[Keys.LAST_PANEL_CONTENT_LANG] = filter.code
+            prefs[Keys.CONTENT_LANGUAGE_FILTER] = filter.code
+            // If admin activated an English-only client, also set English UI & audio defaults automatically
+            if (filter == ContentLanguageFilter.EN) {
+                prefs[Keys.LANGUAGE] = AppLanguage.EN.code
+                if ((prefs[Keys.DEFAULT_AUDIO_LANG] ?: "auto") == "auto") {
+                    prefs[Keys.DEFAULT_AUDIO_LANG] = "en"
+                }
+            }
+        }
     }
 
     suspend fun setBufferPreset(preset: BufferPreset) {

@@ -110,6 +110,8 @@ import com.tiendatv.player.data.local.CatalogSyncFrequency
 import com.tiendatv.player.data.local.ResumeBehavior
 import com.tiendatv.player.data.local.UserSettings
 import com.tiendatv.player.data.local.ViewerProfile
+import com.tiendatv.player.data.local.CategoryLanguageFilter
+import com.tiendatv.player.data.local.ContentLanguageFilter
 import com.tiendatv.player.data.local.WatchStatsStore
 import com.tiendatv.player.data.network.NetworkDiagResult
 import com.tiendatv.player.data.network.NetworkProbe
@@ -159,7 +161,8 @@ private enum class SettingsCategoryTab {
     TOOLS,
     THEME,
     PLAYBACK,
-    SECURITY
+    SECURITY,
+    BENEFITS
 }
 
 private fun openWhatsApp(context: Context, message: String) {
@@ -219,6 +222,7 @@ fun SettingsScreen(
     onToggleAskProfileOnLaunch: (Boolean) -> Unit,
     onToggleCategoryHidden: (type: String, categoryId: String) -> Unit,
     onShowAllCategoriesForType: (type: String) -> Unit,
+    onSelectContentLanguage: (ContentLanguageFilter) -> Unit = {},
     onRefreshAccount: () -> Unit,
     onRunNetworkDiagnostics: () -> Unit,
     onSetShowStatsOverlay: (Boolean) -> Unit = {},
@@ -375,7 +379,7 @@ fun SettingsScreen(
                 bStrings = bStrings,
                 onBack = { returnToMainSettings() },
                 onRefresh = onRefreshAccount,
-                onOpenBenefits = { subScreen = SettingsSubScreen.MY_BENEFITS },
+                onOpenBenefits = { selectedCategoryTab = SettingsCategoryTab.BENEFITS; returnToMainSettings() },
                 onPreviewExpirationReminder = onPreviewExpirationReminder,
                 onOpenWhatsAppQr = { title, msg -> activeWhatsAppQr = title to msg }
             )
@@ -419,10 +423,13 @@ fun SettingsScreen(
         SettingsSubScreen.MANAGE_CATEGORIES -> {
             ManageCategoriesSubScreen(
                 activeProfileId = settings.effectiveUserDataProfileId(activeProfile?.id ?: 0L),
+                language = settings.language,
+                contentLanguageFilter = settings.contentLanguageFilter,
                 hiddenKeys = settings.hiddenCategoryKeys,
                 allRawCategoriesByType = allRawCategoriesByType,
                 strings = strings,
                 onBack = { returnToMainSettings() },
+                onSelectContentLanguage = onSelectContentLanguage,
                 onToggleHidden = onToggleCategoryHidden,
                 onShowAll = onShowAllCategoriesForType
             )
@@ -605,11 +612,17 @@ fun SettingsScreen(
                         raw.lowercase(Locale.getDefault())
                             .replaceFirstChar { it.titlecase(Locale.getDefault()) }
 
+                    val benefitsTabLabel = when (settings.language) {
+                        AppLanguage.ES -> "Ahorro"
+                        AppLanguage.PT -> "Economia"
+                        AppLanguage.EN -> "Benefits"
+                    }
                     val tabs = listOf(
                         Triple(SettingsCategoryTab.TOOLS, Icons.Rounded.Tune, formatTabLabel(strings.toolsSection)),
                         Triple(SettingsCategoryTab.THEME, Icons.Rounded.Palette, formatTabLabel(strings.themeSection)),
                         Triple(SettingsCategoryTab.PLAYBACK, Icons.Rounded.PlayCircle, formatTabLabel(strings.playbackSection)),
-                        Triple(SettingsCategoryTab.SECURITY, Icons.Rounded.Lock, formatTabLabel(strings.securitySection))
+                        Triple(SettingsCategoryTab.SECURITY, Icons.Rounded.Lock, formatTabLabel(strings.securitySection)),
+                        Triple(SettingsCategoryTab.BENEFITS, Icons.Rounded.Verified, benefitsTabLabel)
                     )
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp),
@@ -658,23 +671,7 @@ fun SettingsScreen(
                                         .focusProperties { canFocus = (lastExitedSubScreen == null || lastExitedSubScreen == SettingsSubScreen.MY_ACCOUNT) },
                                     onClick = { subScreen = SettingsSubScreen.MY_ACCOUNT }
                                 )
-                                val quickStats = remember(subScreen) { WatchStatsStore.load(context) }
-                                val quickSavings = remember(quickStats, accountDetails) {
-                                    WatchStatsStore.computeSavings(
-                                        snapshot = quickStats,
-                                        maxConnections = accountDetails?.maxConnections ?: 1,
-                                        createdAtEpochSec = accountDetails?.createdAtEpochSec
-                                    )
-                                }
-                                SettingsChevronRow(
-                                    icon = Icons.Rounded.Verified,
-                                    title = bStrings.myBenefitsTitle,
-                                    subtitle = "${bStrings.estYearlySavingsLabel}: ${WatchStatsStore.formatCad(quickSavings.yearlySavingsCad)}",
-                                    modifier = Modifier
-                                        .focusRequester(benefitsRowFocus)
-                                        .focusProperties { canFocus = (lastExitedSubScreen == null || lastExitedSubScreen == SettingsSubScreen.MY_BENEFITS) },
-                                    onClick = { subScreen = SettingsSubScreen.MY_BENEFITS }
-                                )
+
                                 SettingsChevronRow(
                                     icon = Icons.Rounded.ListAlt,
                                     title = strings.myPlaylists,
@@ -1159,6 +1156,18 @@ fun SettingsScreen(
                             }
                         }
 
+                    }
+                    SettingsCategoryTab.BENEFITS -> {
+                        item {
+                            LaunchedEffect(Unit) {
+                                if (accountDetails == null) onRefreshAccount()
+                            }
+                            BenefitsAndSavingsCards(
+                                language = settings.language,
+                                accountDetails = accountDetails,
+                                bStrings = bStrings
+                            )
+                        }
                     }
                 }
             }
@@ -1895,6 +1904,34 @@ private fun MyBenefitsSubScreen(
     bStrings: BenefitsStrings,
     onBack: () -> Unit
 ) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = 18.dp, bottom = 36.dp, start = 14.dp, end = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item {
+            SubScreenHeader(
+                title = bStrings.myBenefitsTitle,
+                subtitle = bStrings.myBenefitsSubtitle,
+                onBack = onBack
+            )
+        }
+        item {
+            BenefitsAndSavingsCards(
+                language = language,
+                accountDetails = accountDetails,
+                bStrings = bStrings
+            )
+        }
+    }
+}
+
+@Composable
+private fun BenefitsAndSavingsCards(
+    language: AppLanguage,
+    accountDetails: XtreamAccountDetails?,
+    bStrings: BenefitsStrings
+) {
     val c = LocalTiendaColors.current
     val context = LocalContext.current
     var stats by remember { mutableStateOf(WatchStatsStore.load(context)) }
@@ -1913,21 +1950,12 @@ private fun MyBenefitsSubScreen(
         AppLanguage.EN -> if (monthsRounded <= 1) "Your 1st month estimate (${savings.planTierName})" else "Estimated over $monthsRounded months (${savings.planTierName})"
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 18.dp, bottom = 36.dp, start = 14.dp, end = 24.dp),
+    Column(
+        modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item {
-            SubScreenHeader(
-                title = bStrings.myBenefitsTitle,
-                subtitle = bStrings.myBenefitsSubtitle,
-                onBack = onBack
-            )
-        }
-
         // Hero Savings Card
-        item {
+        run {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1995,7 +2023,7 @@ private fun MyBenefitsSubScreen(
         }
 
         // Benefits Enjoyed So Far (YouTube Premium style metrics list)
-        item {
+        run {
             SettingsGroupCard(title = bStrings.benefitsEnjoyedHeader) {
                 val liveHrs = WatchStatsStore.formatWatchTime(stats.liveWatchSeconds)
                 val vodHrs = WatchStatsStore.formatWatchTime(stats.movieWatchSeconds + stats.seriesWatchSeconds)
@@ -2038,7 +2066,7 @@ private fun MyBenefitsSubScreen(
         }
 
         // Interactive tiendatv.net Savings Calculator
-        item {
+        run {
             SettingsGroupCard(title = bStrings.servicesReplacedHeader) {
                 Text(
                     text = bStrings.servicesReplacedHint,
@@ -2555,16 +2583,45 @@ private fun DiagStatusCard(
 @Composable
 private fun ManageCategoriesSubScreen(
     activeProfileId: Long,
+    language: AppLanguage,
+    contentLanguageFilter: ContentLanguageFilter,
     hiddenKeys: Set<String>,
     allRawCategoriesByType: Map<String, List<CategoryEntity>>,
     strings: AppStrings,
     onBack: () -> Unit,
+    onSelectContentLanguage: (ContentLanguageFilter) -> Unit,
     onToggleHidden: (type: String, categoryId: String) -> Unit,
     onShowAll: (type: String) -> Unit
 ) {
     val c = LocalTiendaColors.current
     var selectedType by remember { mutableStateOf(MediaType.LIVE) }
     val cats = allRawCategoriesByType[selectedType].orEmpty()
+
+    val filterTitle = when (language) {
+        AppLanguage.ES -> "Idioma de categorías"
+        AppLanguage.PT -> "Idioma das categorias"
+        AppLanguage.EN -> "Category language"
+    }
+    val filterHint = when (language) {
+        AppLanguage.ES -> "Oculta automáticamente el otro idioma (mantiene Dual Audio y Deportes/PPV)."
+        AppLanguage.PT -> "Oculta automaticamente o outro idioma (mantém Dual Audio e Esportes/PPV)."
+        AppLanguage.EN -> "Automatically hides the other language (keeps Dual Audio & Sports/PPV)."
+    }
+    val optAll = when (language) {
+        AppLanguage.ES -> "Todos"
+        AppLanguage.PT -> "Todos"
+        AppLanguage.EN -> "All"
+    }
+    val optEs = when (language) {
+        AppLanguage.ES -> "Solo Español"
+        AppLanguage.PT -> "Só Espanhol"
+        AppLanguage.EN -> "Spanish Only"
+    }
+    val optEn = when (language) {
+        AppLanguage.ES -> "Solo Inglés"
+        AppLanguage.PT -> "Só Inglês"
+        AppLanguage.EN -> "English Only"
+    }
 
     Column(
         modifier = Modifier
@@ -2577,6 +2634,39 @@ private fun ManageCategoriesSubScreen(
             subtitle = strings.categoriesManageSubtitle,
             onBack = onBack
         )
+        SettingsGroupCard(title = filterTitle.uppercase()) {
+            Text(
+                text = filterHint,
+                color = c.textSecondary,
+                fontSize = 12.5.sp
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                GlassPillButton(
+                    text = optAll,
+                    primary = contentLanguageFilter == ContentLanguageFilter.ALL,
+                    horizontalPadding = 14.dp,
+                    verticalPadding = 8.dp,
+                    onClick = { onSelectContentLanguage(ContentLanguageFilter.ALL) }
+                )
+                GlassPillButton(
+                    text = optEs,
+                    primary = contentLanguageFilter == ContentLanguageFilter.ES,
+                    horizontalPadding = 14.dp,
+                    verticalPadding = 8.dp,
+                    onClick = { onSelectContentLanguage(ContentLanguageFilter.ES) }
+                )
+                GlassPillButton(
+                    text = optEn,
+                    primary = contentLanguageFilter == ContentLanguageFilter.EN,
+                    horizontalPadding = 14.dp,
+                    verticalPadding = 8.dp,
+                    onClick = { onSelectContentLanguage(ContentLanguageFilter.EN) }
+                )
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -2601,7 +2691,8 @@ private fun ManageCategoriesSubScreen(
         ) {
             items(cats, key = { it.uid }) { cat ->
                 val key = "$activeProfileId|$selectedType|${cat.categoryId}"
-                val isHidden = hiddenKeys.contains(key)
+                val isLangFiltered = !CategoryLanguageFilter.isCategoryAllowed(cat.name, contentLanguageFilter)
+                val isHidden = hiddenKeys.contains(key) || isLangFiltered
                 val shape = RoundedCornerShape(12.dp)
                 Row(
                     modifier = Modifier

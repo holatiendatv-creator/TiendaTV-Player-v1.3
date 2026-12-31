@@ -287,7 +287,11 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                 viewModel.addM3uProfile(name, m3uUrl, epgUrl)
                                 viewModel.openManualLoginFallback(false)
                             },
-                            onSelectProfile = { viewModel.switchProfile(it) },
+                            onSelectProfile = {
+                                viewModel.switchProfile(it)
+                                viewModel.openAddProfileModal(false)
+                                viewModel.openManualLoginFallback(false)
+                            },
                             onCancel = {
                                 viewModel.openAddProfileModal(false)
                                 viewModel.openManualLoginFallback(false)
@@ -664,6 +668,7 @@ private fun TiendaTvRoot(viewModel: MainViewModel) {
                                                         onToggleAskProfileOnLaunch = { viewModel.setAskProfileOnLaunch(it) },
                                                         onToggleCategoryHidden = { type, catId -> viewModel.toggleCategoryHidden(type, catId) },
                                                         onShowAllCategoriesForType = { type -> viewModel.showAllCategoriesForType(type) },
+                                                        onSelectContentLanguage = { viewModel.setContentLanguageFilter(it) },
                                                         onRefreshAccount = { viewModel.refreshAccountDetails() },
                                                         onRunNetworkDiagnostics = { viewModel.runNetworkDiagnostics() },
                                                         onSetShowStatsOverlay = { viewModel.setShowStatsOverlay(it) },
