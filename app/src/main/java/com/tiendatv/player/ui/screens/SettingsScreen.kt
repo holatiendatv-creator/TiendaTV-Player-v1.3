@@ -1932,7 +1932,7 @@ private fun MyBenefitsSubScreen(
                             colors = listOf(
                                 c.success.copy(alpha = 0.20f),
                                 c.accent.copy(alpha = 0.16f),
-                                c.surface.copy(alpha = 0.90f)
+                                c.glassSurface.copy(alpha = 0.90f)
                             )
                         )
                     )
@@ -1981,7 +1981,7 @@ private fun MyBenefitsSubScreen(
                         )
                         Text(
                             text = "${strings.whatYoudPayElsewhere}: ${WatchStatsStore.formatCad(savings.replacedYearlyCad)}  •  ${strings.withTiendaTvLabel}: ${WatchStatsStore.formatCad(savings.tiendaYearlyCad)}",
-                            color = c.textMuted,
+                            color = c.textSecondary,
                             fontSize = 11.5.sp
                         )
                     }
@@ -2077,7 +2077,7 @@ private fun MyBenefitsSubScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(if (checked) c.accent.copy(alpha = 0.12f) else c.surface.copy(alpha = 0.45f))
+                            .background(if (checked) c.accent.copy(alpha = 0.12f) else c.glassSurface.copy(alpha = 0.45f))
                             .border(
                                 width = 1.dp,
                                 color = if (checked) c.accent.copy(alpha = 0.45f) else c.glassBorder,
@@ -2099,7 +2099,7 @@ private fun MyBenefitsSubScreen(
                             Icon(
                                 imageVector = if (checked) Icons.Rounded.CheckCircle else Icons.Rounded.PlayCircle,
                                 contentDescription = null,
-                                tint = if (checked) c.success else c.textMuted,
+                                tint = if (checked) c.success else c.textSecondary,
                                 modifier = Modifier.size(20.dp)
                             )
                             Column {
@@ -2111,7 +2111,7 @@ private fun MyBenefitsSubScreen(
                                 )
                                 Text(
                                     text = svc.localizedSubtitle(language),
-                                    color = c.textMuted,
+                                    color = c.textSecondary,
                                     fontSize = 12.sp
                                 )
                             }
@@ -2127,7 +2127,7 @@ private fun MyBenefitsSubScreen(
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = strings.savingsReferenceNote,
-                    color = c.textMuted,
+                    color = c.textSecondary,
                     fontSize = 11.5.sp
                 )
             }
