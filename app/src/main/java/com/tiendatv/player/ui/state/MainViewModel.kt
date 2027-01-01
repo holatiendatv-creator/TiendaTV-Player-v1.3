@@ -336,6 +336,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             counts = counts
                         )
                     }
+                    if (_state.value.liveSlice.selectedCategoryId == CatalogRepository.CAT_FAVORITES) {
+                        reloadCatalogSlice(MediaType.LIVE, resetOffset = true)
+                    }
+                    if (_state.value.moviesSlice.selectedCategoryId == CatalogRepository.CAT_FAVORITES) {
+                        reloadCatalogSlice(MediaType.MOVIE, resetOffset = true)
+                    }
+                    if (_state.value.seriesSlice.selectedCategoryId == CatalogRepository.CAT_FAVORITES) {
+                        reloadCatalogSlice(MediaType.SERIES, resetOffset = true)
+                    }
                 }
             }
             launch {
@@ -346,6 +355,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             launch {
                 repo.observeRecentlyWatched(userPid).collectLatest { recent ->
                     _state.update { it.copy(recentlyWatched = recent) }
+                    if (_state.value.liveSlice.selectedCategoryId == CatalogRepository.CAT_HISTORY) {
+                        reloadCatalogSlice(MediaType.LIVE, resetOffset = true)
+                    }
+                    if (_state.value.moviesSlice.selectedCategoryId == CatalogRepository.CAT_HISTORY) {
+                        reloadCatalogSlice(MediaType.MOVIE, resetOffset = true)
+                    }
+                    if (_state.value.seriesSlice.selectedCategoryId == CatalogRepository.CAT_HISTORY) {
+                        reloadCatalogSlice(MediaType.SERIES, resetOffset = true)
+                    }
                 }
             }
         }
@@ -815,7 +833,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateSliceCategory(type: String, categoryId: String) {
         val current = getSliceState(type)
-        if (current.selectedCategoryId == categoryId && current.loadedCategoryId == categoryId) {
+        val isDynamicCategory = categoryId == CatalogRepository.CAT_HISTORY ||
+            categoryId == CatalogRepository.CAT_FAVORITES ||
+            categoryId == CatalogRepository.CAT_RECOMMENDED
+        if (!isDynamicCategory && current.selectedCategoryId == categoryId && current.loadedCategoryId == categoryId) {
             return
         }
         updateSliceState(type) { it.copy(selectedCategoryId = categoryId) }
@@ -1325,9 +1346,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private var lastClosedPlayback: PlaybackRequest? = null
+    private var lastClosedPlaybackAtMs: Long = 0L
+
     fun savePlaybackProgress(positionMs: Long, durationMs: Long) {
         val profile = _state.value.activeProfile ?: return
-        val req = _state.value.activePlayback ?: return
+        val req = _state.value.activePlayback ?: lastClosedPlayback?.takeIf {
+            System.currentTimeMillis() - lastClosedPlaybackAtMs < 5_000L
+        } ?: return
         viewModelScope.launch {
             repo.saveWatchProgress(
                 WatchHistoryEntity(
@@ -1354,6 +1380,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closePlayer() {
         val current = _state.value
+        current.activePlayback?.let {
+            lastClosedPlayback = it
+            lastClosedPlaybackAtMs = System.currentTimeMillis()
+        }
         val keepLiveShared = current.activePlayback?.isLive == true && current.selectedTab == NavTab.LIVE
         if (!keepLiveShared) {
             TiendaPlayerController.releaseAnyActive()
