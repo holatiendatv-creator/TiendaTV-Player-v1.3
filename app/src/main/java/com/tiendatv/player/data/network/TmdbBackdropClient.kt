@@ -21,7 +21,19 @@ data class TmdbShowcaseMeta(
  * Fetches 16:9 HD backdrop, localized synopsis, release year, and rating in a single request.
  */
 object TmdbBackdropClient {
+    private const val MAX_CACHE_ENTRIES = 250
     private val cache = ConcurrentHashMap<String, TmdbShowcaseMeta>()
+
+    fun clearCache() {
+        cache.clear()
+    }
+
+    private fun putCache(key: String, value: TmdbShowcaseMeta) {
+        if (cache.size >= MAX_CACHE_ENTRIES) {
+            cache.clear()
+        }
+        cache[key] = value
+    }
     private val client: OkHttpClient get() = NetworkModule.apiClient
 
     private val PREFIX_TAG_REGEX = Regex("""^(\[[^\]]*\]|\([^)]*\)|[A-Z]{2,4}\s*[:|\-]\s*)+""")
@@ -47,7 +59,7 @@ object TmdbBackdropClient {
         val apiKey = BuildConfig.TMDB_API_KEY.trim()
         if (apiKey.isBlank() || rawTitle.isBlank()) {
             val empty = TmdbShowcaseMeta()
-            cache[key] = empty
+            putCache(key, empty)
             return@withContext empty
         }
 
@@ -65,7 +77,7 @@ object TmdbBackdropClient {
 
         if (cleanTitle.length < 2) {
             val empty = TmdbShowcaseMeta()
-            cache[key] = empty
+            putCache(key, empty)
             return@withContext empty
         }
 
@@ -116,7 +128,7 @@ object TmdbBackdropClient {
             }
         }.getOrDefault(TmdbShowcaseMeta())
 
-        cache[key] = result
+        putCache(key, result)
         result
     }
 }

@@ -242,6 +242,8 @@ class CatalogRepository(
     }
 
     suspend fun deleteProfile(profileId: Long) = withContext(Dispatchers.IO) {
+        titleIndexCache.clear()
+        clearDetailCaches()
         // Delete the profile row FIRST (~2ms) so the playlist vanishes immediately from the UI
         // instead of blocking for 30-60s while FTS4 deletes 100k+ media_items rows.
         db.withTransaction {
@@ -540,7 +542,7 @@ class CatalogRepository(
         }
 
         val built = NormalizedTitleIndex(exactMap, wordMap)
-        if (titleIndexCache.size >= 6) titleIndexCache.clear()
+        if (titleIndexCache.size >= 2) titleIndexCache.clear()
         titleIndexCache[cacheKey] = built
         return built
     }
@@ -900,6 +902,12 @@ class CatalogRepository(
     private val detailCacheTtlMs = 15L * 60L * 1000L
 
     fun clearDetailCaches() {
+        seriesDetailsCache.clear()
+        movieDetailsCache.clear()
+    }
+
+    fun trimMemoryCaches() {
+        titleIndexCache.clear()
         seriesDetailsCache.clear()
         movieDetailsCache.clear()
     }

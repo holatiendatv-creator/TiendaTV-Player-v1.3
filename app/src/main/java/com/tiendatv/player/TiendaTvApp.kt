@@ -4,6 +4,9 @@ import android.app.ActivityManager
 import android.app.Application
 import coil.ImageLoader
 import coil.ImageLoaderFactory
+import coil.imageLoader
+import com.tiendatv.player.data.network.ActorSearchClient
+import com.tiendatv.player.data.network.TmdbBackdropClient
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.tiendatv.player.data.local.SettingsDataStore
@@ -94,5 +97,28 @@ class TiendaTvApp : Application(), ImageLoaderFactory {
             }
             .crossfade(140)
             .build()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW || level == TRIM_MEMORY_UI_HIDDEN) {
+            runCatching { imageLoader.memoryCache?.clear() }
+            TmdbBackdropClient.clearCache()
+            ActorSearchClient.clearCache()
+            if (::repository.isInitialized) {
+                repository.trimMemoryCaches()
+            }
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        runCatching { imageLoader.memoryCache?.clear() }
+        TmdbBackdropClient.clearCache()
+        ActorSearchClient.clearCache()
+        if (::repository.isInitialized) {
+            repository.trimMemoryCaches()
+        }
     }
 }

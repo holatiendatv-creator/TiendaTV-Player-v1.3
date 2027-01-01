@@ -21,19 +21,19 @@ enum class BufferPreset(
         minBufferMs = 55_000,
         maxBufferMs = 60_000,
         bufferForPlaybackMs = 2_000,
-        bufferForPlaybackAfterRebufferMs = 5_000
+        bufferForPlaybackAfterRebufferMs = 7_500
     ),
     HIGH(
         minBufferMs = 85_000,
         maxBufferMs = 90_000,
         bufferForPlaybackMs = 2_500,
-        bufferForPlaybackAfterRebufferMs = 6_000
+        bufferForPlaybackAfterRebufferMs = 10_000
     ),
     MAX(
         minBufferMs = 115_000,
         maxBufferMs = 120_000,
         bufferForPlaybackMs = 3_000,
-        bufferForPlaybackAfterRebufferMs = 8_000
+        bufferForPlaybackAfterRebufferMs = 12_000
     );
 
     companion object {

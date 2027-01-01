@@ -190,7 +190,7 @@ fun PlayerScreen(
         request.isLive
     ) {
         TiendaPlayerController(
-            context = context,
+            context = context.applicationContext,
             scope = scope,
             bufferPreset = settings.bufferPreset,
             liveStreamFormat = settings.liveStreamFormat,

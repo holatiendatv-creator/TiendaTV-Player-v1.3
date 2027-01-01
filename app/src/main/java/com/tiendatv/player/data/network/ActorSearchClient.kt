@@ -29,6 +29,10 @@ object ActorSearchClient {
     private val SEASON_SUFFIX_REGEX = Regex("[,:\\-]?\\s*(season|temporada|series|part)\\s*\\d+.*$", RegexOption.IGNORE_CASE)
 
     private val cache = ConcurrentHashMap<String, ActorTitleMatches>()
+
+    fun clearCache() {
+        cache.clear()
+    }
     private val fastClient by lazy {
         NetworkModule.apiClient.newBuilder()
             .connectTimeout(4, TimeUnit.SECONDS)

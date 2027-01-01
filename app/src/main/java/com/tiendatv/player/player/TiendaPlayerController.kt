@@ -110,7 +110,7 @@ class TiendaPlayerController(
 
     private val trackSelector = if (isLiveMode) {
         DefaultTrackSelector(
-            context,
+            context.applicationContext,
             AdaptiveTrackSelection.Factory(
                 25_000, // minDurationForQualityIncreaseMs (avoid premature upswitch on jitter)
                 6_000,  // maxDurationForQualityDecreaseMs (drop quality fast on dips)
@@ -119,7 +119,7 @@ class TiendaPlayerController(
             )
         )
     } else {
-        DefaultTrackSelector(context)
+        DefaultTrackSelector(context.applicationContext)
     }
     val exoPlayer: ExoPlayer
 
@@ -607,7 +607,7 @@ class TiendaPlayerController(
                 }
             )
 
-        exoPlayer = ExoPlayer.Builder(context)
+        exoPlayer = ExoPlayer.Builder(appContext)
             .setRenderersFactory(renderersFactory)
             .setLoadControl(loadControl)
             .setTrackSelector(trackSelector)

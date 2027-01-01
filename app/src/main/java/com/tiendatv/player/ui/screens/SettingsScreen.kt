@@ -3003,6 +3003,7 @@ private fun ManageCategoriesSubScreen(
                     Switch(
                         checked = !isHidden,
                         onCheckedChange = { onToggleHidden(selectedType, cat.categoryId) },
+                        modifier = Modifier.focusProperties { canFocus = false },
                         colors = SwitchDefaults.colors(checkedTrackColor = c.accent)
                     )
                 }
@@ -3249,6 +3250,7 @@ private fun SettingsToggleRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            modifier = Modifier.focusProperties { canFocus = false },
             colors = SwitchDefaults.colors(checkedTrackColor = c.accent)
         )
     }

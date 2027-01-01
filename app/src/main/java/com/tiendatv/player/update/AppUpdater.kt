@@ -107,6 +107,15 @@ object AppUpdater {
                     }
                 }
             }
+            // Verify downloaded file is a real APK (ZIP magic header PK\x03\x04 and >= 1 MB)
+            val header = ByteArray(4)
+            val headerRead = tempFile.inputStream().use { it.read(header) }
+            val isValidZipApk = headerRead == 4 &&
+                header[0] == 0x50.toByte() && header[1] == 0x4B.toByte() &&
+                header[2] == 0x03.toByte() && header[3] == 0x04.toByte()
+            if (!isValidZipApk || tempFile.length() < 1_000_000L) {
+                throw java.io.IOException("Incomplete or invalid APK download")
+            }
             if (targetFile.exists()) targetFile.delete()
             if (!tempFile.renameTo(targetFile)) {
                 tempFile.copyTo(targetFile, overwrite = true)
