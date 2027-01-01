@@ -90,6 +90,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
@@ -1934,6 +1935,7 @@ private fun BenefitsAndSavingsCards(
 ) {
     val c = LocalTiendaColors.current
     val context = LocalContext.current
+    val isWideScreen = LocalConfiguration.current.screenWidthDp >= 720
     var stats by remember { mutableStateOf(WatchStatsStore.load(context)) }
     val savings = remember(stats, accountDetails) {
         WatchStatsStore.computeSavings(
@@ -1945,17 +1947,44 @@ private fun BenefitsAndSavingsCards(
 
     val monthsRounded = savings.activeMonths.toInt().coerceAtLeast(1)
     val durationSubtitle = when (language) {
-        AppLanguage.ES -> if (monthsRounded <= 1) "Estimado de tu 1er mes (${savings.planTierName})" else "Estimado en $monthsRounded meses (${savings.planTierName})"
-        AppLanguage.PT -> if (monthsRounded <= 1) "Estimativa do seu 1º mês (${savings.planTierName})" else "Estimativa em $monthsRounded meses (${savings.planTierName})"
-        AppLanguage.EN -> if (monthsRounded <= 1) "Your 1st month estimate (${savings.planTierName})" else "Estimated over $monthsRounded months (${savings.planTierName})"
+        AppLanguage.ES -> if (monthsRounded <= 1) "1er mes (${savings.planTierName})" else "$monthsRounded meses (${savings.planTierName})"
+        AppLanguage.PT -> if (monthsRounded <= 1) "1º mês (${savings.planTierName})" else "$monthsRounded meses (${savings.planTierName})"
+        AppLanguage.EN -> if (monthsRounded <= 1) "1st month (${savings.planTierName})" else "$monthsRounded months (${savings.planTierName})"
     }
+    val savePct = if (savings.replacedYearlyCad > 0.0) {
+        ((savings.yearlySavingsCad / savings.replacedYearlyCad) * 100.0).toInt().coerceIn(0, 99)
+    } else 0
+    val savePctLabel = when (language) {
+        AppLanguage.ES -> "Ahorras $savePct%"
+        AppLanguage.PT -> "Economize $savePct%"
+        AppLanguage.EN -> "Save $savePct%"
+    }
+    val yearlyBonusLabel = when (language) {
+        AppLanguage.ES -> "Ahorra ${WatchStatsStore.formatCad(savings.yearlyPlanBonusSavingsCad)}/año más con el plan Anual"
+        AppLanguage.PT -> "Economize ${WatchStatsStore.formatCad(savings.yearlyPlanBonusSavingsCad)}/ano a mais no plano Anual"
+        AppLanguage.EN -> "Save ${WatchStatsStore.formatCad(savings.yearlyPlanBonusSavingsCad)}/yr more on the Yearly plan"
+    }
+    val dayOneTitle = when (language) {
+        AppLanguage.ES -> "Tu resumen de actividad aparecerá aquí"
+        AppLanguage.PT -> "Seu resumo de atividade aparecerá aqui"
+        AppLanguage.EN -> "Your watch activity will appear here"
+    }
+    val dayOneSubtitle = when (language) {
+        AppLanguage.ES -> "Empieza a ver TV, películas o series para medir tus horas, intros saltadas y ahorro frente a rentas de \$4.99 CAD."
+        AppLanguage.PT -> "Comece a assistir TV, filmes ou séries para acompanhar suas horas, intros puladas e economia vs. aluguéis de \$4.99 CAD."
+        AppLanguage.EN -> "Start watching Live TV, movies, or series to track your hours, intros skipped, and \$4.99 movie rental savings."
+    }
+    val hasWatchActivity = stats.totalWatchSeconds > 0L ||
+        stats.moviesWatchedCount > 0 ||
+        stats.episodesWatchedCount > 0 ||
+        stats.skipIntroCount > 0
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        // Hero Savings Card
-        run {
+    val leftSummaryColumn: @Composable (Modifier) -> Unit = { colMod ->
+        Column(
+            modifier = colMod,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Hero Savings Card with visual comparison bars
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1963,126 +1992,281 @@ private fun BenefitsAndSavingsCards(
                     .background(
                         Brush.horizontalGradient(
                             colors = listOf(
-                                c.success.copy(alpha = 0.20f),
-                                c.accent.copy(alpha = 0.16f),
-                                c.glassSurface.copy(alpha = 0.90f)
+                                c.success.copy(alpha = 0.22f),
+                                c.accent.copy(alpha = 0.14f),
+                                c.glassSurface.copy(alpha = 0.92f)
                             )
                         )
                     )
-                    .border(1.dp, c.success.copy(alpha = 0.40f), RoundedCornerShape(18.dp))
-                    .padding(horizontal = 22.dp, vertical = 18.dp)
+                    .border(1.dp, c.success.copy(alpha = 0.42f), RoundedCornerShape(18.dp))
+                    .padding(horizontal = 18.dp, vertical = 16.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
-                            text = bStrings.estSavingsSoFarLabel.uppercase(),
+                            text = "${bStrings.estYearlySavingsLabel.uppercase()} · CAD",
                             color = c.success,
-                            fontSize = 11.5.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.8.sp
                         )
-                        Text(
-                            text = WatchStatsStore.formatCad(savings.estimatedSavingsSoFarCad),
-                            color = c.textPrimary,
-                            fontSize = 32.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                        Text(
-                            text = durationSubtitle,
-                            color = c.textSecondary,
-                            fontSize = 13.sp
-                        )
+                        if (savePct > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(c.success.copy(alpha = 0.22f))
+                                    .border(1.dp, c.success.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+                                    .padding(horizontal = 10.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = savePctLabel,
+                                    color = c.success,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
                     }
-                    Column(
-                        horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Bottom
                     ) {
-                        Text(
-                            text = bStrings.estYearlySavingsLabel,
-                            color = c.textSecondary,
-                            fontSize = 12.sp
-                        )
-                        Text(
-                            text = "${WatchStatsStore.formatCad(savings.yearlySavingsCad)} / yr",
-                            color = c.success,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                        Text(
-                            text = "${bStrings.whatYoudPayElsewhere}: ${WatchStatsStore.formatCad(savings.replacedYearlyCad)}  •  ${bStrings.withTiendaTvLabel}: ${WatchStatsStore.formatCad(savings.tiendaYearlyCad)}",
-                            color = c.textSecondary,
-                            fontSize = 11.5.sp
-                        )
+                        Column {
+                            Text(
+                                text = "${WatchStatsStore.formatCad(savings.yearlySavingsCad)}/yr",
+                                color = c.textPrimary,
+                                fontSize = 30.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = "${WatchStatsStore.formatCad(savings.monthlySavingsCad)}/mo · $durationSubtitle",
+                                color = c.textSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = bStrings.estSavingsSoFarLabel,
+                                color = c.textSecondary,
+                                fontSize = 11.sp
+                            )
+                            Text(
+                                text = WatchStatsStore.formatCad(savings.estimatedSavingsSoFarCad),
+                                color = c.success,
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
+
+                    // Visual 2-Bar Comparison
+                    val barMax = maxOf(savings.replacedYearlyCad, savings.tiendaYearlyCad, 1.0)
+                    val elsewhereFrac = (savings.replacedYearlyCad / barMax).toFloat().coerceIn(0.05f, 1f)
+                    val tiendaFrac = (savings.tiendaYearlyCad / barMax).toFloat().coerceIn(0.06f, 1f)
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = bStrings.whatYoudPayElsewhere,
+                                color = c.textSecondary,
+                                fontSize = 12.sp
+                            )
+                            Text(
+                                text = "${WatchStatsStore.formatCad(savings.replacedYearlyCad)}/yr",
+                                color = c.textPrimary,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(c.glassBorder.copy(alpha = 0.45f))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(elsewhereFrac)
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(c.danger.copy(alpha = 0.65f))
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = bStrings.withTiendaTvLabel,
+                                color = c.success,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "${WatchStatsStore.formatCad(savings.tiendaYearlyCad)}/yr",
+                                color = c.success,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(c.glassBorder.copy(alpha = 0.45f))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(tiendaFrac)
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(c.success)
+                            )
+                        }
+                    }
+
+                    if (!stats.useYearlyPlanRate && savings.yearlyPlanBonusSavingsCad > 0.0) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(c.success.copy(alpha = 0.14f))
+                                .border(1.dp, c.success.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = yearlyBonusLabel,
+                                color = c.success,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
             }
-        }
 
-        // Benefits Enjoyed So Far (YouTube Premium style metrics list)
-        run {
+            // Watch Activity 2x2 KPI Grid (or friendly Day-1 state)
             SettingsGroupCard(title = bStrings.benefitsEnjoyedHeader) {
-                val liveHrs = WatchStatsStore.formatWatchTime(stats.liveWatchSeconds)
-                val vodHrs = WatchStatsStore.formatWatchTime(stats.movieWatchSeconds + stats.seriesWatchSeconds)
-                KeyValueRow(
-                    label = bStrings.totalWatchTimeLabel,
-                    value = "${WatchStatsStore.formatWatchTime(stats.totalWatchSeconds)}  (Live: $liveHrs · VOD: $vodHrs)",
-                    valueColor = c.accent
-                )
-                val movieRentalSummary = if (stats.moviesWatchedCount > 0) {
-                    val rentalValue = WatchStatsStore.formatCad(stats.moviesWatchedCount * 4.99)
-                    when (language) {
-                        AppLanguage.ES -> "${stats.moviesWatchedCount}  (~$rentalValue vs. rentas de $4.99)"
-                        AppLanguage.PT -> "${stats.moviesWatchedCount}  (~$rentalValue vs. aluguéis de $4.99)"
-                        AppLanguage.EN -> "${stats.moviesWatchedCount}  (~$rentalValue vs. $4.99 rentals)"
+                if (!hasWatchActivity) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Verified,
+                            contentDescription = null,
+                            tint = c.accent,
+                            modifier = Modifier.size(26.dp)
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = dayOneTitle,
+                                color = c.textPrimary,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = dayOneSubtitle,
+                                color = c.textSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
                     }
                 } else {
-                    "0"
+                    val liveHrs = WatchStatsStore.formatWatchTime(stats.liveWatchSeconds)
+                    val vodHrs = WatchStatsStore.formatWatchTime(stats.movieWatchSeconds + stats.seriesWatchSeconds)
+                    val rentalSub = if (stats.moviesWatchedCount > 0) {
+                        val rentalValue = WatchStatsStore.formatCad(stats.moviesWatchedCount * 4.99)
+                        when (language) {
+                            AppLanguage.ES -> "~$rentalValue vs. rentas \$4.99"
+                            AppLanguage.PT -> "~$rentalValue vs. \$4.99"
+                            AppLanguage.EN -> "~$rentalValue vs. \$4.99 rentals"
+                        }
+                    } else {
+                        "—"
+                    }
+                    val skipVal = if (stats.skipIntroCount > 0) {
+                        WatchStatsStore.formatWatchTime(stats.skipIntroSecondsSaved)
+                    } else "0 min"
+                    val skipSub = if (stats.skipIntroCount > 0) "${stats.skipIntroCount}x" else "Auto Skip"
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        BenefitsKpiTile(
+                            label = bStrings.totalWatchTimeLabel,
+                            value = WatchStatsStore.formatWatchTime(stats.totalWatchSeconds),
+                            subtitle = "Live $liveHrs · VOD $vodHrs",
+                            valueColor = c.accent,
+                            modifier = Modifier.weight(1f)
+                        )
+                        BenefitsKpiTile(
+                            label = bStrings.moviesWatchedLabel,
+                            value = stats.moviesWatchedCount.toString(),
+                            subtitle = rentalSub,
+                            valueColor = if (stats.moviesWatchedCount > 0) c.success else c.textPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        BenefitsKpiTile(
+                            label = bStrings.episodesWatchedLabel,
+                            value = stats.episodesWatchedCount.toString(),
+                            subtitle = "Series",
+                            valueColor = c.textPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        BenefitsKpiTile(
+                            label = bStrings.introsSkippedLabel,
+                            value = skipVal,
+                            subtitle = skipSub,
+                            valueColor = c.success,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
-                KeyValueRow(
-                    label = bStrings.moviesWatchedLabel,
-                    value = movieRentalSummary,
-                    valueColor = if (stats.moviesWatchedCount > 0) c.success else c.textPrimary
-                )
-                KeyValueRow(
-                    label = bStrings.episodesWatchedLabel,
-                    value = stats.episodesWatchedCount.toString(),
-                    valueColor = c.textPrimary
-                )
-                val skipSummary = if (stats.skipIntroCount > 0) {
-                    "${WatchStatsStore.formatWatchTime(stats.skipIntroSecondsSaved)} (${stats.skipIntroCount}x)"
-                } else {
-                    "0 min"
-                }
-                KeyValueRow(
-                    label = bStrings.introsSkippedLabel,
-                    value = skipSummary,
-                    valueColor = c.success
-                )
             }
         }
+    }
 
-        // Interactive tiendatv.net Savings Calculator
-        run {
+    val rightCalculatorColumn: @Composable (Modifier) -> Unit = { colMod ->
+        Column(modifier = colMod) {
             SettingsGroupCard(title = bStrings.servicesReplacedHeader) {
                 Text(
                     text = bStrings.servicesReplacedHint,
                     color = c.textSecondary,
-                    fontSize = 13.sp
+                    fontSize = 12.5.sp
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 val yearlyPlanPrice = when (savings.screenCount) {
-                    3 -> "$400/yr"
-                    2 -> "$300/yr"
-                    else -> "$200/yr"
+                    3 -> "\$400/yr"
+                    2 -> "\$300/yr"
+                    else -> "\$200/yr"
                 }
                 val monthlyPlanPrice = when (savings.screenCount) {
-                    3 -> "$50/mo"
-                    2 -> "$40/mo"
-                    else -> "$25/mo"
+                    3 -> "\$50/mo"
+                    2 -> "\$40/mo"
+                    else -> "\$25/mo"
                 }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -2091,80 +2275,167 @@ private fun BenefitsAndSavingsCards(
                     GlassPillButton(
                         text = "${bStrings.planRateYearly} ($yearlyPlanPrice)",
                         primary = stats.useYearlyPlanRate,
-                        horizontalPadding = 14.dp,
-                        verticalPadding = 8.dp,
+                        horizontalPadding = 12.dp,
+                        verticalPadding = 7.dp,
                         onClick = { stats = WatchStatsStore.setUseYearlyPlanRate(context, true) }
                     )
                     GlassPillButton(
                         text = "${bStrings.planRateMonthly} ($monthlyPlanPrice)",
                         primary = !stats.useYearlyPlanRate,
-                        horizontalPadding = 14.dp,
-                        verticalPadding = 8.dp,
+                        horizontalPadding = 12.dp,
+                        verticalPadding = 7.dp,
                         onClick = { stats = WatchStatsStore.setUseYearlyPlanRate(context, false) }
                     )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
-                WatchStatsStore.SAVINGS_SERVICES.forEach { svc ->
-                    val checked = stats.selectedServiceIds.contains(svc.id)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (checked) c.accent.copy(alpha = 0.12f) else c.glassSurface.copy(alpha = 0.45f))
-                            .border(
-                                width = 1.dp,
-                                color = if (checked) c.accent.copy(alpha = 0.45f) else c.glassBorder,
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                            .tvFocusable(
-                                shape = RoundedCornerShape(12.dp),
-                                focusScale = 1.015f,
-                                onClick = { stats = WatchStatsStore.toggleService(context, svc.id) }
-                            )
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+
+                val serviceRows = if (isWideScreen) {
+                    WatchStatsStore.SAVINGS_SERVICES.chunked(2)
+                } else {
+                    WatchStatsStore.SAVINGS_SERVICES.map { listOf(it) }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    serviceRows.forEach { pair ->
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                imageVector = if (checked) Icons.Rounded.CheckCircle else Icons.Rounded.PlayCircle,
-                                contentDescription = null,
-                                tint = if (checked) c.success else c.textSecondary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Column {
-                                Text(
-                                    text = svc.localizedName(language),
-                                    color = c.textPrimary,
-                                    fontSize = 14.sp,
-                                    fontWeight = if (checked) FontWeight.Bold else FontWeight.Medium
-                                )
-                                Text(
-                                    text = svc.localizedSubtitle(language),
-                                    color = c.textSecondary,
-                                    fontSize = 12.sp
-                                )
+                            pair.forEach { svc ->
+                                val checked = stats.selectedServiceIds.contains(svc.id)
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (checked) c.accent.copy(alpha = 0.14f) else c.glassSurface.copy(alpha = 0.45f))
+                                        .border(
+                                            width = 1.dp,
+                                            color = if (checked) c.accent.copy(alpha = 0.50f) else c.glassBorder,
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                        .tvFocusable(
+                                            shape = RoundedCornerShape(12.dp),
+                                            focusScale = 1.02f,
+                                            onClick = { stats = WatchStatsStore.toggleService(context, svc.id) }
+                                        )
+                                        .padding(horizontal = 11.dp, vertical = 9.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (checked) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CheckCircle,
+                                            contentDescription = null,
+                                            tint = c.success,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(18.dp)
+                                                .clip(CircleShape)
+                                                .border(1.5.dp, c.textSecondary.copy(alpha = 0.55f), CircleShape)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = svc.localizedName(language),
+                                            color = c.textPrimary,
+                                            fontSize = 13.sp,
+                                            fontWeight = if (checked) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = svc.localizedSubtitle(language),
+                                            color = c.textSecondary,
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Text(
+                                        text = String.format(Locale.US, "\$%.2f", svc.monthlyCad),
+                                        color = if (checked) c.textPrimary else c.textSecondary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            if (isWideScreen && pair.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
                             }
                         }
-                        Text(
-                            text = String.format(Locale.US, "$%.2f/mo", svc.monthlyCad),
-                            color = if (checked) c.textPrimary else c.textSecondary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold
-                        )
                     }
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = bStrings.savingsReferenceNote,
                     color = c.textSecondary,
-                    fontSize = 11.5.sp
+                    fontSize = 11.sp
                 )
             }
         }
+    }
+
+    if (isWideScreen) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            leftSummaryColumn(Modifier.weight(0.47f))
+            rightCalculatorColumn(Modifier.weight(0.53f))
+        }
+    } else {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            leftSummaryColumn(Modifier.fillMaxWidth())
+            rightCalculatorColumn(Modifier.fillMaxWidth())
+        }
+    }
+}
+
+@Composable
+private fun BenefitsKpiTile(
+    label: String,
+    value: String,
+    subtitle: String,
+    valueColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val c = LocalTiendaColors.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(c.glassSurface.copy(alpha = 0.55f))
+            .border(1.dp, c.glassBorder.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = label,
+            color = c.textSecondary,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = value,
+            color = valueColor,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = subtitle,
+            color = c.textSecondary,
+            fontSize = 10.5.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
