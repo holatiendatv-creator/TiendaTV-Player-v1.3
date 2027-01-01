@@ -809,6 +809,30 @@ class CatalogRepository(
             }.getOrNull()
             if (ftsResult != null && ftsResult.first > 0) return@withContext ftsResult
         }
+        if (q.isEmpty()) {
+            if (categoryId.isNotEmpty()) {
+                val total = mediaDao.countByCategory(profileId, type, categoryId, includeAdult)
+                val items = mediaDao.queryByCategory(
+                    profileId = profileId,
+                    type = type,
+                    categoryId = categoryId,
+                    sortMode = sortMode.name,
+                    includeAdult = includeAdult,
+                    limit = limit,
+                    offset = offset
+                )
+                return@withContext total to items
+            } else if (type != MediaType.LIVE) {
+                val total = mediaDao.countByType(profileId, type, includeAdult)
+                val items = when (sortMode) {
+                    SortMode.RECENT -> mediaDao.queryAllRecent(profileId, type, includeAdult, limit, offset)
+                    SortMode.RATING -> mediaDao.queryAllRating(profileId, type, includeAdult, limit, offset)
+                    SortMode.AZ -> mediaDao.queryAllAz(profileId, type, includeAdult, limit, offset)
+                    SortMode.ZA -> mediaDao.queryAllZa(profileId, type, includeAdult, limit, offset)
+                }
+                return@withContext total to items
+            }
+        }
         val total = mediaDao.countFiltered(profileId, type, categoryId, q, includeAdult)
         val items = mediaDao.queryCatalog(
             profileId = profileId,

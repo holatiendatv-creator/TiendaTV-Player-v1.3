@@ -237,8 +237,10 @@ class TiendaPlayerController(
         ) {
             if (!wasCanceled) {
                 var rootCause: Throwable = error
-                while (rootCause.cause != null && rootCause.cause !== rootCause) {
-                    rootCause = rootCause.cause!!
+                while (true) {
+                    val next = rootCause.cause
+                    if (next == null || next === rootCause) break
+                    rootCause = next
                 }
                 val rootName = rootCause.javaClass.simpleName
                 if (rootName.contains("SSL", ignoreCase = true) ||

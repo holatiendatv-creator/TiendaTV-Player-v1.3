@@ -297,9 +297,10 @@ object WatchStatsStore {
         val yearlySavings = (replacedYearly - tiendaYearly).coerceAtLeast(0.0)
 
         val nowMs = System.currentTimeMillis()
-        val hasAccountStart = createdAtEpochSec != null && createdAtEpochSec > 1_400_000_000L
-        val startMs = if (hasAccountStart) {
-            createdAtEpochSec!! * 1000L
+        val validCreatedSec = createdAtEpochSec?.takeIf { it > 1_400_000_000L }
+        val hasAccountStart = validCreatedSec != null
+        val startMs = if (validCreatedSec != null) {
+            validCreatedSec * 1000L
         } else {
             snapshot.firstTrackedAtMs.takeIf { it > 0L } ?: nowMs
         }

@@ -90,6 +90,121 @@ interface MediaItemDao {
         SELECT COUNT(*) FROM media_items
         WHERE profileId = :profileId
           AND type = :type
+          AND categoryId = :categoryId
+          AND (:includeAdult = 1 OR isAdult = 0)
+        """
+    )
+    suspend fun countByCategory(
+        profileId: Long,
+        type: String,
+        categoryId: String,
+        includeAdult: Boolean
+    ): Int
+
+    @Query(
+        """
+        SELECT * FROM media_items
+        WHERE profileId = :profileId
+          AND type = :type
+          AND categoryId = :categoryId
+          AND (:includeAdult = 1 OR isAdult = 0)
+        ORDER BY
+          CASE WHEN :sortMode = 'RECENT' THEN addedTimestamp END DESC,
+          CASE WHEN :sortMode = 'RATING' THEN rating END DESC,
+          CASE WHEN :sortMode = 'AZ' THEN name END ASC,
+          CASE WHEN :sortMode = 'ZA' THEN name END DESC,
+          channelNumber ASC,
+          name ASC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun queryByCategory(
+        profileId: Long,
+        type: String,
+        categoryId: String,
+        sortMode: String,
+        includeAdult: Boolean,
+        limit: Int,
+        offset: Int
+    ): List<MediaItemEntity>
+
+    @Query(
+        """
+        SELECT * FROM media_items
+        WHERE profileId = :profileId
+          AND type = :type
+          AND (:includeAdult = 1 OR isAdult = 0)
+        ORDER BY addedTimestamp DESC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun queryAllRecent(
+        profileId: Long,
+        type: String,
+        includeAdult: Boolean,
+        limit: Int,
+        offset: Int
+    ): List<MediaItemEntity>
+
+    @Query(
+        """
+        SELECT * FROM media_items
+        WHERE profileId = :profileId
+          AND type = :type
+          AND (:includeAdult = 1 OR isAdult = 0)
+        ORDER BY rating DESC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun queryAllRating(
+        profileId: Long,
+        type: String,
+        includeAdult: Boolean,
+        limit: Int,
+        offset: Int
+    ): List<MediaItemEntity>
+
+    @Query(
+        """
+        SELECT * FROM media_items
+        WHERE profileId = :profileId
+          AND type = :type
+          AND (:includeAdult = 1 OR isAdult = 0)
+        ORDER BY name ASC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun queryAllAz(
+        profileId: Long,
+        type: String,
+        includeAdult: Boolean,
+        limit: Int,
+        offset: Int
+    ): List<MediaItemEntity>
+
+    @Query(
+        """
+        SELECT * FROM media_items
+        WHERE profileId = :profileId
+          AND type = :type
+          AND (:includeAdult = 1 OR isAdult = 0)
+        ORDER BY name DESC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun queryAllZa(
+        profileId: Long,
+        type: String,
+        includeAdult: Boolean,
+        limit: Int,
+        offset: Int
+    ): List<MediaItemEntity>
+
+    @Query(
+        """
+        SELECT COUNT(*) FROM media_items
+        WHERE profileId = :profileId
+          AND type = :type
           AND (:categoryId = '' OR categoryId = :categoryId)
           AND (:query = '' OR name LIKE '%' || :query || '%' OR plot LIKE '%' || :query || '%')
           AND (:includeAdult = 1 OR isAdult = 0)
